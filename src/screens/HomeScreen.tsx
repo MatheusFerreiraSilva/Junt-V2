@@ -222,10 +222,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="flex items-center gap-3.5">
           <AvatarHero />
           <div>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-300">
+            <p className="text-xs font-medium text-[#9CA3AF]">
               Caixa Único · {formatMonthYear(state.currentMonth)}
             </p>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F4F5F7]">
               Cascata Financeira do Casal
             </h1>
           </div>
@@ -248,7 +248,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             onClick={onOpenIncomeModal}
             className="btn-outline min-h-[44px] px-3.5 text-xs sm:text-sm"
           >
-            <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <TrendingUp className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
             Entrada
           </button>
           <button
@@ -264,17 +264,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* Pending income confirmation alert (bank/shift) */}
       {pendingConfirmations.length > 0 && (
-        <div className="clay-card p-4 bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="animate-bento-in rounded-2xl p-4 bg-[#26292E] border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">
+              <p className="text-sm font-semibold text-[#F4F5F7]">
                 {pendingConfirmations.length}{' '}
                 {pendingConfirmations.length === 1
                   ? 'recebimento aguardando classificação'
                   : 'recebimentos aguardando classificação'}
               </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="text-xs text-[#9CA3AF]">
                 Confirme se é renda líquida do mês ou transferência interna para manter a cascata exata.
               </p>
             </div>
@@ -291,53 +291,63 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* HERO CARD — Dinheiro Disponível no Mês + Plantões a Receber */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 clay-card p-6 sm:p-7 bg-slate-900 text-white dark:bg-slate-900 border-slate-800 relative overflow-hidden">
+        <div className="animate-bento-in lg:col-span-2 rounded-3xl p-6 sm:p-7 bg-[#26292E] text-[#F4F5F7] border border-[#383D47] relative overflow-hidden">
           <div className="flex flex-col justify-between h-full gap-5">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                <span
+                  className="text-xs font-semibold uppercase tracking-wider"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
                   Dinheiro Disponível no Mês
                 </span>
-                <span className="text-xs text-slate-300">
+                <span className="text-xs text-[#9CA3AF] tabular-nums">
                   Escudo: {shieldMetrics.currentCoverageMonths.toFixed(1)}m /{' '}
                   {shieldMetrics.shieldTargetMonths}m
                 </span>
               </div>
-              <p className="mt-2 text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums">
+              <p className="mt-2 text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums text-[#F4F5F7]">
                 {formatCurrency(liquidity.totalAvailableCash)}
               </p>
-              <p className="mt-1.5 text-sm text-slate-300 tabular-nums">
+              <p className="mt-1.5 text-sm text-[#9CA3AF] tabular-nums">
                 {formatCurrency(liquidity.newNetIncome)} de renda líquida +{' '}
                 {formatCurrency(liquidity.previousMonthCarryOver)} de sobra do último mês
               </p>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/10 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-[#383D47] text-xs">
               <div>
-                <span className="text-slate-400 block">Base 3M (Parcelas)</span>
-                <span className="font-semibold text-white tabular-nums text-sm">
+                <span className="text-[#9CA3AF] block">Base 3M (Parcelas)</span>
+                <span className="font-semibold text-[#F4F5F7] tabular-nums text-sm">
                   {formatCurrency(liquidity.referenceIncome3M)}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block">Plantões Pagos</span>
-                <span className="font-semibold text-emerald-300 tabular-nums text-sm">
+                <span className="text-[#9CA3AF] block">Plantões Pagos</span>
+                <span
+                  className="font-semibold tabular-nums text-sm"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
                   {formatCurrency(liquidity.paidShiftsNetTotal)}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block">Sobra Comum Atual</span>
+                <span className="text-[#9CA3AF] block">Sobra Comum Atual</span>
                 <span
-                  className={`font-semibold tabular-nums text-sm ${
-                    closingLedgers.closingSurplus >= 0 ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
+                  className="font-semibold tabular-nums text-sm"
+                  style={{
+                    color:
+                      closingLedgers.closingSurplus >= 0
+                        ? 'var(--accent-primary)'
+                        : '#FB7185',
+                  }}
                 >
                   {formatCurrency(closingLedgers.closingSurplus)}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block">Conciliação Bancária</span>
-                <span className="font-semibold text-slate-200 tabular-nums text-xs">
+                <span className="text-[#9CA3AF] block">Conciliação Bancária</span>
+                <span className="font-semibold text-[#F4F5F7] tabular-nums text-xs">
                   {!verifiableCashSummary || verifiableCashSummary.status === 'unknown'
                     ? 'Caixa livre não verificável'
                     : verifiableCashSummary.status === 'partial'
@@ -353,29 +363,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('shifts')}
-          className="clay-card bento-card-ochre p-6 text-left flex flex-col justify-between gap-4 hover:opacity-95 transition-opacity min-h-[160px]"
+          style={{ animationDelay: '60ms' }}
+          className="animate-bento-in rounded-3xl bg-[#26292E] border border-[#383D47] hover:border-[#4A515E] p-6 text-left flex flex-col justify-between gap-4 transition-colors min-h-[160px] cursor-pointer"
         >
           <div className="flex items-start justify-between gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
-              <Stethoscope className="w-5 h-5" />
+            <div className="w-11 h-11 rounded-2xl bg-[#2F333A] border border-[#383D47] flex items-center justify-center shrink-0">
+              <Stethoscope className="w-5 h-5" style={{ color: 'var(--accent-secondary)' }} />
             </div>
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
+            <span
+              className="inline-flex items-center gap-1 text-xs font-semibold"
+              style={{ color: 'var(--accent-secondary)' }}
+            >
               Abrir Escala <ArrowUpRight className="w-3.5 h-3.5" />
             </span>
           </div>
 
           <div>
-            <p className="text-xs font-semibold text-amber-900/80 dark:text-amber-200/80">
+            <p className="text-xs font-semibold text-[#9CA3AF]">
               Plantões a Receber
             </p>
-            <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+            <p className="mt-1 text-2xl font-extrabold text-[#F4F5F7] tabular-nums">
               {formatCurrency(liquidity.receivableShiftsTotal)}
             </p>
-            <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+            <p className="mt-1 text-xs text-[#9CA3AF] tabular-nums">
               {formatCurrency(liquidity.scheduledShiftsTotal)} agendados ·{' '}
               {formatCurrency(liquidity.pendingPaymentShiftsTotal)} a receber
             </p>
-            <p className="mt-1 text-[11px] font-medium text-amber-900/75 dark:text-amber-200/75">
+            <p className="mt-1 text-[11px] font-medium text-[#9CA3AF]">
               Fora do caixa até cair na conta
             </p>
           </div>
@@ -385,27 +399,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* CASCATA 60/30/10 — BENTO GRID */}
       <section aria-label="Cascata 60/30/10" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Bloco 1: Meta Obrigatória 10% */}
-        <div className="lg:col-span-5 clay-card bento-card-sage p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div
+          style={{ animationDelay: '120ms' }}
+          className="animate-bento-in lg:col-span-5 rounded-3xl bg-[#26292E] border border-[#383D47] p-5 sm:p-6 flex flex-col justify-between gap-4"
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+              <p
+                className="text-xs font-semibold"
+                style={{ color: 'var(--accent-secondary)' }}
+              >
                 Bloco 1 · Meta Obrigatória ({(mandatoryGoal.mandatoryGoalRate * 100).toFixed(0)}%)
               </p>
-              <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+              <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-[#F4F5F7] tabular-nums">
                 {formatCurrency(mandatoryGoal.mandatoryGoalAmount)}
               </p>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+              <p className="mt-1 text-xs text-[#9CA3AF]">
                 Pague-se Primeiro · separado no topo antes dos gastos
               </p>
             </div>
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-2xl bg-[#2F333A] border border-[#383D47] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" style={{ color: 'var(--accent-secondary)' }} />
             </div>
           </div>
 
           <div className="space-y-2.5">
             {mandatoryGoal.mandatoryGoalBreakdown.length === 0 ? (
-              <p className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="text-xs text-[#9CA3AF]">
                 Cadastre metas em Objetivos para dividir automaticamente este aporte.
               </p>
             ) : (
@@ -417,17 +437,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 return (
                   <div key={item.goalId} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-800 dark:text-slate-100 truncate pr-2">
+                      <span className="font-semibold text-[#F4F5F7] truncate pr-2">
                         {item.title}
                       </span>
-                      <span className="font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                      <span className="font-bold text-[#F4F5F7] tabular-nums shrink-0">
                         {formatCurrency(item.amount)} · {sharePct}%
                       </span>
                     </div>
-                    <div className="h-2 rounded-full bg-emerald-950/10 dark:bg-white/10 overflow-hidden">
+                    <div className="h-2 rounded-full bg-[#1E2024] border border-[#383D47] overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-700 ease-out"
-                        style={{ width: `${Math.min(100, sharePct)}%` }}
+                        className="h-full rounded-full transition-all duration-700 ease-out"
+                        style={{
+                          width: `${Math.min(100, sharePct)}%`,
+                          backgroundColor: 'var(--accent-secondary)',
+                        }}
                       />
                     </div>
                   </div>
@@ -436,14 +459,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
           </div>
 
-          <div className="pt-2 border-t border-emerald-900/10 dark:border-white/10 flex items-center justify-between">
-            <span className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+          <div className="pt-2 border-t border-[#383D47] flex items-center justify-between">
+            <span className="text-xs text-[#9CA3AF] tabular-nums">
               Escudo atual: {formatCurrency(shieldMetrics.currentShieldBalance)}
             </span>
             <button
               type="button"
               onClick={() => onNavigate('goals')}
-              className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-1 min-h-[36px]"
+              style={{ color: 'var(--accent-secondary)' }}
+              className="text-xs font-semibold inline-flex items-center gap-1 min-h-[36px] cursor-pointer"
             >
               Ver Metas <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
@@ -453,20 +477,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Bloco 3: Trava de Parcelas 10%-20% + Card Minha Mesada */}
         <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Bloco 3 — Trava de Parcelas */}
-          <div className="clay-card p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div
+            style={{ animationDelay: '180ms' }}
+            className="animate-bento-in rounded-3xl bg-[#26292E] border border-[#383D47] p-5 sm:p-6 flex flex-col justify-between gap-4"
+          >
             <div>
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <p className="text-xs font-semibold text-[#9CA3AF]">
                     Bloco 3 · Trava de Parcelas
                   </p>
-                  <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+                  <p className="mt-1 text-2xl font-extrabold text-[#F4F5F7] tabular-nums">
                     {formatCurrency(installments.total)}
                   </p>
                 </div>
-                <CreditCard className="w-5 h-5 text-slate-500 dark:text-slate-300 shrink-0" />
+                <CreditCard className="w-5 h-5 text-[#9CA3AF] shrink-0" />
               </div>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+              <p className="mt-1 text-xs text-[#9CA3AF] tabular-nums">
                 {(installments.ratio * 100).toFixed(1)}% da média 3M (
                 {formatCurrency(installments.referenceIncome3M)})
               </p>
@@ -474,30 +501,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             {/* 10% - 15% - 20% markers track */}
             <div className="space-y-1.5">
-              <div className="relative h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div className="relative h-3 rounded-full bg-[#1E2024] border border-[#383D47] overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-700 ease-out ${
                     installments.status === 'blocked'
                       ? 'bg-rose-500'
                       : installments.status === 'warning'
-                      ? 'bg-amber-500'
-                      : 'bg-emerald-500'
+                      ? 'bg-amber-400'
+                      : ''
                   }`}
-                  style={{ width: `${installmentTrackPct}%` }}
+                  style={{
+                    width: `${installmentTrackPct}%`,
+                    backgroundColor:
+                      installments.status === 'ok' ? 'var(--accent-primary)' : undefined,
+                  }}
                 />
-                {/* 10% and 15% marker ticks relative to 20% max */}
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 bottom-0 w-0.5 bg-slate-900/25 dark:bg-white/40"
+                  className="absolute top-0 bottom-0 w-0.5 bg-[#F4F5F7]/30"
                   style={{ left: '50%' }}
                 />
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 bottom-0 w-0.5 bg-slate-900/40 dark:bg-white/60"
+                  className="absolute top-0 bottom-0 w-0.5 bg-[#F4F5F7]/50"
                   style={{ left: '75%' }}
                 />
               </div>
-              <div className="flex justify-between text-[11px] font-medium text-slate-500 dark:text-slate-300 tabular-nums">
+              <div className="flex justify-between text-[11px] font-medium text-[#9CA3AF] tabular-nums">
                 <span>0%</span>
                 <span>10% ({formatCurrency(installments.minAmount)})</span>
                 <span>15% alvo</span>
@@ -511,7 +541,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onClick={() => setShowQuickSimulator((prev) => !prev)}
                 className="btn-outline min-h-[44px] flex-1 text-xs px-3"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
                 Simular Compra Parcelada
               </button>
               <button
@@ -525,39 +555,47 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           {/* Card Resumo Minha Mesada Híbrida (Zero-Surveillance) */}
-          <div className="clay-card bento-card-lavender p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div
+            style={{ animationDelay: '240ms' }}
+            className="animate-bento-in rounded-3xl bg-[#26292E] border border-[#383D47] p-5 sm:p-6 flex flex-col justify-between gap-4"
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-violet-900 dark:text-violet-200 inline-flex items-center gap-1.5">
+                <p
+                  className="text-xs font-semibold inline-flex items-center gap-1.5"
+                  style={{ color: 'var(--accent-secondary)' }}
+                >
                   <Lock className="w-3.5 h-3.5" />
                   Minha Mesada · {firstName}
                 </p>
                 <p
-                  className={`mt-1 text-2xl font-extrabold tabular-nums ${
-                    myAllowanceWallet.closingBalance >= 0
-                      ? 'text-slate-900 dark:text-white'
-                      : 'text-rose-600 dark:text-rose-400'
-                  }`}
+                  className="mt-1 text-2xl font-extrabold tabular-nums"
+                  style={{
+                    color:
+                      myAllowanceWallet.closingBalance >= 0
+                        ? '#F4F5F7'
+                        : '#FB7185',
+                  }}
                 >
                   {formatCurrency(myAllowanceWallet.closingBalance)}
                 </p>
               </div>
-              <Wallet className="w-5 h-5 text-violet-700 dark:text-violet-300 shrink-0" />
+              <Wallet className="w-5 h-5 shrink-0" style={{ color: 'var(--accent-secondary)' }} />
             </div>
 
-            <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-200 tabular-nums">
-              <p className="font-semibold">
+            <div className="space-y-1.5 text-xs text-[#9CA3AF] tabular-nums">
+              <p className="font-semibold text-[#F4F5F7]">
                 Onda {activeWave} de 2 ·{' '}
                 {activeWave === 1
                   ? `Piso liberado (Onda 2 dia ${v23Preferences.wave2Day})`
                   : 'Cota completa liberada'}
               </p>
-              <p className="text-slate-600 dark:text-slate-300">
+              <p>
                 Só meu: {formatCurrency(myAllowanceWallet.soloSpent)} · Metade dos dois:{' '}
                 {formatCurrency(myAllowanceWallet.jointAllowanceShareSpent)}
               </p>
               {activeWave === 1 && allowance.pendingWave2ComplementPerPartner > 0 && (
-                <p className="text-violet-800 dark:text-violet-200 font-medium">
+                <p style={{ color: 'var(--accent-primary)' }} className="font-medium">
                   +{formatCurrency(allowance.pendingWave2ComplementPerPartner)} previsto na Onda 2
                 </p>
               )}
@@ -576,20 +614,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Quick Simulator Drawer when opened */}
         {showQuickSimulator && (
-          <div className="lg:col-span-12 clay-card p-5 border-slate-200 dark:border-slate-700 space-y-4">
+          <div className="lg:col-span-12 rounded-3xl bg-[#26292E] border border-[#383D47] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                <h2 className="text-sm font-bold text-[#F4F5F7]">
                   Simulador Rápido: Posso Parcelar?
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-300">
+                <p className="text-xs text-[#9CA3AF]">
                   Verifica o impacto sobre a trava de 10%–20% da renda 3M e sobre a mesada.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate('installments')}
-                className="text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                style={{ color: 'var(--accent-primary)' }}
+                className="text-xs font-semibold cursor-pointer"
               >
                 Abrir simulador completo →
               </button>
@@ -597,7 +636,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-[#9CA3AF] mb-1">
                   Valor total da compra (R$)
                 </label>
                 <input
@@ -605,17 +644,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   step="0.01"
                   value={simAmount}
                   onChange={(e) => setSimAmount(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-semibold tabular-nums"
+                  className="w-full min-h-[44px] rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] px-3 text-sm font-semibold tabular-nums"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-[#9CA3AF] mb-1">
                   Parcelas
                 </label>
                 <select
                   value={simInstallments}
                   onChange={(e) => setSimInstallments(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-semibold"
+                  className="w-full min-h-[44px] rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] px-3 text-sm font-semibold"
                 >
                   {[2, 3, 4, 5, 6, 8, 10, 12].map((n) => (
                     <option key={n} value={n}>
@@ -627,34 +666,40 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div
                 className={`rounded-xl p-3 border text-xs ${
                   quickSimResult.verdict === 'blocked'
-                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                    ? 'bg-rose-950/40 border-rose-500/40 text-rose-200'
                     : quickSimResult.verdict === 'caution'
-                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                    : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                    ? 'bg-amber-950/40 border-amber-500/40 text-amber-200'
+                    : 'bg-[#1E2024] border-[#383D47] text-[#F4F5F7]'
                 }`}
               >
                 <p className="font-bold tabular-nums">
                   {formatCurrency(quickSimResult.monthlyInstallment)}/mês · Impacto{' '}
                   {(quickSimResult.projectedInstallmentRatio * 100).toFixed(1)}%
                 </p>
-                <p className="mt-0.5">{quickSimResult.reason}</p>
+                <p className="mt-0.5 text-[#9CA3AF]">{quickSimResult.reason}</p>
               </div>
             </div>
           </div>
         )}
 
-        {/* Bloco 2: Estrutura de Vida <= 60% (Expandable 6 Sub-envelopes) */}
-        <div className="lg:col-span-12 clay-card bento-card-skyblue p-5 sm:p-6 space-y-4">
+        {/* Bloco 2: Estrutura de Vida <= 60% */}
+        <div
+          style={{ animationDelay: '300ms' }}
+          className="animate-bento-in lg:col-span-12 rounded-3xl bg-[#26292E] border border-[#383D47] p-5 sm:p-6 space-y-4"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold text-sky-900 dark:text-sky-200">
+              <p
+                className="text-xs font-semibold"
+                style={{ color: 'var(--accent-secondary)' }}
+              >
                 Bloco 2 · Estrutura de Vida (Teto {(structure.capRate * 100).toFixed(0)}%)
               </p>
               <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-                <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+                <span className="text-2xl sm:text-3xl font-extrabold text-[#F4F5F7] tabular-nums">
                   {formatCurrency(structure.actualStructureTotal)}
                 </span>
-                <span className="text-sm font-medium text-slate-600 dark:text-slate-300 tabular-nums">
+                <span className="text-sm font-medium text-[#9CA3AF] tabular-nums">
                   de {formatCurrency(structure.capAmount)} · {(structure.ratio * 100).toFixed(1)}% da renda
                 </span>
               </div>
@@ -662,11 +707,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             <div className="flex items-center gap-3">
               {structure.savingsBelowCap > 0 && (
-                <div className="rounded-xl bg-emerald-600/10 dark:bg-emerald-500/20 px-3.5 py-2 text-xs">
-                  <span className="block text-emerald-800 dark:text-emerald-200 font-semibold">
+                <div className="rounded-xl bg-[#1E2024] border border-[#383D47] px-3.5 py-2 text-xs">
+                  <span
+                    className="block font-semibold"
+                    style={{ color: 'var(--accent-primary)' }}
+                  >
                     Economia preservada no caixa
                   </span>
-                  <span className="font-bold text-emerald-900 dark:text-emerald-100 tabular-nums text-sm">
+                  <span className="font-bold text-[#F4F5F7] tabular-nums text-sm">
                     {formatCurrency(structure.savingsBelowCap)}
                   </span>
                 </div>
@@ -692,19 +740,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <div className="h-3 rounded-full bg-slate-900/10 dark:bg-white/10 overflow-hidden">
+            <div className="h-3 rounded-full bg-[#1E2024] border border-[#383D47] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-700 ease-out ${
                   structure.status === 'exceeded'
                     ? 'bg-rose-500'
                     : structure.status === 'warning'
-                    ? 'bg-amber-500'
-                    : 'bg-sky-600 dark:bg-sky-400'
+                    ? 'bg-amber-400'
+                    : ''
                 }`}
-                style={{ width: `${structurePct}%` }}
+                style={{
+                  width: `${structurePct}%`,
+                  backgroundColor:
+                    structure.status === 'ok' ? 'var(--accent-secondary)' : undefined,
+                }}
               />
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
+            <p className="text-xs text-[#9CA3AF]">
               60% é teto máximo, nunca meta de gasto — o que não for usado fica livre no caixa comum.
             </p>
           </div>
@@ -714,32 +766,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {subEnvelopes.map((env) => (
                 <div
                   key={env.key}
-                  className="rounded-2xl bg-white/85 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/70 p-4 space-y-2"
+                  className="rounded-2xl bg-[#1E2024] border border-[#383D47] p-4 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">
+                      <p className="text-sm font-bold text-[#F4F5F7]">
                         {env.label}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-300">
+                      <p className="text-[11px] text-[#9CA3AF]">
                         {env.sub}
                         {env.note ? ` · ${env.note}` : ''}
                       </p>
                     </div>
-                    <span className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums shrink-0">
+                    <span className="text-sm font-extrabold text-[#F4F5F7] tabular-nums shrink-0">
                       {formatCurrency(env.amount)}
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-2 rounded-full bg-[#26292E] border border-[#383D47] overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-700 ease-out ${
                         env.status === 'exceeded'
                           ? 'bg-rose-500'
                           : env.status === 'warning'
-                          ? 'bg-amber-500'
-                          : 'bg-sky-600 dark:bg-sky-400'
+                          ? 'bg-amber-400'
+                          : ''
                       }`}
-                      style={{ width: `${Math.min(100, env.ratio)}%` }}
+                      style={{
+                        width: `${Math.min(100, env.ratio)}%`,
+                        backgroundColor:
+                          env.status === 'ok' ? 'var(--accent-secondary)' : undefined,
+                      }}
                     />
                   </div>
                 </div>
@@ -750,23 +806,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </section>
 
       {/* EVOLUÇÃO 6 MESES DO DUPLO LEDGER DE SOBRAS + FECHAMENTO DO CICLO */}
-      <section className="clay-card p-5 sm:p-6 space-y-5">
+      <section
+        style={{ animationDelay: '360ms' }}
+        className="animate-bento-in rounded-3xl bg-[#26292E] border border-[#383D47] p-5 sm:p-6 space-y-5"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base sm:text-lg font-bold text-[#F4F5F7]">
               Duplo Ledger de Sobras (Últimos 6 Meses)
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-300">
+            <p className="text-xs text-[#9CA3AF]">
               Evolução paralela da Sobra do Caixa Comum e da Sobra da Minha Mesada (privada).
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs font-semibold">
-            <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+            <span className="inline-flex items-center gap-1.5 text-[#F4F5F7]">
+              <span
+                className="w-2.5 h-2.5 rounded-full"
+                style={{ backgroundColor: 'var(--accent-primary)' }}
+              />
               Caixa Comum
             </span>
-            <span className="inline-flex items-center gap-1.5 text-violet-700 dark:text-violet-300">
-              <span className="w-2.5 h-2.5 rounded-full bg-violet-500" />
+            <span className="inline-flex items-center gap-1.5 text-[#F4F5F7]">
+              <span
+                className="w-2.5 h-2.5 rounded-full"
+                style={{ backgroundColor: 'var(--accent-secondary)' }}
+              />
               Minha Mesada
             </span>
           </div>
@@ -779,21 +844,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             role="img"
             aria-label="Gráfico de evolução de 6 meses do Duplo Ledger de Sobras"
           >
-            {/* Zero baseline */}
             <line
               x1={padX}
               x2={svgWidth - padX}
               y1={yAt(0)}
               y2={yAt(0)}
-              stroke="currentColor"
-              strokeOpacity="0.15"
+              stroke="#383D47"
               strokeDasharray="4 4"
             />
             {dualLedgerHistory6M.length > 1 && (
               <>
                 <polyline
                   fill="none"
-                  stroke="#10b981"
+                  stroke="var(--accent-primary)"
                   strokeWidth="3"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -801,7 +864,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 />
                 <polyline
                   fill="none"
-                  stroke="#8b5cf6"
+                  stroke="var(--accent-secondary)"
                   strokeWidth="3"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -815,19 +878,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   cx={xAt(idx)}
                   cy={yAt(pt.commonSurplus)}
                   r="4.5"
-                  fill="#10b981"
+                  fill="var(--accent-primary)"
                 />
                 <circle
                   cx={xAt(idx)}
                   cy={yAt(pt.personalAllowanceSurplus)}
                   r="4.5"
-                  fill="#8b5cf6"
+                  fill="var(--accent-secondary)"
                 />
                 <text
                   x={xAt(idx)}
                   y={svgHeight - 4}
                   textAnchor="middle"
-                  className="fill-slate-500 dark:fill-slate-300 text-[11px] font-semibold"
+                  className="fill-[#9CA3AF] text-[11px] font-semibold"
                 >
                   {pt.label}
                 </text>
@@ -837,20 +900,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
 
         {/* Cycle closing action bar */}
-        <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="rounded-2xl bg-[#1E2024] border border-[#383D47] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-300">
+            <p className="text-xs font-semibold text-[#9CA3AF]">
               Fechamento de {formatMonthYear(state.currentMonth)} · Destino atual:{' '}
               {activeBudgetCycle.surplusRouting === 'goals'
                 ? 'Metas do Casal'
                 : 'Caixa do Próximo Mês'}
             </p>
-            <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+            <p className="text-sm font-bold text-[#F4F5F7] tabular-nums mt-0.5">
               Sobra do Caixa Comum: {formatCurrency(closingLedgers.closingSurplus)} · Sobra da Minha
               Mesada: {formatCurrency(myAllowanceWallet.closingBalance)} (rollover automático)
             </p>
             {routingMessage && (
-              <p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+              <p
+                className="mt-1 text-xs font-semibold inline-flex items-center gap-1"
+                style={{ color: 'var(--accent-primary)' }}
+              >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {routingMessage}
               </p>
@@ -862,11 +928,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               type="button"
               disabled={routingBusy}
               onClick={() => void handleCloseCycle('carry_over')}
-              className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors ${
+              className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                 activeBudgetCycle.surplusRouting === 'carry_over'
-                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
-                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                  ? 'bg-[#2F333A] text-[#F4F5F7] border-[#56F09A]'
+                  : 'bg-[#26292E] text-[#9CA3AF] border-[#383D47] hover:text-[#F4F5F7]'
               }`}
+              style={
+                activeBudgetCycle.surplusRouting === 'carry_over'
+                  ? { borderColor: 'var(--accent-primary)' }
+                  : undefined
+              }
             >
               Levar para o próximo mês
             </button>
@@ -874,11 +945,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               type="button"
               disabled={routingBusy}
               onClick={() => void handleCloseCycle('goals')}
-              className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors ${
+              className="min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer"
+              style={
                 activeBudgetCycle.surplusRouting === 'goals'
-                  ? 'bg-emerald-700 text-white border-emerald-700'
-                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
-              }`}
+                  ? {
+                      backgroundColor: 'var(--accent-primary)',
+                      color: '#1E2024',
+                      borderColor: 'var(--accent-primary)',
+                    }
+                  : {
+                      backgroundColor: '#26292E',
+                      color: '#9CA3AF',
+                      borderColor: '#383D47',
+                    }
+              }
             >
               Enviar sobra para Metas
             </button>
@@ -893,9 +973,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       )}
 
-      {/* Subtle footer note reminding privacy guarantee */}
       {householdConfig.memberUids.length > 0 && (
-        <p className="text-center text-[11px] text-slate-400 dark:text-slate-400">
+        <p className="text-center text-[11px] text-[#9CA3AF]">
           Privacidade Blindada: apenas os saldos e metas compartilhadas aparecem aqui; sua mesada individual permanece visível só para você.
         </p>
       )}

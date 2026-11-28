@@ -135,41 +135,37 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({ isOpen, onCl
   };
 
   return (
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Assistente Juntô" tabIndex={-1} className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:justify-end bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Assistente Juntô" tabIndex={-1} className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:justify-end bg-[#1E2024]/80 backdrop-blur-sm animate-in fade-in duration-200">
       {/* Click outside to close overlay */}
       <div className="absolute inset-0" onClick={onClose} />
 
       {/* Main Drawer Window - Use h-[100dvh] on mobile to pin header to the top and prevent keyboard scrolling issues */}
-      <div className="relative z-10 w-full sm:max-w-lg bg-white dark:bg-slate-900 rounded-none sm:rounded-3xl shadow-2xl border-none sm:border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col h-[100dvh] sm:h-[88vh] sm:m-4 transition-all">
+      <div className="relative z-10 w-full sm:max-w-lg bg-[#26292E] text-[#F4F5F7] rounded-none sm:rounded-3xl shadow-2xl border-none sm:border border-[#383D47] overflow-hidden flex flex-col h-[100dvh] sm:h-[88vh] sm:m-4 transition-all">
         {/* Fixed Header Bar with High-Visibility Close Button */}
-        <div className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="sticky top-0 z-30 bg-[#1E2024]/95 backdrop-blur-md px-4 sm:px-5 py-3.5 border-b border-[#383D47] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 to-amber-500 text-white flex items-center justify-center text-xl font-bold shadow-xs shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#2F333A] border border-[#383D47] text-[var(--accent-primary)] flex items-center justify-center text-xl font-bold shrink-0">
               ✨
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-extrabold text-slate-900 dark:text-white text-sm truncate">
+                <h3 className="font-extrabold text-[#F4F5F7] text-sm truncate">
                   Assistente Juntô
                 </h3>
-                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 shrink-0">
+                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] border border-[var(--accent-primary)]/30 shrink-0">
                   Planejamento
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate hidden sm:block">
+              <p className="text-[11px] text-[#9CA3AF] truncate hidden sm:block">
                 Assistente inteligente do casal
               </p>
             </div>
           </div>
 
-          {/* Actions: Model Switcher & Prominent Close Button */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-
-            {/* Desktop & Mobile Top Close Button (Prominent touch target, never disappears) */}
             <button
               onClick={onClose}
-              className="w-10 h-10 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white flex items-center justify-center transition-all shrink-0 active:scale-95 shadow-2xs"
+              className="w-10 h-10 rounded-2xl bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7] flex items-center justify-center transition-all shrink-0 active:scale-95 cursor-pointer"
               aria-label="Fechar conselheiro"
               title="Fechar (Esc)"
             >
@@ -186,22 +182,22 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({ isOpen, onCl
               className={`flex gap-2.5 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               {msg.role === 'model' && (
-                <span className="w-8 h-8 rounded-2xl bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center text-sm shrink-0 mt-0.5 shadow-2xs">
+                <span className="w-8 h-8 rounded-2xl bg-[#2F333A] border border-[#383D47] text-[var(--accent-secondary)] flex items-center justify-center text-sm shrink-0 mt-0.5">
                   ✨
                 </span>
               )}
 
               <div
-                className={`max-w-[88%] sm:max-w-[82%] rounded-2xl p-3.5 sm:p-4 text-xs sm:text-[13px] leading-relaxed space-y-1.5 shadow-2xs ${
+                className={`max-w-[88%] sm:max-w-[82%] rounded-2xl p-3.5 sm:p-4 text-xs sm:text-[13px] leading-relaxed space-y-1.5 ${
                   msg.role === 'user'
-                    ? 'bg-emerald-600 text-white rounded-br-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-bl-xs border border-slate-200/50 dark:border-slate-700/50'
+                    ? 'bg-[var(--accent-primary)] text-[#1E2024] font-semibold rounded-br-xs'
+                    : 'bg-[#1E2024] text-[#F4F5F7] rounded-bl-xs border border-[#383D47]'
                 }`}
               >
                 <div className="whitespace-pre-wrap">{msg.text}</div>
                 <div
                   className={`text-[9px] text-right mt-1 font-semibold ${
-                    msg.role === 'user' ? 'text-emerald-200' : 'text-slate-400'
+                    msg.role === 'user' ? 'text-[#1E2024]/70' : 'text-[#6B7280]'
                   }`}
                 >
                   {msg.timestamp}
@@ -211,26 +207,26 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({ isOpen, onCl
           ))}
 
           {isLoading && (
-            <div className="flex gap-2.5 items-center text-xs text-slate-500 dark:text-slate-400 p-2">
-              <span className="w-8 h-8 rounded-2xl bg-rose-100 dark:bg-rose-950/40 text-rose-600 flex items-center justify-center text-sm shrink-0 animate-pulse">
+            <div className="flex gap-2.5 items-center text-xs text-[#9CA3AF] p-2">
+              <span className="w-8 h-8 rounded-2xl bg-[#2F333A] border border-[#383D47] text-[var(--accent-primary)] flex items-center justify-center text-sm shrink-0">
                 ✨
               </span>
-              <span className="animate-pulse font-medium">Assistente Juntô está analisando os dados do casal...</span>
+              <span className="font-medium">Assistente Juntô está analisando os dados do casal...</span>
             </div>
           )}
 
           <div ref={messagesEndRef} />
         </div>
 
-        <p className="px-5 py-2 text-[10px] leading-relaxed text-slate-500 border-t border-slate-100 dark:border-slate-800">Ao enviar, sua mensagem e um resumo financeiro são processados pelo Gemini, serviço externo de IA. Evite dados de pacientes e informações clínicas.</p>
+        <p className="px-5 py-2 text-[10px] leading-relaxed text-[#9CA3AF] border-t border-[#383D47] bg-[#1E2024]/50">Ao enviar, sua mensagem e um resumo financeiro são processados pelo Gemini, serviço externo de IA. Evite dados de pacientes e informações clínicas.</p>
         {/* Quick prompt suggestions */}
-        <div className="px-4 py-2.5 bg-slate-50/90 dark:bg-slate-950/70 border-t border-slate-100 dark:border-slate-800 overflow-x-auto no-scrollbar flex items-center gap-2">
+        <div className="px-4 py-2.5 bg-[#1E2024] border-t border-[#383D47] overflow-x-auto no-scrollbar flex items-center gap-2">
           {quickPrompts.map(prompt => (
             <button
               key={prompt}
               type="button"
               onClick={() => handleSend(prompt)}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold whitespace-nowrap hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors shrink-0 shadow-2xs"
+              className="px-3 py-1.5 rounded-xl bg-[#2F333A] hover:bg-[#383D47] text-[#F4F5F7] border border-[#383D47] text-[11px] font-semibold whitespace-nowrap hover:border-[var(--accent-primary)] transition-colors shrink-0 cursor-pointer"
             >
               {prompt}
             </button>
@@ -238,20 +234,20 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({ isOpen, onCl
         </div>
 
         {/* Input Bar */}
-        <div className="p-3 sm:p-3.5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 shrink-0 pb-safe">
+        <div className="p-3 sm:p-3.5 bg-[#1E2024] border-t border-[#383D47] flex items-center gap-2 shrink-0 pb-safe">
           <input
             type="text"
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleSend()}
             placeholder="Pergunte ao Assistente Juntô..."
-            className="flex-1 px-4 py-2.5 sm:py-3 text-xs sm:text-sm rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-none focus:outline-none focus:ring-2 focus:ring-emerald-500 placeholder:text-slate-400"
+            className="flex-1 px-4 py-2.5 sm:py-3 text-xs sm:text-sm rounded-2xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-primary)] placeholder:text-[#6B7280]"
           />
           <button
             type="button"
             onClick={() => handleSend()}
             disabled={!input.trim() || isLoading}
-            className="w-11 h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shrink-0 disabled:opacity-40 transition-all shadow-xs active:scale-95"
+            className="w-11 h-11 rounded-2xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] flex items-center justify-center shrink-0 disabled:opacity-40 transition-all active:scale-95 cursor-pointer"
             aria-label="Enviar mensagem"
           >
             <Send className="w-4 h-4" />

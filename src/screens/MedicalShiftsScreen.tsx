@@ -169,16 +169,16 @@ export const MedicalShiftsScreen: React.FC = () => {
   return (
     <div className="space-y-6 pb-20">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#111318] p-5 sm:p-6 rounded-[28px] border border-stone-200/80 dark:border-stone-800 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#26292E] p-5 sm:p-6 rounded-[28px] border border-[#383D47]">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/10 text-teal-700 dark:text-teal-300 text-xs font-semibold">
+          <div className="inline-flex items-center gap-2 text-[var(--accent-primary)] text-xs font-semibold">
             <Stethoscope className="w-3.5 h-3.5" />
-            Escalas & Plantões Médicos
+            <span>Escalas & Plantões Médicos</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-100 tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#F4F5F7] tracking-tight">
             Gestão de Plantões & Caixa
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 max-w-xl">
+          <p className="text-xs sm:text-sm text-[#9CA3AF] max-w-xl">
             Previsão real de recebimento (D+30 a D+90), termômetro R$/hora e prevenção contra meses secos do casal.
           </p>
         </div>
@@ -186,7 +186,7 @@ export const MedicalShiftsScreen: React.FC = () => {
         <div className="flex items-center gap-2 self-start sm:self-center">
           <button
             onClick={handleOpenNewShift}
-            className="px-4 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-md hover:shadow-lg transition-all flex items-center gap-1.5"
+            className="px-4 py-2.5 rounded-2xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] font-semibold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             + Novo Plantão
@@ -195,16 +195,16 @@ export const MedicalShiftsScreen: React.FC = () => {
       </div>
 
       {/* Control Bar: Partner Toggle & Month Picker */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white/70 dark:bg-stone-900/70 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200 dark:border-stone-800">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#26292E] p-3.5 rounded-2xl border border-[#383D47]">
         {/* Partner Filter */}
-        <div className="flex items-center gap-1.5 bg-stone-100 dark:bg-stone-800/80 p-1 rounded-xl">
+        <div className="flex items-center gap-1.5 bg-[#1E2024] border border-[#383D47] p-1 rounded-xl">
           <button
             type="button"
             onClick={() => setPartnerFilter('both')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
               partnerFilter === 'both'
-                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
-                : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
+                ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#4A515E]'
+                : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
             }`}
           >
             Casal (Todos)
@@ -212,10 +212,10 @@ export const MedicalShiftsScreen: React.FC = () => {
           <button
             type="button"
             onClick={() => setPartnerFilter('partner1')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
               partnerFilter === 'partner1'
-                ? 'bg-teal-600 text-white shadow-xs'
-                : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
+                ? 'bg-[var(--partner-a-color)] text-[#1E2024]'
+                : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
             }`}
           >
             <span>👨‍⚕️</span> {p1Name}
@@ -223,10 +223,10 @@ export const MedicalShiftsScreen: React.FC = () => {
           <button
             type="button"
             onClick={() => setPartnerFilter('partner2')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
               partnerFilter === 'partner2'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
+                ? 'bg-[var(--partner-b-color)] text-[#1E2024]'
+                : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
             }`}
           >
             <span>👩‍⚕️</span> {p2Name}
@@ -238,18 +238,18 @@ export const MedicalShiftsScreen: React.FC = () => {
           <button
             type="button"
             onClick={handlePrevMonth}
-            className="p-1.5 rounded-xl border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300"
+            className="p-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
             title="Mês anterior"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <div className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-bold text-stone-800 dark:text-stone-200 capitalize min-w-[130px] text-center">
+          <div className="px-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-bold text-[#F4F5F7] capitalize min-w-[130px] text-center">
             {formattedMonthLabel}
           </div>
           <button
             type="button"
             onClick={handleNextMonth}
-            className="p-1.5 rounded-xl border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300"
+            className="p-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
             title="Próximo mês"
           >
             <ChevronRight className="w-4 h-4" />
@@ -260,77 +260,77 @@ export const MedicalShiftsScreen: React.FC = () => {
       {/* Bento Grid Layer 1: Monthly Numbers */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
         {/* Hours Worked */}
-        <div className="p-4 rounded-[22px] bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-400">
-            <span className="text-xs font-semibold text-stone-500">Horas em Plantão</span>
-            <Clock className="w-4 h-4 text-teal-600" />
+        <div className="p-4 rounded-[22px] bg-[#26292E] border border-[#383D47] flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#9CA3AF]">Horas em Plantão</span>
+            <Clock className="w-4 h-4 text-[var(--accent-primary)]" />
           </div>
           <div className="mt-2">
-            <span className="text-2xl font-black text-stone-900 dark:text-white">
+            <span className="text-2xl font-black text-[#F4F5F7] tabular-nums">
               {monthlyMetrics.totalHours}h
             </span>
-            <p className="text-[11px] text-stone-500 mt-0.5">
+            <p className="text-[11px] text-[#9CA3AF] mt-0.5 tabular-nums">
               {monthlyMetrics.shiftsCount} plantões neste mês
             </p>
           </div>
         </div>
 
         {/* Total Expected Gross */}
-        <div className="p-4 rounded-[22px] bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-400">
-            <span className="text-xs font-semibold text-stone-500">Produção Bruta</span>
-            <DollarSign className="w-4 h-4 text-emerald-600" />
+        <div className="p-4 rounded-[22px] bg-[#26292E] border border-[#383D47] flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#9CA3AF]">Produção Bruta</span>
+            <DollarSign className="w-4 h-4 text-[var(--accent-secondary)]" />
           </div>
           <div className="mt-2">
-            <span className="text-2xl font-black text-stone-900 dark:text-white">
+            <span className="text-2xl font-black text-[#F4F5F7] tabular-nums">
               {formatCurrency(monthlyMetrics.totalGross)}
             </span>
-            <p className="text-[11px] text-stone-500 mt-0.5">
+            <p className="text-[11px] text-[#9CA3AF] mt-0.5 tabular-nums">
               Média R$ {monthlyMetrics.averageRatePerHour}/h
             </p>
           </div>
         </div>
 
         {/* Already Received */}
-        <div className="p-4 rounded-[22px] bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-400">
-            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+        <div className="p-4 rounded-[22px] bg-[#26292E] border border-[#383D47] flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--accent-primary)]">
               Já Recebido
             </span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <CheckCircle2 className="w-4 h-4 text-[var(--accent-primary)]" />
           </div>
           <div className="mt-2">
-            <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+            <span className="text-2xl font-black text-[var(--accent-primary)] tabular-nums">
               {formatCurrency(monthlyMetrics.totalReceived)}
             </span>
-            <p className="text-[11px] text-stone-500 mt-0.5">
+            <p className="text-[11px] text-[#9CA3AF] mt-0.5">
               Em conta / Extrato conciliado
             </p>
           </div>
         </div>
 
         {/* Pending & Overdue */}
-        <div className="p-4 rounded-[22px] bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-400">
-            <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+        <div className="p-4 rounded-[22px] bg-[#26292E] border border-[#383D47] flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-amber-300">
               A receber
             </span>
             {monthlyMetrics.totalOverdue > 0 ? (
-              <AlertTriangle className="w-4 h-4 text-rose-500" />
+              <AlertTriangle className="w-4 h-4 text-rose-400" />
             ) : (
-              <Clock className="w-4 h-4 text-amber-500" />
+              <Clock className="w-4 h-4 text-amber-400" />
             )}
           </div>
           <div className="mt-2">
-            <span className="text-2xl font-black text-amber-600 dark:text-amber-400">
+            <span className="text-2xl font-black text-amber-300 tabular-nums">
               {formatCurrency(monthlyMetrics.totalPending)}
             </span>
             {monthlyMetrics.totalOverdue > 0 ? (
-              <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold mt-0.5 flex items-center gap-1">
+              <p className="text-[11px] text-rose-400 font-bold mt-0.5 flex items-center gap-1 tabular-nums">
                 <span>⚠️</span> {formatCurrency(monthlyMetrics.totalOverdue)} em atraso
               </p>
             ) : (
-              <p className="text-[11px] text-stone-500 mt-0.5">
+              <p className="text-[11px] text-[#9CA3AF] mt-0.5">
                 Dentro do prazo de faturamento
               </p>
             )}
@@ -341,26 +341,26 @@ export const MedicalShiftsScreen: React.FC = () => {
       {/* Bento Grid Layer 2: Yield Thermometer & Cash Flow Timeline */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Hourly Yield Thermometer (5 Cols) */}
-        <div className="lg:col-span-5 p-5 rounded-[26px] bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs space-y-4">
+        <div className="lg:col-span-5 p-5 rounded-[26px] bg-[#26292E] border border-[#383D47] space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center">
                 <Flame className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                <h3 className="font-bold text-sm text-[#F4F5F7]">
                   Termômetro de Rentabilidade
                 </h3>
-                <p className="text-[11px] text-stone-500">Qual plantão vale mais por hora de sono e esforço?</p>
+                <p className="text-[11px] text-[#9CA3AF]">Qual plantão vale mais por hora de sono e esforço?</p>
               </div>
             </div>
-            <Award className="w-4 h-4 text-amber-500" />
+            <Award className="w-4 h-4 text-amber-400" />
           </div>
 
           {/* Ranking list */}
           <div className="space-y-2.5">
             {hourlyRanking.length === 0 ? (
-              <p className="text-xs text-stone-400 py-4 text-center">
+              <p className="text-xs text-[#6B7280] py-4 text-center">
                 Cadastre seus plantões para visualizar o ranking de R$/hora.
               </p>
             ) : (
@@ -372,44 +372,44 @@ export const MedicalShiftsScreen: React.FC = () => {
                     key={item.key}
                     className={`p-3 rounded-2xl border transition-all ${
                       isBest
-                        ? 'bg-amber-500/5 dark:bg-amber-500/10 border-amber-500/30'
-                        : 'bg-stone-50 dark:bg-stone-800/40 border-stone-200/60 dark:border-stone-800'
+                        ? 'bg-amber-500/10 border-amber-500/35'
+                        : 'bg-[#2F333A] border-[#383D47]'
                     }`}
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex items-center gap-2.5">
-                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center tabular-nums ${
                           isBest
-                            ? 'bg-amber-500 text-white font-extrabold text-xs shadow-xs'
-                            : 'bg-stone-200 dark:bg-stone-700 text-stone-600 dark:text-stone-300 font-bold text-xs'
+                            ? 'bg-amber-400 text-[#1E2024] font-extrabold text-xs'
+                            : 'bg-[#1E2024] text-[#9CA3AF] font-bold text-xs border border-[#383D47]'
                         }`}>
                           #{idx + 1}
                         </div>
                         <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-xs text-stone-900 dark:text-stone-100">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-xs text-[#F4F5F7]">
                               {item.hospitalName}
                             </span>
                             {isBest && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500 text-white font-bold">
-                                Mais Rentável
+                              <span className="text-[10px] text-amber-300 font-semibold">
+                                · Mais Rentável
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 text-[11px] text-stone-500">
+                          <div className="flex items-center gap-1 text-[11px] text-[#9CA3AF] tabular-nums">
                             <span>{sectorConf?.emoji}</span>
                             <span>{sectorConf?.label || item.sector}</span>
-                            <span>•</span>
+                            <span>·</span>
                             <span>{item.shiftsCount} plantões</span>
                           </div>
                         </div>
                       </div>
 
                       <div className="text-right">
-                        <div className="font-black text-sm text-stone-900 dark:text-stone-100">
+                        <div className="font-black text-sm text-[#F4F5F7] tabular-nums">
                           R$ {item.ratePerHour}/h
                         </div>
-                        <span className="text-[10px] text-stone-400 font-medium">
+                        <span className="text-[10px] text-[#9CA3AF] font-medium tabular-nums">
                           {formatCurrency(item.totalEarned)} total
                         </span>
                       </div>
@@ -422,24 +422,24 @@ export const MedicalShiftsScreen: React.FC = () => {
         </div>
 
         {/* Cash Flow Timeline & Dry Month Detector (7 Cols) */}
-        <div className="lg:col-span-7 p-5 rounded-[26px] bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs space-y-4">
+        <div className="lg:col-span-7 p-5 rounded-[26px] bg-[#26292E] border border-[#383D47] space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-xl bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] flex items-center justify-center">
                 <Calendar className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                <h3 className="font-bold text-sm text-[#F4F5F7]">
                   Previsão de Fluxo de Caixa (Próximos 6 Meses)
                 </h3>
-                <p className="text-[11px] text-stone-500">
+                <p className="text-[11px] text-[#9CA3AF]">
                   Calculado com os prazos reais de pagamento (CLT D+5, PJ D+30 a D+90)
                 </p>
               </div>
             </div>
             <div className="text-right">
-              <span className="text-[10px] text-stone-400 block">Contas Fixas do Casal</span>
-              <span className="font-bold text-xs text-rose-600 dark:text-rose-400">
+              <span className="text-[10px] text-[#9CA3AF] block">Contas Fixas do Casal</span>
+              <span className="font-bold text-xs text-rose-400 tabular-nums">
                 {formatCurrency(totalFixedExpensesAmount)}/mês
               </span>
             </div>
@@ -456,33 +456,33 @@ export const MedicalShiftsScreen: React.FC = () => {
                   onClick={() => setSelectedMonth(item.monthKey)}
                   className={`p-3 rounded-2xl border cursor-pointer transition-all flex flex-col justify-between ${
                     isSelected
-                      ? 'border-teal-500 ring-2 ring-teal-500/30 bg-teal-500/5 dark:bg-teal-500/10'
-                      : 'border-stone-200/80 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-800/30 hover:border-stone-300'
+                      ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10'
+                      : 'border-[#383D47] bg-[#2F333A] hover:border-[#4A515E]'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-stone-800 dark:text-stone-200 capitalize">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[#F4F5F7] capitalize">
                       {item.monthLabel}
                     </span>
                     {isDry ? (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                      <span className="text-[10px] font-bold text-rose-400">
                         Alerta Seco
                       </span>
                     ) : (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      <span className="text-[10px] font-bold text-[var(--accent-primary)]">
                         Seguro
                       </span>
                     )}
                   </div>
 
                   <div className="mt-2 space-y-0.5">
-                    <span className="text-[10px] text-stone-400 block">Entrada Prevista:</span>
-                    <span className={`text-sm font-extrabold block ${
-                      isDry ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
+                    <span className="text-[10px] text-[#9CA3AF] block">Entrada Prevista:</span>
+                    <span className={`text-sm font-extrabold block tabular-nums ${
+                      isDry ? 'text-amber-300' : 'text-[var(--accent-primary)]'
                     }`}>
                       {formatCurrency(item.projectedIncome)}
                     </span>
-                    <div className="text-[10px] text-stone-500">
+                    <div className="text-[10px] text-[#9CA3AF] tabular-nums">
                       Cobertura: {(item.coverageRatio * 100).toFixed(0)}% das contas
                     </div>
                   </div>
@@ -491,62 +491,68 @@ export const MedicalShiftsScreen: React.FC = () => {
             })}
           </div>
 
-          {(!canPlanShifts || !recommendations?.averageShiftValue) && <p className="text-xs text-stone-500 leading-relaxed p-4 rounded-xl border border-stone-200 dark:border-stone-800">{canPlanShifts ? 'Cadastre um plantão realizado para estimar quantidades a partir dos seus próprios valores.' : 'Seu planejamento respeita a etapa de cada pessoa. Bolsa e ajuda familiar podem compor o orçamento; plantões não são sugeridos durante a graduação ou preparação.'}</p>}
+          {(!canPlanShifts || !recommendations?.averageShiftValue) && (
+            <p className="text-xs text-[#9CA3AF] leading-relaxed p-4 rounded-xl bg-[#1E2024] border border-[#383D47]">
+              {canPlanShifts
+                ? 'Cadastre um plantão realizado para estimar quantidades a partir dos seus próprios valores.'
+                : 'Seu planejamento respeita a etapa de cada pessoa. Bolsa e ajuda familiar podem compor o orçamento; plantões não são sugeridos durante a graduação ou preparação.'}
+            </p>
+          )}
           {/* 3-Tier Recommendation Engine Banner */}
           {recommendations && canPlanShifts && recommendations.averageShiftValue > 0 && (
-            <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-800 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                  <span className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                  <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span className="text-xs font-bold text-[#F4F5F7]">
                     Cenário financeiro de {formattedMonthLabel}
                   </span>
                 </div>
-                <span className="text-[11px] text-stone-500">
-                  Valor médio por plantão: <strong>{formatCurrency(recommendations.averageShiftValue)}</strong>
+                <span className="text-[11px] text-[#9CA3AF] tabular-nums">
+                  Valor médio por plantão: <strong className="text-[#F4F5F7]">{formatCurrency(recommendations.averageShiftValue)}</strong>
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                 {/* Level 1: Fixed Expenses */}
-                <div className="p-2.5 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
-                  <span className="text-[10px] font-bold uppercase text-rose-600 dark:text-rose-400 block">
+                <div className="p-2.5 rounded-xl bg-[#26292E] border border-[#383D47]">
+                  <span className="text-[10px] font-bold uppercase text-rose-400 block">
                     1. Blindagem de Contas
                   </span>
-                  <p className="font-extrabold text-sm text-stone-900 dark:text-stone-100 mt-1">
+                  <p className="font-extrabold text-sm text-[#F4F5F7] mt-1 tabular-nums">
                     {recommendations.shiftsToCoverFixed === 0
                       ? '✅ Contas cobertas'
                       : `+${recommendations.shiftsToCoverFixed} plantões`}
                   </p>
-                  <p className="text-[11px] text-stone-500 mt-0.5">
+                  <p className="text-[11px] text-[#9CA3AF] mt-0.5 tabular-nums">
                     Para comparar com o total de contas fixas ({formatCurrency(totalFixedExpensesAmount)}) informado.
                   </p>
                 </div>
 
                 {/* Level 2: Maintain Lifestyle */}
-                <div className="p-2.5 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
-                  <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 block">
+                <div className="p-2.5 rounded-xl bg-[#26292E] border border-[#383D47]">
+                  <span className="text-[10px] font-bold uppercase text-amber-300 block">
                     2. Estilo de Vida
                   </span>
-                  <p className="font-extrabold text-sm text-stone-900 dark:text-stone-100 mt-1">
+                  <p className="font-extrabold text-sm text-[#F4F5F7] mt-1 tabular-nums">
                     {recommendations.shiftsToMaintainLifestyle === 0
                       ? '✅ Na média mensal'
                       : `+${recommendations.shiftsToMaintainLifestyle} plantões`}
                   </p>
-                  <p className="text-[11px] text-stone-500 mt-0.5">
+                  <p className="text-[11px] text-[#9CA3AF] mt-0.5 tabular-nums">
                     Para manter a média de renda e conforto de vocês ({formatCurrency(averageMonthlyIncome)}).
                   </p>
                 </div>
 
                 {/* Level 3: Accelerate Growth */}
-                <div className="p-2.5 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
-                  <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 block">
+                <div className="p-2.5 rounded-xl bg-[#26292E] border border-[#383D47]">
+                  <span className="text-[10px] font-bold uppercase text-[var(--accent-primary)] block">
                     3. Acelerar Sonhos
                   </span>
-                  <p className="font-extrabold text-sm text-stone-900 dark:text-stone-100 mt-1">
+                  <p className="font-extrabold text-sm text-[#F4F5F7] mt-1 tabular-nums">
                     +{recommendations.shiftsToAccelerateGains} plantões
                   </p>
-                  <p className="text-[11px] text-stone-500 mt-0.5">
+                  <p className="text-[11px] text-[#9CA3AF] mt-0.5">
                     Cenário opcional com 20% a mais de renda. Não considera sua disponibilidade.
                   </p>
                 </div>
@@ -557,11 +563,11 @@ export const MedicalShiftsScreen: React.FC = () => {
       </div>
 
       {/* Shifts Feed & Status Filters */}
-      <div className="bg-white dark:bg-stone-900 p-5 rounded-[28px] border border-stone-200/80 dark:border-stone-800 shadow-xs space-y-4">
+      <div className="bg-[#26292E] p-5 rounded-[28px] border border-[#383D47] space-y-4">
         {/* Filter Tabs */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-200 dark:border-stone-800">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#383D47]">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-stone-800 dark:text-stone-200">
+            <span className="text-xs font-bold text-[#F4F5F7] tabular-nums">
               Plantões de {formattedMonthLabel} ({displayShifts.length})
             </span>
           </div>
@@ -577,10 +583,10 @@ export const MedicalShiftsScreen: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setStatusFilter(tab.id as any)}
-                className={`px-3 py-1 rounded-xl text-xs font-semibold transition-all shrink-0 ${
+                className={`px-3 py-1 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
                   statusFilter === tab.id
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                    ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+                    : 'bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7]'
                 }`}
               >
                 {tab.label}
@@ -592,20 +598,20 @@ export const MedicalShiftsScreen: React.FC = () => {
         {/* List of Shifts */}
         {displayShifts.length === 0 ? (
           <div className="text-center py-10 space-y-3">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-teal-500/10 text-teal-600 flex items-center justify-center">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] flex items-center justify-center">
               <Calendar className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-sm font-bold text-stone-800 dark:text-stone-200">
+              <p className="text-sm font-bold text-[#F4F5F7]">
                 Nenhum plantão encontrado com estes filtros
               </p>
-              <p className="text-xs text-stone-500 max-w-sm mx-auto mt-0.5">
+              <p className="text-xs text-[#9CA3AF] max-w-sm mx-auto mt-0.5">
                 Clique em &ldquo;+ Novo Plantão&rdquo; para registrar uma nova escala ou navegue pelos outros meses.
               </p>
             </div>
             <button
               onClick={handleOpenNewShift}
-              className="px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs shadow-xs hover:bg-teal-700 transition-all"
+              className="px-4 py-2 rounded-xl bg-[var(--accent-primary)] text-[#1E2024] font-semibold text-xs hover:brightness-105 transition-all cursor-pointer"
             >
               + Adicionar Plantão
             </button>
@@ -632,80 +638,82 @@ export const MedicalShiftsScreen: React.FC = () => {
                   key={shift.id}
                   className={`p-4 rounded-[22px] border transition-all flex flex-col justify-between space-y-3 ${
                     isReceived
-                      ? 'bg-emerald-500/5 dark:bg-emerald-500/10 border-emerald-500/20'
+                      ? 'bg-[#2F333A] border-[var(--accent-primary)]/40'
                       : isOverdue
-                      ? 'bg-rose-500/5 dark:bg-rose-500/10 border-rose-500/30'
-                      : 'bg-stone-50/70 dark:bg-stone-800/40 border-stone-200/80 dark:border-stone-800 hover:border-teal-400'
+                      ? 'bg-[#2F333A] border-rose-500/40'
+                      : 'bg-[#2F333A] border-[#383D47] hover:border-[#4A515E]'
                   }`}
                 >
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-3">
                       <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-lg shrink-0 ${
                         isReceived
-                          ? 'bg-emerald-500/15'
+                          ? 'bg-[var(--accent-primary)]/15'
                           : isOverdue
                           ? 'bg-rose-500/15'
-                          : 'bg-teal-500/15'
+                          : 'bg-[var(--accent-secondary)]/15'
                       }`}>
                         {sectorConf?.emoji || '🩺'}
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold text-stone-500">
+                        <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-[#9CA3AF]">
+                          <span className="font-bold text-[#F4F5F7]">
                             {shift.partner === 'partner1' ? `👨‍⚕️ ${p1Name}` : `👩‍⚕️ ${p2Name}`}
                           </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-300 font-semibold">
-                            {shift.durationHours}h
-                          </span>
+                          <span>·</span>
+                          <span className="font-semibold tabular-nums">{shift.durationHours}h</span>
                           {shift.startTime && shift.endTime && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-medium">
-                              {shift.startTime}–{shift.endTime}{shift.endTime <= shift.startTime ? ' 🌙' : ''}
-                            </span>
+                            <>
+                              <span>·</span>
+                              <span className="text-[var(--accent-secondary)] font-medium tabular-nums">
+                                {shift.startTime}–{shift.endTime}{shift.endTime <= shift.startTime ? ' 🌙' : ''}
+                              </span>
+                            </>
                           )}
                           {Boolean(shift.commuteMinutes) && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-500">
-                              🚗 {shift.commuteMinutes}m
-                            </span>
+                            <>
+                              <span>·</span>
+                              <span className="tabular-nums">🚗 {shift.commuteMinutes}m</span>
+                            </>
                           )}
                         </div>
-                        <h4 className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                        <h4 className="font-bold text-sm text-[#F4F5F7] mt-0.5">
                           {shift.hospitalName}
                         </h4>
-                        <p className="text-[11px] text-stone-500">
-                          {shift.title} • {contract?.short}
+                        <p className="text-[11px] text-[#9CA3AF]">
+                          {shift.title} · {contract?.short} · {executionLabel}
                         </p>
                       </div>
                     </div>
 
-                    <div className="text-right">
-                      <span className="text-sm font-black text-stone-900 dark:text-stone-100 block">
+                    <div className="text-right shrink-0">
+                      <span className="text-sm font-black text-[#F4F5F7] block tabular-nums">
                         {formatCurrency(balance.expectedAmount)}
                       </span>
-                      <span className="text-[10px] text-stone-400 font-medium">
+                      <span className="text-[10px] text-[#9CA3AF] font-medium tabular-nums">
                         R$ {hourly.toFixed(0)}/h
                       </span>
                     </div>
                   </div>
 
-                  <span className="self-start text-[11px] rounded-lg px-2 py-1 bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">{executionLabel}</span>
                   {/* Dates & Payment Details */}
-                  <div className="p-2.5 rounded-xl bg-white/80 dark:bg-stone-900/80 border border-stone-200/60 dark:border-stone-800/60 text-xs flex items-center justify-between">
+                  <div className="p-2.5 rounded-xl bg-[#26292E] border border-[#383D47] text-xs flex items-center justify-between">
                     <div>
-                      <span className="text-[10px] text-stone-400 block">{isPerformedShift(shift) ? 'Realizado em:' : 'Data do trabalho:'}</span>
-                      <span className="font-semibold text-stone-800 dark:text-stone-200">
+                      <span className="text-[10px] text-[#9CA3AF] block">{isPerformedShift(shift) ? 'Realizado em:' : 'Data do trabalho:'}</span>
+                      <span className="font-semibold text-[#F4F5F7] tabular-nums">
                         {new Date(shift.dateWorked + 'T12:00:00').toLocaleDateString('pt-BR')}
                       </span>
                     </div>
                     <div className="text-right">
-                      <span className="text-[10px] text-stone-400 block">
+                      <span className="text-[10px] text-[#9CA3AF] block">
                         {isReceived ? 'Recebido em:' : 'Previsão de Crédito:'}
                       </span>
-                      <span className={`font-bold ${
+                      <span className={`font-bold tabular-nums ${
                         isReceived
-                          ? 'text-emerald-600 dark:text-emerald-400'
+                          ? 'text-[var(--accent-primary)]'
                           : isOverdue
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-amber-600 dark:text-amber-400'
+                          ? 'text-rose-400'
+                          : 'text-amber-300'
                       }`}>
                         {isReceived && shift.actualPayDate
                           ? new Date(shift.actualPayDate + 'T12:00:00').toLocaleDateString('pt-BR')
@@ -715,37 +723,45 @@ export const MedicalShiftsScreen: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30">
-                      <span className="block text-[10px] text-stone-500">Recebido e alocado</span>
-                      <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(receivedAmount)}</strong>
+                    <div className="p-2 rounded-lg bg-[#26292E] border border-[var(--accent-primary)]/25">
+                      <span className="block text-[10px] text-[#9CA3AF]">Recebido e alocado</span>
+                      <strong className="text-[var(--accent-primary)] tabular-nums">{formatCurrency(receivedAmount)}</strong>
                     </div>
-                    <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/30">
-                      <span className="block text-[10px] text-stone-500">Saldo a receber</span>
-                      <strong className="text-amber-800 dark:text-amber-300">{formatCurrency(outstandingAmount)}</strong>
+                    <div className="p-2 rounded-lg bg-[#26292E] border border-amber-500/25">
+                      <span className="block text-[10px] text-[#9CA3AF]">Saldo a receber</span>
+                      <strong className="text-amber-300 tabular-nums">{formatCurrency(outstandingAmount)}</strong>
                     </div>
                   </div>
                   {overallocatedAmount > 0 && (
-                    <div className="p-2 rounded-lg bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/40 text-[11px] text-purple-800 dark:text-purple-300">
+                    <div className="p-2 rounded-lg bg-[var(--accent-secondary)]/10 border border-[var(--accent-secondary)]/30 text-[11px] text-[#F4F5F7] tabular-nums">
                       <span>Diferença alocada a maior: </span>
-                      <strong>+{formatCurrency(overallocatedAmount)}</strong>
+                      <strong className="text-[var(--accent-secondary)]">+{formatCurrency(overallocatedAmount)}</strong>
                     </div>
                   )}
-                  {allocatedCents > 0 && <button className="text-xs text-stone-500 underline underline-offset-4 text-left" onClick={() => undoShiftReconciliation(shift.id)}>Desfazer vínculo com recebimentos</button>}
+                  {allocatedCents > 0 && (
+                    <button
+                      type="button"
+                      className="text-xs text-[#9CA3AF] hover:text-[#F4F5F7] underline underline-offset-4 text-left cursor-pointer"
+                      onClick={() => undoShiftReconciliation(shift.id)}
+                    >
+                      Desfazer vínculo com recebimentos
+                    </button>
+                  )}
                   {/* Open Finance badge if linked */}
                   {shift.linkedIncomeId && (
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 px-2.5 py-1 rounded-lg">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--accent-primary)] bg-[var(--accent-primary)]/10 border border-[var(--accent-primary)]/25 px-2.5 py-1 rounded-lg">
                       <Link className="w-3.5 h-3.5" />
                       Reconciliado com extrato Open Finance
                     </div>
                   )}
 
                   {/* Action Buttons */}
-                  <div className="flex items-center justify-between pt-1 border-t border-stone-200/60 dark:border-stone-800/60">
+                  <div className="flex items-center justify-between pt-2 border-t border-[#383D47]">
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => handleEdit(shift)}
-                        className="p-1.5 rounded-lg hover:bg-stone-200 dark:hover:bg-stone-800 text-stone-500"
+                        className="p-1.5 rounded-lg hover:bg-[#26292E] text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
                         title="Editar plantão"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
@@ -753,7 +769,7 @@ export const MedicalShiftsScreen: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => deleteMedicalShift(shift.id)}
-                        className="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950/40 text-stone-400 hover:text-rose-600"
+                        className="p-1.5 rounded-lg hover:bg-rose-500/15 text-[#9CA3AF] hover:text-rose-400 cursor-pointer"
                         title="Excluir plantão"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -764,13 +780,13 @@ export const MedicalShiftsScreen: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setReconcilingShift(shift)}
-                        className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] font-semibold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Dar Baixa / Extrato
                       </button>
                     ) : (
-                      <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                      <span className="text-[11px] font-bold text-[var(--accent-primary)] flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" /> {isReceived ? 'Recebido' : 'Aguardando realização'}
                       </span>
                     )}

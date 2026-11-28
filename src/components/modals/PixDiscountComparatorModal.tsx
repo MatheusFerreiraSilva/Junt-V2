@@ -51,28 +51,28 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
   const netAdvantage = Math.abs(discountValue - totalYieldEarned);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="absolute inset-0" onClick={onClose} />
 
-      <div className="relative z-10 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border-2 border-slate-300 dark:border-slate-700 overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="relative z-10 w-full max-w-lg bg-[#26292E] text-[#F4F5F7] rounded-3xl shadow-2xl border border-[#383D47] overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 bg-gradient-to-r from-amber-500/10 via-emerald-500/5 to-transparent">
+        <div className="p-5 sm:p-6 border-b border-[#383D47] flex items-start justify-between gap-3 bg-[#1E2024]/60">
           <div className="flex items-center gap-3">
-            <span className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center text-2xl shrink-0 shadow-sm">
+            <span className="w-12 h-12 rounded-2xl bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-2xl shrink-0">
               💵
             </span>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-black text-lg text-slate-950 dark:text-white font-display">
+                <h3 className="font-black text-lg text-[#F4F5F7] font-display">
                   PIX com Desconto vs. 100% CDI
                 </h3>
                 {goal && (
-                  <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900 text-amber-900 dark:text-amber-200">
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-[#2F333A] border border-[#383D47] text-[var(--accent-primary)]">
                     {goal.emoji} {goal.name}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
+              <p className="text-xs text-[#9CA3AF] font-medium mt-0.5">
                 Descubra matematicamente se vale a pena usar o saldo do cofrinho à vista ou parcelar sem juros.
               </p>
             </div>
@@ -80,7 +80,7 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
 
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-full hover:bg-[#2F333A] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer shrink-0 transition-colors"
             aria-label="Fechar"
           >
             <X className="w-4 h-4" />
@@ -92,19 +92,19 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
           {/* Inputs Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+              <label className="font-bold text-[#9CA3AF] block mb-1">
                 Valor Total da Compra (R$)
               </label>
               <input
                 type="number"
                 value={totalPrice}
                 onChange={e => setTotalPrice(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-black text-sm"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-black text-sm tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
 
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+              <label className="font-bold text-[#9CA3AF] block mb-1">
                 Desconto à vista no PIX (%)
               </label>
               <input
@@ -112,12 +112,12 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
                 step="0.5"
                 value={pixDiscountPercent}
                 onChange={e => setPixDiscountPercent(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-black text-sm"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-black text-sm tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
 
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+              <label className="font-bold text-[#9CA3AF] block mb-1">
                 Parcelas no Cartão (sem juros)
               </label>
               <input
@@ -126,12 +126,12 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
                 max="36"
                 value={installmentMonths}
                 onChange={e => setInstallmentMonths(Math.max(1, Number(e.target.value)))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-black text-sm"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-black text-sm tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
 
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+              <label className="font-bold text-[#9CA3AF] block mb-1">
                 Rendimento do CDB (100% CDI líquido)
               </label>
               <div className="relative">
@@ -140,16 +140,16 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
                   step="0.05"
                   value={cdiMonthlyRate}
                   onChange={e => setCdiMonthlyRate(Math.max(0, Number(e.target.value)))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-black text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-black text-sm tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
                 />
-                <span className="absolute right-3 top-2.5 text-slate-400 font-bold">% a.m.</span>
+                <span className="absolute right-3 top-2.5 text-[#9CA3AF] font-bold">% a.m.</span>
               </div>
             </div>
           </div>
 
           {/* Quick presets for discount */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">
+            <span className="text-[10px] font-bold text-[#9CA3AF] uppercase tracking-wider mr-1">
               Descontos comuns no PIX:
             </span>
             {[5, 8, 10, 12, 15].map(pct => (
@@ -157,10 +157,10 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
                 key={pct}
                 type="button"
                 onClick={() => setPixDiscountPercent(pct)}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer transition-colors ${
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer transition-colors tabular-nums ${
                   pixDiscountPercent === pct
-                    ? 'bg-amber-500 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                    ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+                    : 'bg-[#2F333A] border border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7]'
                 }`}
               >
                 {pct}%
@@ -171,68 +171,68 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
           {/* Side by Side Comparison Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             {/* PIX Option */}
-            <div className={`p-4 rounded-2xl border-2 transition-all ${
+            <div className={`p-4 rounded-2xl border transition-all ${
               isPixBetter
-                ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-600 shadow-sm ring-2 ring-emerald-500/20'
-                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                ? 'bg-[var(--accent-primary)]/10 border-[var(--accent-primary)]'
+                : 'bg-[#1E2024] border-[#383D47]'
             }`}>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+              <div className="flex items-center justify-between mb-1.5 gap-2">
+                <span className="font-black text-[#F4F5F7] flex items-center gap-1.5">
                   <span>⚡ Opção 1: À Vista no PIX</span>
                 </span>
                 {isPixBetter && (
-                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500 text-white uppercase tracking-wider">
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-[var(--accent-primary)] text-[#1E2024] uppercase tracking-wider shrink-0">
                     Vencedor ✓
                   </span>
                 )}
               </div>
-              <div className="text-xl font-black text-slate-950 dark:text-white tabular-nums font-display">
+              <div className="text-xl font-black text-[#F4F5F7] tabular-nums font-display">
                 {formatCurrency(cashPrice)}
               </div>
-              <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+              <div className="text-[11px] font-bold text-[var(--accent-primary)] mt-1 tabular-nums">
                 Economia imediata: +{formatCurrency(discountValue)} ({pixDiscountPercent}%)
               </div>
             </div>
 
             {/* Installments Option */}
-            <div className={`p-4 rounded-2xl border-2 transition-all ${
+            <div className={`p-4 rounded-2xl border transition-all ${
               !isPixBetter
-                ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-600 shadow-sm ring-2 ring-emerald-500/20'
-                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                ? 'bg-[var(--accent-primary)]/10 border-[var(--accent-primary)]'
+                : 'bg-[#1E2024] border-[#383D47]'
             }`}>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+              <div className="flex items-center justify-between mb-1.5 gap-2">
+                <span className="font-black text-[#F4F5F7] flex items-center gap-1.5">
                   <span>💳 Opção 2: {installmentMonths}x no Cartão</span>
                 </span>
                 {!isPixBetter && (
-                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500 text-white uppercase tracking-wider">
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-[var(--accent-primary)] text-[#1E2024] uppercase tracking-wider shrink-0">
                     Vencedor ✓
                   </span>
                 )}
               </div>
-              <div className="text-xl font-black text-slate-950 dark:text-white tabular-nums font-display">
-                {formatCurrency(monthlyInstallment)} <span className="text-xs font-normal text-slate-500">/mês</span>
+              <div className="text-xl font-black text-[#F4F5F7] tabular-nums font-display">
+                {formatCurrency(monthlyInstallment)} <span className="text-xs font-normal text-[#9CA3AF]">/mês</span>
               </div>
-              <div className="text-[11px] font-bold text-sky-600 dark:text-sky-400 mt-1">
+              <div className="text-[11px] font-bold text-[var(--accent-secondary)] mt-1 tabular-nums">
                 Rendimento CDB acumulado: +{formatCurrency(totalYieldEarned)}
               </div>
             </div>
           </div>
 
           {/* Veredito Inteligente do Casal */}
-          <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 space-y-2">
-            <div className="flex items-center gap-2 font-black text-amber-950 dark:text-amber-100 text-xs">
-              <Sparkles className="w-4 h-4 text-amber-500" />
+          <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-2">
+            <div className="flex items-center gap-2 font-black text-[var(--accent-primary)] text-xs">
+              <Sparkles className="w-4 h-4" />
               <span>Veredito Inteligente do Juntô:</span>
             </div>
-            <p className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed font-medium">
+            <p className="text-xs text-[#F4F5F7]/90 leading-relaxed font-medium">
               {isPixBetter ? (
                 <>
-                  Pagar à vista com <strong>PIX</strong> é a escolha mais vantajosa! Vocês economizam <strong>{formatCurrency(discountValue)}</strong> imediatamente, superando o ganho de <strong>{formatCurrency(totalYieldEarned)}</strong> que o CDB a 100% do CDI geraria. Vantagem líquida para o casal: <strong>+{formatCurrency(netAdvantage)}</strong>. Podem usar o cofrinho sem culpa! 🎉
+                  Pagar à vista com <strong>PIX</strong> é a escolha mais vantajosa! Vocês economizam <strong className="tabular-nums">{formatCurrency(discountValue)}</strong> imediatamente, superando o ganho de <strong className="tabular-nums">{formatCurrency(totalYieldEarned)}</strong> que o CDB a 100% do CDI geraria. Vantagem líquida para o casal: <strong className="tabular-nums text-[var(--accent-primary)]">+{formatCurrency(netAdvantage)}</strong>. Podem usar o cofrinho sem culpa! 🎉
                 </>
               ) : (
                 <>
-                  <strong>Parcelar em {installmentMonths}x sem juros</strong> compensa mais! O rendimento do dinheiro no CDB a 100% do CDI gerará <strong>{formatCurrency(totalYieldEarned)}</strong>, superando o desconto do PIX em <strong>+{formatCurrency(netAdvantage)}</strong>. Mantenham o saldo rendendo e paguem as parcelas mês a mês! 📈
+                  <strong>Parcelar em {installmentMonths}x sem juros</strong> compensa mais! O rendimento do dinheiro no CDB a 100% do CDI gerará <strong className="tabular-nums">{formatCurrency(totalYieldEarned)}</strong>, superando o desconto do PIX em <strong className="tabular-nums text-[var(--accent-primary)]">+{formatCurrency(netAdvantage)}</strong>. Mantenham o saldo rendendo e paguem as parcelas mês a mês! 📈
                 </>
               )}
             </p>
@@ -240,11 +240,11 @@ export const PixDiscountComparatorModal: React.FC<PixDiscountComparatorModalProp
         </div>
 
         {/* Footer */}
-        <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-slate-800 flex justify-end bg-slate-50 dark:bg-slate-900">
+        <div className="p-4 sm:p-5 border-t border-[#383D47] flex justify-end bg-[#1E2024]/60">
           <button
             type="button"
             onClick={onClose}
-            className="px-6 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-black text-xs cursor-pointer shadow-sm hover:opacity-90 active:scale-95 transition-all"
+            className="px-6 py-2.5 rounded-xl bg-[var(--accent-primary)] text-[#1E2024] font-semibold text-xs cursor-pointer hover:brightness-105 active:scale-95 transition-all"
           >
             Entendido
           </button>

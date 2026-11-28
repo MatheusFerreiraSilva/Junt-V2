@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Cloud, Users, Mail, Lock, Check, Sparkles, LogOut, Copy, RefreshCw, Smartphone, Laptop } from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
+import { JuntoLogo } from '../JuntoLogo';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -31,14 +32,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
   const [loading, setLoading] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
+  const formatAuthError = (err: unknown, fallback: string): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+    const msg = err instanceof Error ? err.message : '';
+    if (code.includes('popup-closed')) return 'A janela do Google foi fechada. Você pode tentar novamente.';
+    if (code.includes('popup-blocked')) return 'O navegador bloqueou o pop-up do Google. Permita pop-ups e tente novamente.';
+    if (code.includes('unauthorized-domain')) return 'Este domínio ainda não está autorizado no Firebase Authentication.';
+    if (code.includes('network-request-failed')) return 'Falha de conexão com o Google. Verifique sua internet e tente novamente.';
+    if (code.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+      return 'Sem permissão para acessar esta conta no Firestore. Tente sair e entrar novamente.';
+    }
+    if (msg && !msg.trim().startsWith('{')) return msg;
+    return fallback;
+  };
+
   const handleGoogleAuth = async () => {
     setErrorMsg(null);
     setLoading(true);
     try {
       await signInWithGoogle();
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Erro ao realizar login com o Google.');
+    } catch (err: unknown) {
+      setErrorMsg(formatAuthError(err, 'Erro ao realizar login com o Google.'));
     } finally {
       setLoading(false);
     }
@@ -75,8 +91,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
         await joinCoupleWithInviteCode(inviteCodeInput.trim());
       }
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Erro ao autenticar. Tente novamente.');
+    } catch (err: unknown) {
+      setErrorMsg(formatAuthError(err, 'Erro ao autenticar. Tente novamente.'));
     } finally {
       setLoading(false);
     }
@@ -91,19 +107,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1E2024]/80 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="relative w-full max-w-lg bg-[#26292E] text-[#F4F5F7] rounded-3xl shadow-2xl border border-[#383D47] overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl font-bold shadow-2xs">
-              ☁️
-            </span>
+        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-[#383D47] bg-[#1E2024]/60">
+          <div className="flex items-center gap-3.5">
+            <JuntoLogo size="lg" animation="float" />
             <div>
-              <h3 className="font-extrabold text-slate-900 dark:text-white text-base font-display">
+              <h3 className="font-extrabold text-[#F4F5F7] text-base font-display">
                 Conta do Casal & Sincronização em Nuvem
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#9CA3AF]">
                 Acesse o mesmo aplicativo e dados no PC, celular e no celular do seu amor!
               </p>
             </div>
@@ -111,7 +125,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
 
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-600 transition-colors"
+            className="w-8 h-8 rounded-full bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -121,58 +135,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
           {currentUser ? (
             /* SIGNED IN VIEW */
             <div className="space-y-5">
-              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200 space-y-2">
+              <div className="p-4 rounded-2xl bg-[var(--accent-primary)]/10 border border-[var(--accent-primary)]/30 text-[#F4F5F7] space-y-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-emerald-600" />
-                  <span className="font-bold text-sm">Sincronizado na Nuvem Firebase ✅</span>
+                  <Sparkles className="w-5 h-5 text-[var(--accent-primary)]" />
+                  <span className="font-bold text-sm text-[var(--accent-primary)]">Sincronizado na Nuvem Firebase ✅</span>
                 </div>
-                <p className="text-xs leading-relaxed">
-                  Conectado como <strong>{currentUser.email}</strong> ({userProfile?.displayName || 'Usuário'}).
+                <p className="text-xs leading-relaxed text-[#9CA3AF]">
+                  Conectado como <strong className="text-[#F4F5F7]">{currentUser.email}</strong> ({userProfile?.displayName || 'Usuário'}).
                   Qualquer lançamento feito neste aparelho aparece instantaneamente nos outros aparelhos conectados do casal!
                 </p>
               </div>
 
               {/* Couple Invite Code Box */}
               {coupleAccount && (
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-3">
-                  <div className="flex items-center justify-between">
+                <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
+                  <div className="flex items-center justify-between gap-3">
                     <div>
-                      <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">
+                      <span className="text-[10px] font-extrabold uppercase text-[#9CA3AF] tracking-wider block">
                         Código do Casal (Para Conectar Outro Celular)
                       </span>
-                      <span className="text-xs break-all font-semibold text-emerald-600 dark:text-emerald-400 font-mono block my-0.5">
+                      <span className="text-xs break-all font-semibold text-[var(--accent-primary)] font-mono block my-0.5">
                         {coupleAccount.inviteCode || 'Nenhum convite ativo'}
                       </span>
                     </div>
 
                     <button
                       onClick={handleCopyInviteCode}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-xs font-bold transition-all"
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] text-[#F4F5F7] text-xs font-bold transition-all cursor-pointer shrink-0"
                     >
-                      {copiedInvite ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                      {copiedInvite ? <Check className="w-4 h-4 text-[var(--accent-primary)]" /> : <Copy className="w-4 h-4" />}
                       <span>{copiedInvite ? 'Copiado!' : 'Copiar Código'}</span>
                     </button>
                   </div>
 
-                  <button className="btn-outline w-full" onClick={async () => { try { await generateNewInviteCode(); } catch (cause) { setErrorMsg(cause instanceof Error ? cause.message : 'Não foi possível gerar o convite.'); } }}><RefreshCw size={15} />Gerar novo convite</button>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
+                  <button
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] text-[#F4F5F7] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+                    onClick={async () => { try { await generateNewInviteCode(); } catch (cause) { setErrorMsg(cause instanceof Error ? cause.message : 'Não foi possível gerar o convite.'); } }}
+                  >
+                    <RefreshCw size={15} />
+                    Gerar novo convite
+                  </button>
+                  <p className="text-[11px] text-[#9CA3AF] leading-normal">
                     💡 Instale o app no celular do seu par ou entre no computador, crie a conta dele(a) e digite este código de convite para sincronizarem em tempo real.
                   </p>
                 </div>
               )}
 
               {/* Device Icons Display */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-around text-xs text-slate-600 dark:text-slate-300 font-bold">
+              <div className="p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] flex items-center justify-around text-xs text-[#F4F5F7] font-bold">
                 <div className="flex items-center gap-1.5">
-                  <Laptop className="w-4 h-4 text-emerald-500" />
+                  <Laptop className="w-4 h-4 text-[var(--accent-primary)]" />
                   <span>Computador</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <Smartphone className="w-4 h-4 text-emerald-500" />
+                  <Smartphone className="w-4 h-4 text-[var(--accent-primary)]" />
                   <span>Seu Celular</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <Users className="w-4 h-4 text-emerald-500" />
+                  <Users className="w-4 h-4 text-[var(--accent-secondary)]" />
                   <span>Celular do Par</span>
                 </div>
               </div>
@@ -182,9 +202,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
                 <button
                   type="button"
                   onClick={onOpenAIOnboardingModal}
-                  className="w-full btn-primary-accent flex items-center justify-center gap-2 py-3 rounded-2xl text-white font-extrabold text-xs shadow-md active:scale-95 transition-all"
+                  className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold text-xs active:scale-95 transition-all cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <Sparkles className="w-4 h-4" />
                   <span>Calibrar Divisões do Casal com IA</span>
                 </button>
               )}
@@ -192,7 +212,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
               <div className="pt-2 flex justify-end">
                 <button
                   onClick={signOutUser}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-100"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold hover:bg-rose-500/20 cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Sair da Conta</span>
@@ -203,14 +223,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
             /* NOT SIGNED IN VIEW — FORM */
             <form onSubmit={handleAuth} className="space-y-4">
               {/* Mode Selector Tabs */}
-              <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl">
+              <div className="flex items-center p-1 bg-[#1E2024] border border-[#383D47] rounded-2xl">
                 <button
                   type="button"
                   onClick={() => setMode('signup')}
-                  className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
+                  className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                     mode === 'signup'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#383D47]'
+                      : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
                   }`}
                 >
                   Criar Conta Casal
@@ -218,10 +238,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
                 <button
                   type="button"
                   onClick={() => setMode('login')}
-                  className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
+                  className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                     mode === 'login'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#383D47]'
+                      : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
                   }`}
                 >
                   Já Tenho Conta
@@ -229,10 +249,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
                 <button
                   type="button"
                   onClick={() => setMode('join')}
-                  className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
+                  className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                     mode === 'join'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#383D47]'
+                      : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
                   }`}
                 >
                   Conectar Código
@@ -240,20 +260,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
               </div>
 
               {errorMsg && (
-                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200 text-xs font-semibold">
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-semibold">
                   {errorMsg}
                 </div>
               )}
 
               {mode === 'signup' && (
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Seu Nome</label>
+                  <label className="text-xs font-bold text-[#9CA3AF]">Seu Nome</label>
                   <input
                     type="text"
                     placeholder="Ex: Matheus"
                     value={displayName}
                     onChange={e => setDisplayName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
+                    className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder:text-[#6B7280] text-xs font-bold"
                     required
                   />
                 </div>
@@ -262,30 +282,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
               {mode !== 'join' && (
                 <>
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">E-mail</label>
+                    <label className="text-xs font-bold text-[#9CA3AF]">E-mail</label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                       <input
                         type="email"
                         placeholder="seu@email.com"
                         value={email}
                         onChange={e => setEmail(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
+                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder:text-[#6B7280] text-xs font-bold"
                         required
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Senha</label>
+                    <label className="text-xs font-bold text-[#9CA3AF]">Senha</label>
                     <div className="relative">
-                      <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                       <input
                         type="password"
                         placeholder="••••••••"
                         value={password}
                         onChange={e => setPassword(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
+                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder:text-[#6B7280] text-xs font-bold"
                         required
                       />
                     </div>
@@ -295,7 +315,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
 
               {mode === 'join' && (
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <label className="text-xs font-bold text-[#9CA3AF]">
                     Digite o Código de 6 Dígitos do Casal
                   </label>
                   <input
@@ -304,10 +324,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
                     placeholder="Ex: AB12CD"
                     value={inviteCodeInput}
                     onChange={e => setInviteCodeInput(e.target.value)}
-                    className="w-full px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border text-center font-black text-xl tracking-widest font-display text-emerald-600 dark:text-emerald-400 uppercase"
+                    className="w-full px-4 py-3 rounded-2xl bg-[#2F333A] border border-[#383D47] text-center font-black text-xl tracking-widest font-display text-[var(--accent-primary)] uppercase"
                     required
                   />
-                  <p className="text-[11px] text-slate-400 text-center">
+                  <p className="text-[11px] text-[#9CA3AF] text-center">
                     Peça o código de convite que aparece na tela do celular do seu par.
                   </p>
                 </div>
@@ -316,7 +336,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full btn-primary-accent py-3 rounded-2xl text-white font-extrabold text-xs shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 mt-2"
+                className="w-full py-3 rounded-2xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold text-xs active:scale-95 transition-all flex items-center justify-center gap-2 mt-2 cursor-pointer"
               >
                 {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
                 <span>
@@ -331,16 +351,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenAIO
               {mode !== 'join' && (
                 <>
                   <div className="relative flex py-1 items-center">
-                    <div className="flex-grow border-t border-slate-100 dark:border-slate-800"></div>
-                    <span className="flex-shrink mx-3 text-slate-400 text-[10px] font-bold uppercase tracking-wider">ou</span>
-                    <div className="flex-grow border-t border-slate-100 dark:border-slate-800"></div>
+                    <div className="flex-grow border-t border-[#383D47]"></div>
+                    <span className="flex-shrink mx-3 text-[#9CA3AF] text-[10px] font-bold uppercase tracking-wider">ou</span>
+                    <div className="flex-grow border-t border-[#383D47]"></div>
                   </div>
 
                   <button
                     type="button"
                     onClick={handleGoogleAuth}
                     disabled={loading}
-                    className="w-full py-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-extrabold text-xs shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-850 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-3 rounded-2xl border border-[#383D47] bg-[#2F333A] hover:bg-[#383D47] text-[#F4F5F7] font-extrabold text-xs active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24">
                       <path

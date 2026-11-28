@@ -1,125 +1,131 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import {
+  LOGO_COLOR_LIGHT,
+  LOGO_MONO_BLACK,
+  LOGO_MONO_MINT,
+  LOGO_MONO_WHITE,
+  LOGO_PRIMARY_DARK,
+} from '../assets/brand';
 
-interface JuntoLogoProps {
+export interface JuntoLogoProps {
+  variant?: 'color' | 'mono-white' | 'mono-black' | 'mono-mint' | 'light';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'hero'; // 24, 32, 40, 56, 80, 112px
+  animation?: 'none' | 'spin' | 'spin-slow' | 'gyro' | 'float' | 'orbit';
+  interactive?: boolean; // padrão true: giro 360° spring no hover/tap
+  showWordmark?: boolean;
+  forceColor?: boolean;
   className?: string;
-  size?: 'sm' | 'md' | 'lg' | 'xl' | number;
-  variant?: 'icon' | 'horizontal';
-  showText?: boolean;
+}
+
+const SIZE_MAP: Record<NonNullable<JuntoLogoProps['size']>, { px: number; wordmarkClass: string }> = {
+  xs: { px: 24, wordmarkClass: 'text-base' },
+  sm: { px: 32, wordmarkClass: 'text-xl' },
+  md: { px: 40, wordmarkClass: 'text-2xl' },
+  lg: { px: 56, wordmarkClass: 'text-3xl' },
+  xl: { px: 80, wordmarkClass: 'text-4xl' },
+  hero: { px: 112, wordmarkClass: 'text-5xl' },
+};
+
+const ANIMATION_CLASS: Record<NonNullable<JuntoLogoProps['animation']>, string> = {
+  none: '',
+  spin: 'animate-logo-spin',
+  'spin-slow': 'animate-logo-spin-slow',
+  gyro: 'animate-logo-gyro',
+  float: 'animate-logo-float',
+  orbit: 'animate-logo-float',
+};
+
+function readIsStealthPreset(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.dataset.themePreset === 'neo-gothic-stealth';
 }
 
 export const JuntoLogo: React.FC<JuntoLogoProps> = ({
-  className = '',
+  variant = 'color',
   size = 'md',
-  variant = 'horizontal',
-  showText = true,
+  animation = 'none',
+  interactive = true,
+  showWordmark = false,
+  forceColor = false,
+  className = '',
 }) => {
-  // Dimensions based on size preset
-  const sizeMap = {
-    sm: { width: 32, height: 32, textClass: 'text-base' },
-    md: { width: 44, height: 44, textClass: 'text-xl' },
-    lg: { width: 64, height: 64, textClass: 'text-3xl' },
-    xl: { width: 120, height: 120, textClass: 'text-5xl' },
+  const [isStealthPreset, setIsStealthPreset] = useState<boolean>(readIsStealthPreset);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    setIsStealthPreset(readIsStealthPreset());
+    const observer = new MutationObserver(() => {
+      setIsStealthPreset(readIsStealthPreset());
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme-preset'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  const resolvedVariant: NonNullable<JuntoLogoProps['variant']> =
+    variant === 'color' && !forceColor && isStealthPreset ? 'mono-white' : variant;
+
+  const srcMap: Record<NonNullable<JuntoLogoProps['variant']>, string> = {
+    color: LOGO_PRIMARY_DARK,
+    'mono-white': LOGO_MONO_WHITE,
+    'mono-black': LOGO_MONO_BLACK,
+    'mono-mint': LOGO_MONO_MINT,
+    light: LOGO_COLOR_LIGHT,
   };
 
-  const currentSize = typeof size === 'number' 
-    ? { width: size, height: size, textClass: 'text-lg' }
-    : sizeMap[size];
+  const { px, wordmarkClass } = SIZE_MAP[size] || SIZE_MAP.md;
+  const animClass = ANIMATION_CLASS[animation] || '';
+  const interactiveClass = interactive
+    ? 'transition-transform duration-700 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:rotate-[360deg] hover:scale-105 active:scale-95'
+    : '';
 
-  // Colors exactly extracted from the official JUNTÔ brand images:
-  // Sage Green: #9BB9A3
-  // Peach / Coral: #F59E72
-  const sageGreen = '#9BB9A3';
-  const peachCoral = '#F59E72';
+  const medallion = (
+    <div
+      className={`rounded-full overflow-hidden bg-[#1E2024] border border-[#383D47] flex items-center justify-center shrink-0 ${animClass} ${interactiveClass}`}
+      style={{ width: px, height: px }}
+    >
+      <img
+        src={srcMap[resolvedVariant]}
+        alt={showWordmark ? '' : 'Junto'}
+        aria-hidden={showWordmark ? true : undefined}
+        className="w-full h-full object-cover scale-[1.06] select-none pointer-events-none"
+        draggable={false}
+        referrerPolicy="no-referrer"
+      />
+    </div>
+  );
 
   return (
-    <div className={`flex items-center gap-3 select-none ${className}`}>
-      {/* High-Fidelity Interlocking Infinity Loop (Sage Green + Peach Coral) */}
-      <svg
-        width={currentSize.width}
-        height={currentSize.height}
-        viewBox="0 0 100 100"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="shrink-0 drop-shadow-xs"
-      >
-        {/* Soft background glow */}
-        <g className="opacity-15 blur-[1px]">
-          {/* Sage Green glow */}
-          <path
-            d="M 50,50 C 35,30 15,30 15,50 C 15,70 35,70 50,50"
-            stroke={sageGreen}
-            strokeWidth="11"
-            strokeLinecap="round"
-            fill="none"
-          />
-          {/* Peach Coral glow */}
-          <path
-            d="M 50,50 C 65,30 85,30 85,50 C 85,70 65,70 50,50"
-            stroke={peachCoral}
-            strokeWidth="11"
-            strokeLinecap="round"
-            fill="none"
-          />
-        </g>
-
-        {/* Foreground Interlocking Ribbon 1: Peach Coral (wrapping the right loop) */}
-        <path
-          d="M 50,50 C 65,30 85,30 85,50 C 85,70 65,70 50,50"
-          stroke={peachCoral}
-          strokeWidth="11"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-
-        {/* Foreground Interlocking Ribbon 2: Sage Green (wrapping the left loop) */}
-        <path
-          d="M 50,50 C 35,30 15,30 15,50 C 15,70 35,70 50,50"
-          stroke={sageGreen}
-          strokeWidth="11"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-
-        {/* 3D Overweave: Sage Green ribbon crosses OVER Peach Coral from bottom-left to top-right */}
-        <path
-          d="M 43,59 L 57,41"
-          stroke={sageGreen}
-          strokeWidth="11"
-          strokeLinecap="round"
-        />
-      </svg>
-
-      {/* Brand Text "Juntô" with the exact upward curved smile accent over the 'o' */}
-      {(variant === 'horizontal' && showText) && (
-        <div className="flex flex-col justify-center leading-none">
-          <span className={`font-black tracking-tight font-display text-slate-800 dark:text-slate-100 ${currentSize.textClass} flex items-center relative`}>
-            Junt
-            <span className="relative inline-block">
-              o
-              {/* Symmetrical upward smiling accent over the 'o' (circumflex redondo ao contrário) */}
-              <svg 
-                viewBox="0 0 24 12" 
-                className="absolute left-1/2 -translate-x-1/2 -top-[6px] w-[15px] h-[7.5px]"
-                fill="none" 
-                xmlns="http://www.w3.org/2000/svg"
-                style={{ color: peachCoral }}
-              >
-                <path 
-                  d="M2 2C5 8 19 8 22 2" 
-                  stroke="currentColor" 
-                  strokeWidth="4.5" 
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-            <span className="text-rose-500 font-extrabold ml-0.5">.</span>
+    <div
+      className={`inline-flex items-center ${animation === 'orbit' ? 'gap-4' : 'gap-2.5'} select-none ${className}`}
+    >
+      {animation === 'orbit' ? (
+        <div
+          className="relative inline-flex items-center justify-center shrink-0"
+          style={{ width: px, height: px }}
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[-6px] rounded-full border-[1.5px] border-[var(--accent-primary)] animate-orbit-cw"
+          >
+            <span className="absolute -top-[3px] left-1/2 -translate-x-1/2 h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" />
           </span>
-          <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 dark:text-slate-500 mt-1">
-            Finanças do Casal
-          </span>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[-12px] rounded-full border border-dashed border-[var(--accent-secondary)] animate-orbit-ccw"
+          />
+          {medallion}
         </div>
+      ) : (
+        medallion
+      )}
+
+      {showWordmark && (
+        <span className={`font-bold tracking-tight text-[#F4F5F7] leading-none font-display ${wordmarkClass}`}>
+          Junto<span className="text-[var(--accent-primary)]">.</span>
+        </span>
       )}
     </div>
   );

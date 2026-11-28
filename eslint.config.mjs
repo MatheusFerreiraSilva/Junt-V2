@@ -3,6 +3,7 @@ import tsParser from '@typescript-eslint/parser';
 import prettier from 'eslint-config-prettier';
 import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
+import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
 
 export default [
   {
@@ -15,6 +16,7 @@ export default [
       'public/push-handler.js',
     ],
   },
+  firebaseRulesPlugin.configs['flat/recommended'],
   {
     files: ['**/*.{ts,tsx}'],
     languageOptions: {

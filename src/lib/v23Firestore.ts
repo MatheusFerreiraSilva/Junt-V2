@@ -102,10 +102,12 @@ function serializeHouseholdPayload(
   config: HouseholdConfig
 ): Record<string, unknown> {
   const resolved = resolveHouseholdConfig(config);
+  const shieldFloorMonths = Math.min(120, Math.max(0, resolved.shieldFloorMonths));
+  const shieldTargetMonths = Math.min(120, Math.max(shieldFloorMonths, resolved.shieldTargetMonths));
   return {
     id: householdId,
-    memberUids: resolved.memberUids.slice(0, 2),
-    memberTaxIds: resolved.memberTaxIds.slice(0, 20),
+    memberUids: resolved.memberUids.filter((v) => typeof v === 'string' && v.trim().length > 0).slice(0, 2),
+    memberTaxIds: resolved.memberTaxIds.filter((v) => typeof v === 'string' && v.trim().length > 0).slice(0, 4),
     cycleStartDay: Math.max(1, Math.min(28, Math.trunc(resolved.cycleStartDay))),
     mandatoryGoalRate: resolved.mandatoryGoalRate,
     housingCapRate: resolved.housingCapRate,
@@ -115,10 +117,10 @@ function serializeHouseholdPayload(
     installmentCapTarget: resolved.installmentCapTarget,
     allowanceFloor: roundMoney(resolved.allowanceFloor),
     allowanceCap: roundMoney(resolved.allowanceCap),
-    shieldFloorMonths: resolved.shieldFloorMonths,
-    shieldTargetMonths: resolved.shieldTargetMonths,
+    shieldFloorMonths,
+    shieldTargetMonths,
     defaultShiftTaxRate: resolved.defaultShiftTaxRate,
-    goalAllocationRules: resolved.goalAllocationRules.map((rule) => ({
+    goalAllocationRules: resolved.goalAllocationRules.slice(0, 50).map((rule) => ({
       goalId: rule.goalId,
       weight: rule.weight,
       ...(rule.fixedAmount !== undefined ? { fixedAmount: roundMoney(rule.fixedAmount) } : {}),
@@ -377,6 +379,85 @@ export function subscribeHouseholdWorkspace(
       unsub();
     }
   };
+}
+
+export async function ensureHouseholdForCouple(
+  firestore: Firestore,
+  params: {
+    householdId: string;
+    currentUid: string;
+    memberUids: string[];
+    fallbackConfig: HouseholdConfig;
+  }
+): Promise<HouseholdConfig> {
+  const path = `households/${params.householdId}`;
+  const hhRef = doc(firestore, path);
+  const desiredMemberUids = Array.from(
+    new Set(
+      [...params.memberUids, params.currentUid].filter(
+        (v): v is string => typeof v === 'string' && v.trim().length > 0
+      )
+    )
+  ).slice(0, 2);
+
+  let snap;
+  try {
+    snap = await getDoc(hhRef);
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+    const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+    throw error;
+  }
+
+  if (!snap.exists()) {
+    const initialConfig = resolveHouseholdConfig({
+      ...params.fallbackConfig,
+      id: params.householdId,
+      memberUids: desiredMemberUids,
+    });
+    try {
+      await setDoc(hhRef, serializeHouseholdPayload(params.householdId, initialConfig));
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+      const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+      throw error;
+    }
+    return initialConfig;
+  }
+
+  const existingData = snap.data() as Partial<HouseholdConfig>;
+  const existingUids = Array.isArray(existingData.memberUids)
+    ? existingData.memberUids.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
+  const mergedUids = Array.from(new Set([...existingUids, ...desiredMemberUids])).slice(0, 2);
+  const needsMemberSync = mergedUids.some((uid) => !existingUids.includes(uid));
+
+  const resolvedExisting = resolveHouseholdConfig({
+    ...existingData,
+    id: params.householdId,
+    memberUids: mergedUids,
+  });
+
+  if (needsMemberSync) {
+    try {
+      await setDoc(hhRef, serializeHouseholdPayload(params.householdId, resolvedExisting));
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+      const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+      throw error;
+    }
+  }
+
+  return resolvedExisting;
 }
 
 export async function saveHouseholdConfigRemote(

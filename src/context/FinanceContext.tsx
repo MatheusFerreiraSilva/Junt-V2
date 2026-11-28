@@ -9,8 +9,29 @@ import {
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef, ReactNode } from 'react';
 import confetti from 'canvas-confetti';
 import { applyShiftAllocation, undoShiftAllocations, migrateLegacyShiftAllocations } from '../utils/shiftReconciliation';
-import { authenticatedApi } from '../lib/authenticatedApi';
-import { createPreferenceSync, DEFAULT_PREFERENCES, type AccountPreferences, type PreferencePatch, type AppearanceSyncStatus } from '../lib/accountPreferences';
+import {
+  ensureUserAndCoupleClientSide,
+  createInviteCodeClientSide,
+  joinCoupleClientSide,
+  leaveCoupleClientSide,
+  getDocWithRetry,
+  isPermissionError,
+  isTransientOfflineError,
+  type ProvisionCoupleNames,
+} from '../lib/clientCouples';
+import { JuntoLogo } from '../components/JuntoLogo';
+import {
+  createPreferenceSync,
+  DEFAULT_PREFERENCES,
+  THEME_PRESETS,
+  applyThemeTokensToDocument,
+  type AccountPreferences,
+  type PreferencePatch,
+  type AppearanceSyncStatus,
+  type ThemePresetId,
+  type MotionPreference,
+} from '../lib/accountPreferences';
+import { normalizeV23VisualPreferences } from '../lib/v23Persistence';
 import { firebasePreferenceStore } from '../lib/firebasePreferences';
 import {
   isAvatarOnlySnapshot,
@@ -129,6 +150,7 @@ import {
 } from '../lib/v23Persistence';
 import {
   testFirestoreConnection,
+  ensureHouseholdForCouple,
   subscribeHouseholdWorkspace,
   saveHouseholdConfigRemote,
   upsertBudgetCycleRemote,
@@ -755,6 +777,15 @@ export interface FinanceContextType {
   appearanceSyncStatus: AppearanceSyncStatus;
   retryAppearanceSync: () => void;
   saveCurrentAppearance: () => void;
+  changeAppearance: (change: PreferencePatch | ((preferences: AccountPreferences) => PreferencePatch)) => void;
+  activeThemePreset: ThemePresetId;
+  partnerAColor: string;
+  partnerBColor: string;
+  motionPreference: MotionPreference;
+  setThemePreset: (preset: ThemePresetId) => void;
+  setPartnerColors: (partnerAColor: string, partnerBColor: string) => void;
+  swapPartnerColors: () => void;
+  setMotionPreference: (motion: MotionPreference) => void;
   toggleThemeMode: () => void;
   setAccentTheme: (theme: AccentTheme) => void;
   setModeTheme: (mode: 'couple' | 'partner1' | 'partner2', theme: AccentTheme) => void;
@@ -1112,6 +1143,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const entityReady = useRef(false);
   const inFlightTxCountRef = useRef(0);
   const entityListener = useRef<(() => void) | null>(null);
+  const pendingProvisionRef = useRef<Record<string, Promise<CoupleSession>>>({});
+  const pendingSignupMetaRef = useRef<ProvisionCoupleNames | null>(null);
   const coupleListener = useRef<(() => void) | null>(null);
 
   const loadCache = (uid?: string, coupleId?: string): AppState => {
@@ -1168,6 +1201,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       coupleTheme: profile.coupleTheme || DEFAULT_PREFERENCES.coupleTheme,
       partner1Theme: profile.partner1Theme || DEFAULT_PREFERENCES.partner1Theme,
       partner2Theme: profile.partner2Theme || DEFAULT_PREFERENCES.partner2Theme,
+      ...(profile.themePreset !== undefined ? { themePreset: profile.themePreset } : {}),
+      ...(profile.partnerAColor !== undefined ? { partnerAColor: profile.partnerAColor } : {}),
+      ...(profile.partnerBColor !== undefined ? { partnerBColor: profile.partnerBColor } : {}),
+      ...(profile.motionPreference !== undefined ? { motionPreference: profile.motionPreference } : {}),
     };
     const sync = createPreferenceSync(uid, firebasePreferenceStore, preferences => {
       if (auth.currentUser?.uid !== uid || auth.currentUser.isAnonymous) return;
@@ -1192,6 +1229,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         coupleTheme: previous.profile.coupleTheme || DEFAULT_PREFERENCES.coupleTheme,
         partner1Theme: previous.profile.partner1Theme || DEFAULT_PREFERENCES.partner1Theme,
         partner2Theme: previous.profile.partner2Theme || DEFAULT_PREFERENCES.partner2Theme,
+        ...(previous.profile.themePreset !== undefined ? { themePreset: previous.profile.themePreset } : {}),
+        ...(previous.profile.partnerAColor !== undefined ? { partnerAColor: previous.profile.partnerAColor } : {}),
+        ...(previous.profile.partnerBColor !== undefined ? { partnerBColor: previous.profile.partnerBColor } : {}),
+        ...(previous.profile.motionPreference !== undefined ? { motionPreference: previous.profile.motionPreference } : {}),
       };
       const patch = typeof change === 'function' ? change(preferences) : change;
       return { ...previous, profile: { ...previous.profile, ...patch } };
@@ -1243,6 +1284,23 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   useEffect(() => {
     let disposed = false;
 
+    const ensureSessionForUser = async (
+      user: User,
+      names?: ProvisionCoupleNames
+    ): Promise<CoupleSession & { created?: boolean }> => {
+      const existing = pendingProvisionRef.current[user.uid];
+      if (existing) return existing;
+      const task = ensureUserAndCoupleClientSide(
+        db,
+        user,
+        names || pendingSignupMetaRef.current || {}
+      ).finally(() => {
+        delete pendingProvisionRef.current[user.uid];
+      });
+      pendingProvisionRef.current[user.uid] = task;
+      return task;
+    };
+
     const handleAuth = async (user: User | null) => {
       const generation = ++sessionGeneration.current;
       coupleListener.current?.();
@@ -1266,17 +1324,27 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       setHeaderSaveError(null);
       setSaveProgress(null);
       setCloudLoadError(null);
-      setIsHydratingCloud(Boolean(user));
+      setIsHydratingCloud(Boolean(user && !user.isAnonymous));
       setCacheCoupleId(null);
       setState(user ? { ...INITIAL_STATE } : loadCache());
       setCurrentUser(user);
-      if (user) {
+      if (user && !user.isAnonymous) {
         try {
           const userDocRef = doc(db, 'users', user.uid);
-          const userSnap = await getDoc(userDocRef);
+          const userSnap = await getDocWithRetry(userDocRef);
           if (disposed || generation !== sessionGeneration.current) return;
-          if (userSnap.exists()) {
-            const profileData = userSnap.data() as UserAuthProfile;
+
+          let profileData: UserAuthProfile | null = userSnap.exists()
+            ? (userSnap.data() as UserAuthProfile)
+            : null;
+
+          if (!profileData || !profileData.coupleId) {
+            const provisioned = await ensureSessionForUser(user);
+            if (disposed || generation !== sessionGeneration.current) return;
+            profileData = provisioned.profile;
+          }
+
+          if (profileData) {
             setUserProfile(profileData);
             setState(loadCache(user.uid, profileData.coupleId));
             setCacheCoupleId(profileData.coupleId || null);
@@ -1514,13 +1582,32 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
                     );
                   }
                 } else { setCloudLoadError('O espaço financeiro desta conta não foi encontrado.'); }
-              }, () => { setIsHeaderConfirmed(false); setCloudLoadError('Não foi possível abrir este casal. Verifique a conexão e o vínculo da sua conta.'); });
+              }, (snapErr) => {
+                setIsHeaderConfirmed(false);
+                setCloudLoadError(
+                  isPermissionError(snapErr)
+                    ? 'Sem permissão para abrir os dados deste casal. Verifique o vínculo da sua conta.'
+                    : 'Não foi possível abrir este casal. Verifique a conexão e o vínculo da sua conta.'
+                );
+              });
             } else { setIsHydratingCloud(false); }
           } else { setIsHydratingCloud(false); }
         } catch (err) {
-          setCloudLoadError('Não foi possível carregar sua conta. Verifique a conexão.');
+          setCloudLoadError(
+            isPermissionError(err)
+              ? 'Não foi possível autorizar o acesso à conta no Firestore. Tente sair e entrar novamente.'
+              : isTransientOfflineError(err)
+                ? 'Sem conexão com o servidor. Verifique sua internet e tente novamente.'
+                : 'Não foi possível carregar sua conta. Verifique a conexão.'
+          );
           console.warn('Firestore initial sync note:', err);
         }
+      } else if (user?.isAnonymous) {
+        setUserProfile(null);
+        setCoupleAccount(null);
+        setIsHeaderConfirmed(false);
+        setIsEntityConfirmed(false);
+        setIsHydratingCloud(false);
       } else {
         setUserProfile(null);
         setCoupleAccount(null);
@@ -1757,34 +1844,76 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     window.dispatchEvent(new Event('junto-membership-changed'));
   };
 
+  const ensureDirectSession = async (
+    user: User,
+    names?: ProvisionCoupleNames
+  ): Promise<CoupleSession & { created?: boolean }> => {
+    const existing = pendingProvisionRef.current[user.uid];
+    if (existing) return existing;
+    const task = ensureUserAndCoupleClientSide(db, user, names).finally(() => {
+      delete pendingProvisionRef.current[user.uid];
+    });
+    pendingProvisionRef.current[user.uid] = task;
+    return task;
+  };
+
   const generateNewInviteCode = async (): Promise<string> => {
-    const result = await authenticatedApi<{ inviteCode: string }>('/api/couples/invite', { coupleId: coupleAccount?.id });
+    const uid = auth.currentUser?.uid;
+    if (!uid || !coupleAccount?.id) throw new Error('Vínculo do casal não encontrado.');
+    const result = await createInviteCodeClientSide(db, uid, coupleAccount.id);
     setCoupleAccount(prev => prev ? { ...prev, inviteCode: result.inviteCode } : null);
     return result.inviteCode;
   };
 
   const signUpWithEmail = async (emailVal: string, passVal: string, displayNameVal: string, partner1NameVal: string, partner2NameVal: string) => {
-    await createUserWithEmailAndPassword(auth, emailVal, passVal);
-    installCoupleSession(await authenticatedApi<CoupleSession>('/api/couples', { displayName: displayNameVal || partner1NameVal, partner1Name: partner1NameVal, partner2Name: partner2NameVal }));
+    const meta: ProvisionCoupleNames = {
+      displayName: displayNameVal || partner1NameVal,
+      partner1Name: partner1NameVal,
+      partner2Name: partner2NameVal,
+    };
+    pendingSignupMetaRef.current = meta;
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, emailVal, passVal);
+      const session = await ensureDirectSession(cred.user, meta);
+      installCoupleSession(session);
+    } finally {
+      pendingSignupMetaRef.current = null;
+    }
   };
 
   const signInWithEmail = async (emailVal: string, passVal: string) => {
     const cred = await signInWithEmailAndPassword(auth, emailVal, passVal);
-    const snap = await getDoc(doc(db, 'users', cred.user.uid));
-    if (!snap.exists() || !snap.data().coupleId) installCoupleSession(await authenticatedApi<CoupleSession>('/api/couples', { displayName: cred.user.displayName || 'Você' }));
+    const session = await ensureDirectSession(cred.user, {
+      displayName: cred.user.displayName || 'Você',
+    });
+    if (session.created && !coupleListener.current) {
+      installCoupleSession(session);
+    }
   };
 
   const signInWithGoogle = async () => {
-    const cred = await signInWithPopup(auth, new GoogleAuthProvider());
-    const snap = await getDoc(doc(db, 'users', cred.user.uid));
-    if (!snap.exists() || !snap.data().coupleId) {
-      installCoupleSession(await authenticatedApi<CoupleSession>('/api/couples', { displayName: cred.user.displayName || 'Você' }));
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const cred = await signInWithPopup(auth, provider);
+    const session = await ensureDirectSession(cred.user, {
+      displayName: cred.user.displayName || 'Você',
+    });
+    if (session.created && !coupleListener.current) {
+      installCoupleSession(session);
     }
   };
 
   const joinCoupleWithInviteCode = async (codeVal: string) => {
-    if (!auth.currentUser) throw new Error('Faça login para aceitar o convite.');
-    installCoupleSession(await authenticatedApi<CoupleSession>('/api/couples/join', { inviteCode: codeVal.trim() }));
+    const user = auth.currentUser;
+    if (!user) throw new Error('Faça login para aceitar o convite.');
+    const session = await joinCoupleClientSide(
+      db,
+      user.uid,
+      user.email,
+      user.displayName,
+      codeVal.trim()
+    );
+    installCoupleSession(session);
   };
 
   const signInAsGuest = async () => {
@@ -1803,7 +1932,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const unlinkCouple = async () => {
-    await authenticatedApi('/api/couples/leave', { coupleId: coupleAccount?.id });
+    const uid = auth.currentUser?.uid;
+    if (!uid || !coupleAccount?.id) throw new Error('Vínculo não encontrado.');
+    await leaveCoupleClientSide(db, uid, coupleAccount.id);
     ++sessionGeneration.current;
     coupleListener.current?.();
     coupleListener.current = null;
@@ -1838,6 +1969,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     setSyncConflict(null);
     setSaveProgress(null);
     setCacheOwner(null);
+    setCloudLoadError(null);
+    setIsHydratingCloud(false);
     setState({ ...INITIAL_STATE });
     setCurrentUser(null);
     setUserProfile(null);
@@ -1845,16 +1978,12 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     await signOut(auth);
   };
 
-  // Apply dark mode class to document
+  // Apply dark mode class to document without overwriting Dark Fintech canvas
   useEffect(() => {
     if (state.profile.themeMode === 'dark') {
       document.documentElement.classList.add('dark');
-      document.body.classList.add('bg-slate-950', 'text-slate-100');
-      document.body.classList.remove('bg-[#F8FAF9]', 'text-slate-800');
     } else {
       document.documentElement.classList.remove('dark');
-      document.body.classList.remove('bg-slate-950', 'text-slate-100');
-      document.body.classList.add('bg-[#F8FAF9]', 'text-slate-800');
     }
   }, [state.profile.themeMode]);
 
@@ -4650,23 +4779,81 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     currentUser && !currentUser.isAnonymous && coupleAccount?.id && !import.meta.env.VITEST
   );
 
+  const householdConfigRef = useRef<HouseholdConfig | null>(null);
+
   useEffect(() => {
-    if (!isV23CloudActive || !currentUser?.uid || !coupleAccount?.id) return;
-    void testFirestoreConnection(db);
-    const unsub = subscribeHouseholdWorkspace(db, coupleAccount.id, currentUser.uid, {
-      onHousehold: setV23RemoteHousehold,
-      onBudgetCycles: setV23RemoteCycles,
-      onTransactions: setV23RemoteTransactions,
-      onSharedAllowanceExpenses: setV23RemoteSharedAllowance,
-      onInstallmentPlans: setV23RemoteInstallments,
-      onMedicalShifts: setV23RemoteShifts,
-      onGoals: setV23RemoteGoals,
-      onGoalContributions: setV23RemoteGoalContributions,
-      onMyAllowanceWallets: setV23RemoteWallets,
-      onMyAllowanceExpenses: setV23RemoteMyExpenses,
-    });
-    return () => unsub();
-  }, [isV23CloudActive, currentUser?.uid, coupleAccount?.id]);
+    if (!isV23CloudActive || !currentUser?.uid || !coupleAccount?.id) {
+      setV23RemoteHousehold(null);
+      setV23RemoteCycles({});
+      setV23RemoteTransactions([]);
+      setV23RemoteSharedAllowance([]);
+      setV23RemoteInstallments([]);
+      setV23RemoteShifts([]);
+      setV23RemoteGoals([]);
+      setV23RemoteGoalContributions([]);
+      setV23RemoteWallets({});
+      setV23RemoteMyExpenses([]);
+      return;
+    }
+
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    const coupleId = coupleAccount.id;
+    const uid = currentUser.uid;
+    const memberUids = [coupleAccount.partner1Uid, coupleAccount.partner2Uid, uid].filter(
+      (v): v is string => Boolean(v && v.trim())
+    );
+
+    const bootstrapAndSubscribe = async () => {
+      void testFirestoreConnection(db);
+      try {
+        const ensuredHousehold = await ensureHouseholdForCouple(db, {
+          householdId: coupleId,
+          currentUid: uid,
+          memberUids,
+          fallbackConfig:
+            householdConfigRef.current || resolveHouseholdConfig({ id: coupleId, memberUids }),
+        });
+        if (cancelled) return;
+        setV23RemoteHousehold(ensuredHousehold);
+      } catch (err) {
+        if (!cancelled) {
+          console.warn('Falha ao provisionar workspace do household:', err);
+        }
+        return;
+      }
+
+      if (cancelled) return;
+      unsub = subscribeHouseholdWorkspace(db, coupleId, uid, {
+        onHousehold: setV23RemoteHousehold,
+        onBudgetCycles: setV23RemoteCycles,
+        onTransactions: setV23RemoteTransactions,
+        onSharedAllowanceExpenses: setV23RemoteSharedAllowance,
+        onInstallmentPlans: setV23RemoteInstallments,
+        onMedicalShifts: setV23RemoteShifts,
+        onGoals: setV23RemoteGoals,
+        onGoalContributions: setV23RemoteGoalContributions,
+        onMyAllowanceWallets: setV23RemoteWallets,
+        onMyAllowanceExpenses: setV23RemoteMyExpenses,
+        onError: (err) => {
+          console.warn('Erro no listener do workspace:', err.message);
+        },
+      });
+    };
+
+    void bootstrapAndSubscribe();
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, [
+    isV23CloudActive,
+    currentUser?.uid,
+    coupleAccount?.id,
+    coupleAccount?.partner1Uid,
+    coupleAccount?.partner2Uid,
+  ]);
 
   const v23Preferences = useMemo<V23WorkspacePreferences>(
     () => ({
@@ -4751,6 +4938,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     v23LocalStore.householdConfigPatch,
     v23RemoteHousehold,
   ]);
+
+  householdConfigRef.current = householdConfig;
 
   const v23MedicalShifts = useMemo<MedicalShiftRecord[]>(() => {
     if (isV23CloudActive && v23RemoteShifts.length > 0) return v23RemoteShifts;
@@ -7476,6 +7665,65 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     return result;
   };
 
+  const resolvedVisualPrefs = useMemo(
+    () =>
+      normalizeV23VisualPreferences({
+        themePreset: state.profile.themePreset ?? v23Preferences.themePreset,
+        partnerAColor: state.profile.partnerAColor ?? v23Preferences.partnerAColor,
+        partnerBColor: state.profile.partnerBColor ?? v23Preferences.partnerBColor,
+        motionPreference: state.profile.motionPreference ?? v23Preferences.motionPreference,
+      }),
+    [
+      state.profile.themePreset,
+      state.profile.partnerAColor,
+      state.profile.partnerBColor,
+      state.profile.motionPreference,
+      v23Preferences.themePreset,
+      v23Preferences.partnerAColor,
+      v23Preferences.partnerBColor,
+      v23Preferences.motionPreference,
+    ]
+  );
+
+  useEffect(() => {
+    applyThemeTokensToDocument(resolvedVisualPrefs);
+  }, [resolvedVisualPrefs]);
+
+  const setThemePreset = (preset: ThemePresetId) => {
+    const def = THEME_PRESETS[preset];
+    const patch = {
+      themePreset: preset,
+      partnerAColor: def.primary,
+      partnerBColor: def.secondary,
+    };
+    changeAppearance(patch);
+    updateV23Preferences(patch);
+  };
+
+  const setPartnerColors = (nextPartnerAColor: string, nextPartnerBColor: string) => {
+    const normalized = normalizeV23VisualPreferences({
+      themePreset: resolvedVisualPrefs.themePreset,
+      partnerAColor: nextPartnerAColor,
+      partnerBColor: nextPartnerBColor,
+      motionPreference: resolvedVisualPrefs.motionPreference,
+    });
+    const patch = {
+      partnerAColor: normalized.partnerAColor,
+      partnerBColor: normalized.partnerBColor,
+    };
+    changeAppearance(patch);
+    updateV23Preferences(patch);
+  };
+
+  const swapPartnerColors = () => {
+    setPartnerColors(resolvedVisualPrefs.partnerBColor, resolvedVisualPrefs.partnerAColor);
+  };
+
+  const setMotionPreference = (motion: MotionPreference) => {
+    changeAppearance({ motionPreference: motion });
+    updateV23Preferences({ motionPreference: motion });
+  };
+
   const toggleThemeMode = () => {
     changeAppearance(preferences => ({ themeMode: preferences.themeMode === 'light' ? 'dark' : 'light' }));
   };
@@ -8207,6 +8455,15 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         appearanceSyncStatus,
         retryAppearanceSync,
         saveCurrentAppearance,
+        changeAppearance,
+        activeThemePreset: resolvedVisualPrefs.themePreset,
+        partnerAColor: resolvedVisualPrefs.partnerAColor,
+        partnerBColor: resolvedVisualPrefs.partnerBColor,
+        motionPreference: resolvedVisualPrefs.motionPreference,
+        setThemePreset,
+        setPartnerColors,
+        swapPartnerColors,
+        setMotionPreference,
         toggleThemeMode,
         setAccentTheme,
         setModeTheme,
@@ -8401,7 +8658,40 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         closeCycleAndRouteSurplus,
       }}
     >
-      {isHydratingCloud ? <main className="min-h-screen flex items-center justify-center p-6 bg-stone-50"><section className="max-w-md text-center" role="status" aria-live="polite"><h1 className="text-xl font-semibold text-stone-900">{cloudLoadError ? 'Vamos recuperar sua conexão' : 'Abrindo o plano de vocês'}</h1><p className="mt-3 text-stone-600">{cloudLoadError || 'Carregando os registros desta conta com segurança.'}</p>{cloudLoadError && <button className="mt-5 rounded-xl bg-emerald-800 px-5 py-3 text-white" onClick={() => window.dispatchEvent(new Event('junto-membership-changed'))}>Tentar novamente</button>}<button className="mt-5 ml-3 px-4 py-3 text-stone-600" onClick={() => void signOutUser()}>Sair</button></section></main> : children}
+      {isHydratingCloud ? (
+        <main className="min-h-screen flex items-center justify-center p-6 bg-[#1E2024] text-[#F4F5F7]">
+          <section className="max-w-md w-full bg-[#26292E] border border-[#383D47] rounded-3xl p-8 text-center space-y-4" role="status" aria-live="polite">
+            <div className="flex justify-center">
+              <JuntoLogo size="xl" variant="mono-mint" animation="spin-slow" />
+            </div>
+            <h1 className="text-xl font-bold text-[#F4F5F7]">
+              {cloudLoadError ? 'Vamos recuperar sua conexão' : 'Sincronizando finanças do casal...'}
+            </h1>
+            <p className="text-sm text-[#9CA3AF]">
+              {cloudLoadError || 'Carregando os registros desta conta com segurança.'}
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              {cloudLoadError && (
+                <button
+                  type="button"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: '#1E2024' }}
+                  className="rounded-xl px-5 py-2.5 text-sm font-semibold cursor-pointer"
+                  onClick={() => window.dispatchEvent(new Event('junto-membership-changed'))}
+                >
+                  Tentar novamente
+                </button>
+              )}
+              <button
+                type="button"
+                className="rounded-xl border border-[#383D47] bg-[#2F333A] px-4 py-2.5 text-sm font-semibold text-[#F4F5F7] cursor-pointer"
+                onClick={() => void signOutUser()}
+              >
+                Sair
+              </button>
+            </div>
+          </section>
+        </main>
+      ) : children}
     </FinanceContext.Provider>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, Share2, PlusSquare, Check, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { LOGO_PRIMARY_DARK } from '../assets/brand';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'settings';
@@ -15,7 +16,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
   if (isInstalled) {
     if (variant === 'settings') {
       return (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800">
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#2F333A] text-[#56F09A] text-xs font-bold border border-[#383D47]">
           <Check className="w-4 h-4" />
           <span>App Instalado no Celular (PWA Ativo)</span>
         </div>
@@ -32,7 +33,6 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
     } else if (isIOS) {
       setShowIOSGuide(true);
     } else {
-      // Browser fallback (e.g. desktop non-prompted or already triggered)
       setShowIOSGuide(true);
     }
   };
@@ -43,9 +43,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
         <button
           onClick={handleInstallClick}
           title="Instalar aplicativo no celular ou computador"
-          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-[11px] sm:text-xs font-bold shadow-xs hover:shadow-md transition-all active:scale-95 cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#2F333A] hover:bg-[#353A42] text-[#F4F5F7] border border-[#383D47] text-[11px] sm:text-xs font-bold transition-all active:scale-95 cursor-pointer"
         >
-          <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#56F09A]" />
           <span className="hidden xs:inline">Instalar App</span>
         </button>
 
@@ -57,21 +57,26 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
   if (variant === 'banner') {
     return (
       <>
-        <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-indigo-500/10 border border-emerald-500/30 dark:border-emerald-500/20 flex flex-wrap items-center justify-between gap-4">
+        <div className="p-4 sm:p-5 rounded-3xl bg-[#26292E] border border-[#383D47] flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md">
-              <Smartphone className="w-5 h-5" />
+            <div className="w-12 h-12 rounded-2xl bg-[#1E2024] border border-[#383D47] overflow-hidden flex items-center justify-center shrink-0">
+              <img
+                src={LOGO_PRIMARY_DARK}
+                alt="Ícone oficial do Juntô"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                <h4 className="text-sm font-bold text-[#F4F5F7]">
                   Instale o App no seu Celular
                 </h4>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-extrabold uppercase">
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-[rgba(86,240,154,0.14)] text-[#56F09A] border border-[#383D47] font-extrabold uppercase">
                   PWA
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 max-w-xl">
+              <p className="text-xs text-[#9CA3AF] mt-0.5 max-w-xl">
                 Receba notificações na tela de bloqueio com as revisões mensais do casal na primeira segunda-feira do mês e acerte tudo em 5 minutos.
               </p>
             </div>
@@ -80,7 +85,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
           <button
             onClick={handleInstallClick}
             disabled={isInstalling}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition-all active:scale-95"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#56F09A] hover:brightness-105 text-[#1E2024] text-xs font-extrabold transition-all active:scale-95 cursor-pointer"
           >
             <Download className="w-4 h-4" />
             <span>{isInstalling ? 'Instalando...' : 'Instalar Agora'}</span>
@@ -97,7 +102,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
     <>
       <button
         onClick={handleInstallClick}
-        className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+        className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#56F09A] hover:brightness-105 text-[#1E2024] text-xs font-bold active:scale-95 transition-all cursor-pointer"
       >
         <Smartphone className="w-4 h-4" />
         <span>Instalar App no Dispositivo</span>
@@ -110,62 +115,68 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
 
 const IOSInstallModal: React.FC<{ onClose: () => void; isIOS: boolean }> = ({ onClose, isIOS }) => {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1E2024]/80 backdrop-blur-xs animate-in fade-in">
+      <div className="w-full max-w-md bg-[#26292E] rounded-3xl p-6 shadow-2xl border border-[#383D47] space-y-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-lg">
-              📲
-            </span>
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#1E2024] border border-[#383D47] overflow-hidden shrink-0">
+              <img
+                src={LOGO_PRIMARY_DARK}
+                alt="Juntô"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            </div>
             <div>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">
+              <h3 className="font-bold text-base text-[#F4F5F7]">
                 Como instalar no {isIOS ? 'iPhone / iPad' : 'Celular'}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#9CA3AF]">
                 Instalação rápida em 2 toques
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            aria-label="Fechar guia de instalação"
+            className="p-2 rounded-xl text-[#9CA3AF] hover:text-[#F4F5F7] hover:bg-[#2F333A] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 space-y-3 text-xs text-slate-700 dark:text-slate-300">
+        <div className="p-4 rounded-2xl bg-[#2F333A] border border-[#383D47] space-y-3 text-xs text-[#9CA3AF]">
           <div className="flex items-start gap-3">
-            <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+            <span className="w-6 h-6 rounded-full bg-[#56F09A] text-[#1E2024] font-bold text-xs flex items-center justify-center shrink-0">
               1
             </span>
             <p className="pt-0.5">
-              Toque no botão <strong className="text-slate-900 dark:text-white">Compartilhar</strong> (ícone de quadrado com seta para cima <Share2 className="w-3.5 h-3.5 inline mx-0.5 text-blue-500" />) na barra inferior do Safari.
+              Toque no botão <strong className="text-[#F4F5F7]">Compartilhar</strong> (ícone de quadrado com seta para cima <Share2 className="w-3.5 h-3.5 inline mx-0.5 text-[#7182E3]" />) na barra inferior do Safari.
             </p>
           </div>
 
           <div className="flex items-start gap-3">
-            <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+            <span className="w-6 h-6 rounded-full bg-[#56F09A] text-[#1E2024] font-bold text-xs flex items-center justify-center shrink-0">
               2
             </span>
             <p className="pt-0.5">
-              Role a lista para baixo e toque em <strong className="text-slate-900 dark:text-white">"Adicionar à Tela de Início"</strong> (<PlusSquare className="w-3.5 h-3.5 inline mx-0.5 text-emerald-500" />).
+              Role a lista para baixo e toque em <strong className="text-[#F4F5F7]">"Adicionar à Tela de Início"</strong> (<PlusSquare className="w-3.5 h-3.5 inline mx-0.5 text-[#56F09A]" />).
             </p>
           </div>
 
           <div className="flex items-start gap-3">
-            <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+            <span className="w-6 h-6 rounded-full bg-[#7182E3] text-[#F4F5F7] font-bold text-xs flex items-center justify-center shrink-0">
               3
             </span>
             <p className="pt-0.5">
-              Toque em <strong className="text-slate-900 dark:text-white">"Adicionar"</strong> no canto superior direito. Pronto! O app abrirá em tela cheia com notificações de revisão mensal.
+              Toque em <strong className="text-[#F4F5F7]">"Adicionar"</strong> no canto superior direito. Pronto! O app abrirá em tela cheia com notificações de revisão mensal.
             </p>
           </div>
         </div>
 
         <button
           onClick={onClose}
-          className="w-full py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs shadow-md transition-all active:scale-95"
+          className="w-full py-2.5 rounded-xl bg-[#56F09A] hover:brightness-105 text-[#1E2024] font-bold text-xs transition-all active:scale-95 cursor-pointer"
         >
           Entendido
         </button>

@@ -210,15 +210,65 @@
     },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private user account profile isolated by owner UID",
+      "description": "Private user account profile isolated by owner UID (supports v2.3 householdId and preserved legacy coupleId)",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
         "email": { "type": "string", "maxLength": 320 },
         "displayName": { "type": "string", "maxLength": 80 },
-        "householdId": { "type": "string", "maxLength": 128 }
+        "householdId": { "type": "string", "maxLength": 128 },
+        "coupleId": { "type": "string", "maxLength": 128 },
+        "partnerRole": { "type": "string", "enum": ["", "partner1", "partner2"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["uid"]
+    },
+    "CoupleSpace": {
+      "title": "CoupleSpace",
+      "description": "Shared couple header document (legacy/client-side couple sync workspace)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "partner1Uid": { "type": "string", "maxLength": 128 },
+        "partner2Uid": { "type": "string", "maxLength": 128 },
+        "partner1Name": { "type": "string", "maxLength": 80 },
+        "partner2Name": { "type": "string", "maxLength": 80 },
+        "partner1Income": { "type": "number" },
+        "partner2Income": { "type": "number" },
+        "inviteCode": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "lastUpdatedBy": { "type": "string", "maxLength": 128 },
+        "schemaVersion": { "type": "number" },
+        "departedMembers": { "type": "object" }
+      },
+      "required": ["partner1Uid", "partner1Name", "partner2Name"]
+    },
+    "CoupleEntity": {
+      "title": "CoupleEntity",
+      "description": "Individual synchronized entity record stored under couples/{coupleId}/entities/{entityId}",
+      "type": "object",
+      "properties": {
+        "field": { "type": "string", "maxLength": 80 },
+        "record": { "type": "object" },
+        "deleted": { "type": "boolean" },
+        "schemaVersion": { "type": "number" }
+      },
+      "required": ["field", "deleted", "schemaVersion"]
+    },
+    "CoupleInvite": {
+      "title": "CoupleInvite",
+      "description": "Hashed single-use invite token enabling client-side partner linking without listing couples",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "expiresAt": { "type": "number" },
+        "used": { "type": "boolean" },
+        "usedBy": { "type": "string", "maxLength": 128 },
+        "revoked": { "type": "boolean" }
+      },
+      "required": ["coupleId", "createdBy", "expiresAt", "used"]
     },
     "AllowanceWallet": {
       "title": "AllowanceWallet",
@@ -336,6 +386,18 @@
     "/accountPreferences/{uid}": {
       "schema": "AccountPreferences",
       "description": "Private visual theme preferences"
+    },
+    "/couples/{coupleId}": {
+      "schema": "CoupleSpace",
+      "description": "Shared couple workspace header and legacy data compatibility"
+    },
+    "/couples/{coupleId}/entities/{entityId}": {
+      "schema": "CoupleEntity",
+      "description": "Per-entity synchronized financial records for the couple"
+    },
+    "/coupleInvites/{codeHash}": {
+      "schema": "CoupleInvite",
+      "description": "SHA-256 hashed couple invite records for secure client-side joining"
     }
   }
 }

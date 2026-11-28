@@ -565,6 +565,10 @@ export interface CoupleProfile {
   coupleTheme?: AccentTheme; // Theme color for Couple View
   partner1Theme?: AccentTheme; // Theme color for Partner 1 View
   partner2Theme?: AccentTheme; // Theme color for Partner 2 View
+  themePreset?: 'junto-default' | 'junto-inverted' | 'neo-gothic-stealth' | 'clinical-cyan' | 'midnight-amethyst';
+  partnerAColor?: string;
+  partnerBColor?: string;
+  motionPreference?: 'full' | 'subtle' | 'static';
   isInitialHomePhase?: boolean; // If true, 20% limit for initial home setup instead of standard 10%
   investmentsPercentage?: number; // default 20%
 }
@@ -1444,6 +1448,10 @@ export interface V23WorkspacePreferences {
   defaultBufferLimit: number;
   favoriteHospitals: string[];
   allowanceWaveOverrideByCycle: Record<string, 1 | 2>;
+  themePreset?: 'junto-default' | 'junto-inverted' | 'neo-gothic-stealth' | 'clinical-cyan' | 'midnight-amethyst';
+  partnerAColor?: string;
+  partnerBColor?: string;
+  motionPreference?: 'full' | 'subtle' | 'static';
 }
 
 export interface V23DualLedgerHistoryPoint {

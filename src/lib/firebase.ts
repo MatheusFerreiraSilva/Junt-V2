@@ -3,9 +3,16 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfigData from '../../firebase-applet-config.json';
 
+const envAuthDomain =
+  typeof import.meta !== 'undefined' &&
+  typeof (import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN === 'string' &&
+  (import.meta as any).env.VITE_FIREBASE_AUTH_DOMAIN.trim()
+    ? (import.meta as any).env.VITE_FIREBASE_AUTH_DOMAIN.trim()
+    : '';
+
 const firebaseConfig = {
   apiKey: firebaseConfigData.apiKey,
-  authDomain: firebaseConfigData.authDomain,
+  authDomain: envAuthDomain || firebaseConfigData.authDomain,
   projectId: firebaseConfigData.projectId,
   storageBucket: firebaseConfigData.storageBucket,
   messagingSenderId: firebaseConfigData.messagingSenderId,
@@ -17,17 +24,15 @@ export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfigData.firestoreDatabaseId || '(default)');
 
 // Connection check
-async function testConnection() {
+export async function testConnection() {
   try {
-    await getDocFromServer(doc(db, '_connection_test', 'test'));
+    await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('offline')) {
-      console.warn('Firebase offline check:', error.message);
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
     }
   }
 }
-// Only probe the Firestore emulator/backend during local development.
-// In production this would add an unnecessary network round-trip on boot.
 if (import.meta.env.DEV) {
-  testConnection();
+  void testConnection();
 }

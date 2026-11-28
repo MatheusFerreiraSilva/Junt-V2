@@ -4,20 +4,31 @@
   vertical-align: middle;
   overflow: visible;
   isolation: isolate;
+  max-width: 100%;
+  height: auto;
 }
+
 .junto-avatar-halo {
-  fill: #ede6da;
+  fill: #2F333A;
+  stroke: #383D47;
+  stroke-width: 1;
 }
+
 .dark .junto-avatar-halo {
-  fill: #343640;
+  fill: #2F333A;
+  stroke: #383D47;
+  stroke-width: 1;
 }
+
 .junto-avatar-head {
   transform-origin: 100px 130px;
   transition: transform 240ms ease;
 }
+
 .junto-avatar-art:hover .junto-avatar-head {
   transform: rotate(-3deg) translateY(-1px);
 }
+
 @media (prefers-reduced-motion: reduce) {
   .junto-avatar-head {
     transition: none;
@@ -25,9 +36,4 @@
   .junto-avatar-art:hover .junto-avatar-head {
     transform: none;
   }
-}
-
-.junto-avatar-art {
-  max-width: 100%;
-  height: auto;
 }

@@ -75,7 +75,7 @@ export async function requestPushNotificationPermission(): Promise<'granted' | '
 export function triggerBrowserPushNotification(
   title: string,
   body: string,
-  icon = '/favicon.svg'
+  icon = '/brand/logo-primary-dark.png'
 ): boolean {
   if (!('Notification' in window) || Notification.permission !== 'granted') {
     return false;

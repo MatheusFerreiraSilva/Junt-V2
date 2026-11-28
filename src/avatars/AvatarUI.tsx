@@ -39,10 +39,15 @@ export function MemberAvatar({
       .slice(0, 2)
       .map((n) => n[0])
       .join('') || '?';
+  const partnerColor =
+    member === 'partner1'
+      ? 'border-[var(--accent-primary)]/40 text-[#56F09A]'
+      : 'border-[var(--accent-secondary)]/40 text-[#7182E3]';
+
   return (
     <span
       aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center rounded-full border border-stone-300 bg-stone-100 font-semibold text-stone-700 dark:border-slate-600 dark:bg-slate-800 dark:text-stone-200"
+      className={`inline-flex shrink-0 items-center justify-center rounded-full border bg-[#2F333A] font-semibold ${partnerColor}`}
       style={{ width: size, height: size, fontSize: Math.max(9, size * 0.34) }}
     >
       {initials}
@@ -70,20 +75,19 @@ export function AvatarHero() {
 
   return (
     <section
-      className="relative flex items-center justify-between gap-3 overflow-hidden rounded-3xl border border-stone-200/90 bg-gradient-to-r from-stone-50 via-stone-100/90 to-amber-50/40 p-5 shadow-sm dark:border-slate-850 dark:from-slate-900 dark:via-slate-850 dark:to-emerald-950/20 sm:p-7"
+      className="relative flex items-center justify-between gap-3 overflow-hidden rounded-3xl border border-[#383D47] bg-[#26292E] p-5 sm:p-7"
       aria-label="Os rostos do seu Juntô"
     >
       <div className="min-w-0 z-10">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <p className="text-[10px] font-bold uppercase tracking-[.18em] text-accent-themed">
+        <div className="mb-1">
+          <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#56F09A]">
             {viewMode === 'couple' ? 'Palco do Casal' : 'Identidade Pessoal'}
           </p>
         </div>
-        <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100 sm:text-xl">
+        <h2 className="font-display text-lg font-bold text-[#F4F5F7] sm:text-xl">
           {viewMode === 'couple' ? 'Duas histórias. Um plano médico.' : 'Seu espaço, sua presença.'}
         </h2>
-        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 max-w-sm hidden sm:block">
+        <p className="mt-1 text-xs text-[#9CA3AF] max-w-sm hidden sm:block">
           {viewMode === 'couple'
             ? 'Personalizem seus trajes cirúrgicos, jalecos e detalhes da rotina de plantões.'
             : 'Seu avatar individual acompanha todas as suas conquistas financeiras.'}
@@ -93,21 +97,21 @@ export function AvatarHero() {
           <button
             type="button"
             onClick={() => openEditor(viewMode === 'couple' ? editableRole || 'partner1' : viewMode)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl text-left text-xs font-semibold text-slate-700 underline decoration-stone-300 underline-offset-4 hover:text-accent-themed focus-visible:outline focus-visible:outline-2 dark:text-slate-300"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl text-left text-xs font-semibold text-[#F4F5F7] underline decoration-[#383D47] underline-offset-4 hover:text-[#56F09A] focus-visible:outline focus-visible:outline-2 cursor-pointer"
           >
             {localOnly
               ? 'Experimentar nossos avatares'
               : canPersonalize
                 ? 'Personalizar meu avatar'
                 : 'Ver avatar'}{' '}
-            <ArrowUpRight size={14} />
+            <ArrowUpRight size={14} className="text-[#56F09A]" />
           </button>
 
           {viewMode === 'couple' && (canEditRole ? canEditRole(otherRole) : localOnly) && (
             <button
               type="button"
               onClick={() => openEditor(otherRole)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl text-left text-xs font-semibold text-slate-600 hover:text-accent-themed focus-visible:outline focus-visible:outline-2 dark:text-slate-400"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl text-left text-xs font-semibold text-[#9CA3AF] hover:text-[#7182E3] focus-visible:outline focus-visible:outline-2 cursor-pointer"
             >
               Editar {partnerName}
               <ArrowUpRight size={14} />
@@ -117,7 +121,10 @@ export function AvatarHero() {
       </div>
 
       {/* Studio Stage with Pedestal and Overlap */}
-      <div className="relative flex shrink-0 items-end justify-center rounded-2xl bg-gradient-to-b from-stone-200/40 via-stone-200/80 to-stone-300/60 p-2 pt-4 shadow-inner dark:from-slate-800/40 dark:via-slate-800/80 dark:to-slate-900/90 sm:px-4" aria-hidden="true">
+      <div
+        className="relative flex shrink-0 items-end justify-center rounded-2xl border border-[#383D47] bg-[#2F333A] p-2 pt-4 sm:px-4"
+        aria-hidden="true"
+      >
         <div className="flex items-end -space-x-5 sm:-space-x-3">
           {roles.map((role) => (
             <div key={role} className="w-[68px] sm:w-[104px] transition-transform duration-300 hover:scale-105">
@@ -149,15 +156,15 @@ export function AvatarSettings() {
     retryMigration,
   } = useAvatars();
   return (
-    <section className="space-y-5 rounded-3xl border border-stone-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900 sm:p-7">
+    <section className="space-y-5 rounded-3xl border border-[#383D47] bg-[#26292E] p-5 sm:p-7">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-accent-themed">
+        <p className="text-xs font-semibold uppercase tracking-widest text-[#56F09A]">
           Um toque de vocês
         </p>
-        <h3 className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-white">
+        <h3 className="mt-2 font-display text-2xl font-bold text-[#F4F5F7]">
           Rostos que contam histórias
         </h3>
-        <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#9CA3AF]">
           Silhuetas, jalecos, scrubs e acessórios. Cada conta personaliza seu boneco individual e,
           quando vinculados como casal, ambos podem visualizar e editar os dois avatares.
         </p>
@@ -165,19 +172,19 @@ export function AvatarSettings() {
       {localOnly && (
         <p
           role="status"
-          className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+          className="rounded-xl border border-[#383D47] bg-[#2F333A] p-3 text-sm text-[#9CA3AF]"
         >
           Modo de demonstração: vocês podem experimentar os dois avatares. As escolhas ficam salvas
           neste aparelho como rascunho até que entrem em uma conta.
         </p>
       )}
       {error && (
-        <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+        <p role="alert" className="text-sm text-rose-400">
           {error}
         </p>
       )}
       {migrationPending && (
-        <p role="status" className="text-sm text-slate-600 dark:text-slate-300">
+        <p role="status" className="text-sm text-[#9CA3AF]">
           Recuperando seu avatar anterior para sua conta…
         </p>
       )}
@@ -185,7 +192,7 @@ export function AvatarSettings() {
         <button
           type="button"
           onClick={retryMigration}
-          className="min-h-11 rounded-xl border border-stone-300 px-4 py-2 text-sm text-slate-800 dark:border-slate-600 dark:text-slate-100"
+          className="min-h-11 rounded-xl border border-[#383D47] bg-[#2F333A] px-4 py-2 text-sm text-[#F4F5F7] hover:bg-[#353A42] cursor-pointer"
         >
           Tentar recuperar avatar anterior
         </button>
@@ -193,12 +200,12 @@ export function AvatarSettings() {
       {!localOnly && editableRole && Object.keys(demoRecords).length > 0 && (
         <section
           aria-label="Escolhas da demonstração"
-          className="space-y-3 rounded-2xl border border-stone-200 p-4 dark:border-slate-700"
+          className="space-y-3 rounded-2xl border border-[#383D47] bg-[#2F333A] p-4"
         >
-          <h4 className="font-semibold text-slate-900 dark:text-white">
+          <h4 className="font-semibold text-[#F4F5F7]">
             Gostou de um avatar da demonstração?
           </h4>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
+          <p className="text-sm text-[#9CA3AF]">
             Escolha um para revisar como seu avatar pessoal. Nada será atribuído ao seu par ou salvo
             sem sua confirmação.
           </p>
@@ -216,7 +223,7 @@ export function AvatarSettings() {
                     <button
                       type="button"
                       disabled={!ready}
-                      className="min-h-11 rounded-xl border border-stone-300 px-3 py-2 text-sm text-slate-800 dark:border-slate-600 dark:text-slate-100"
+                      className="min-h-11 rounded-xl border border-[#383D47] bg-[#26292E] px-3 py-2 text-sm text-[#F4F5F7] hover:bg-[#353A42] cursor-pointer"
                       onClick={() => {
                         if (
                           window.confirm(
@@ -239,16 +246,17 @@ export function AvatarSettings() {
           const name =
             role === 'partner1' ? state.profile.partner1Name : state.profile.partner2Name;
           const canEdit = localOnly || (canEditRole ? canEditRole(role) : editableRole === role);
+          const isPartnerB = role === 'partner2';
           return (
             <div
               key={role}
-              className="flex flex-col items-center rounded-3xl border border-stone-200 bg-gradient-to-b from-stone-50 via-white to-stone-100/60 p-5 dark:border-slate-700 dark:from-slate-850 dark:via-slate-900 dark:to-slate-950 shadow-sm"
+              className="flex flex-col items-center rounded-3xl border border-[#383D47] bg-[#2F333A] p-5"
             >
               <MemberAvatar member={role} body size={164} />
-              <h4 className="mt-3 max-w-full break-words text-center text-base font-bold text-slate-900 dark:text-white">
+              <h4 className="mt-3 max-w-full break-words text-center text-base font-bold text-[#F4F5F7]">
                 {name}
               </h4>
-              <p className="mt-1 text-center text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-center text-xs text-[#9CA3AF]">
                 {records[role]
                   ? localOnly
                     ? 'Salvo neste aparelho'
@@ -261,7 +269,11 @@ export function AvatarSettings() {
                 type="button"
                 disabled={!ready}
                 onClick={() => openEditor(role)}
-                className="btn-primary-accent mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-2 text-sm font-bold text-white disabled:opacity-50"
+                className={`mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-2 text-sm font-bold transition-all disabled:opacity-50 cursor-pointer ${
+                  isPartnerB
+                    ? 'bg-[#7182E3] text-[#F4F5F7] hover:brightness-110'
+                    : 'bg-[#56F09A] text-[#1E2024] hover:brightness-105'
+                }`}
               >
                 <Palette size={16} />
                 {canEdit ? 'Personalizar' : 'Ver avatar'}
@@ -271,7 +283,7 @@ export function AvatarSettings() {
         })}
       </div>
       {!localOnly && !editableRole && ready && !error && (
-        <p className="text-sm text-slate-600 dark:text-slate-300">
+        <p className="text-sm text-[#9CA3AF]">
           Seu avatar pertence à sua conta, mesmo sem um casal vinculado. Aguarde o carregamento do
           perfil para personalizar.
         </p>
@@ -291,9 +303,9 @@ class EditorBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div role="alert" className="p-6 text-slate-800 dark:text-slate-200">
+      <div role="alert" className="p-6 text-[#F4F5F7]">
         <p>Não foi possível abrir o editor. Suas finanças não foram alteradas.</p>
-        <button type="button" onClick={this.props.onClose} className="mt-4 min-h-11 underline">
+        <button type="button" onClick={this.props.onClose} className="mt-4 min-h-11 underline text-[#56F09A]">
           Voltar ao aplicativo
         </button>
       </div>
@@ -324,7 +336,7 @@ function EditorDialog({ role }: { role: AvatarRole }) {
   const name = role === 'partner1' ? state.profile.partner1Name : state.profile.partner2Name;
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/65 p-2 sm:p-5"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#1E2024]/80 p-2 sm:p-5 backdrop-blur-xs"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close();
       }}
@@ -335,12 +347,12 @@ function EditorDialog({ role }: { role: AvatarRole }) {
         aria-modal="true"
         aria-labelledby="avatar-dialog-title"
         tabIndex={-1}
-        className="max-h-[94dvh] w-full max-w-4xl overflow-y-auto overscroll-contain rounded-3xl bg-stone-50 shadow-2xl dark:bg-slate-950"
+        className="max-h-[94dvh] w-full max-w-4xl overflow-y-auto overscroll-contain rounded-3xl border border-[#383D47] bg-[#26292E] shadow-2xl"
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-stone-200 bg-stone-50 px-5 py-3 dark:border-slate-700 dark:bg-slate-950">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#383D47] bg-[#26292E] px-5 py-3">
           <h2
             id="avatar-dialog-title"
-            className="truncate text-sm font-bold text-slate-900 dark:text-white"
+            className="truncate text-sm font-bold text-[#F4F5F7]"
           >
             O avatar de {name}
           </h2>
@@ -349,7 +361,7 @@ function EditorDialog({ role }: { role: AvatarRole }) {
             disabled={saving}
             onClick={close}
             aria-label="Fechar editor de avatar"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-stone-200 focus-visible:outline focus-visible:outline-2 disabled:opacity-50 dark:text-white dark:hover:bg-slate-800"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#9CA3AF] hover:bg-[#2F333A] hover:text-[#F4F5F7] focus-visible:outline focus-visible:outline-2 disabled:opacity-50 cursor-pointer"
           >
             <X size={20} />
           </button>
@@ -357,14 +369,14 @@ function EditorDialog({ role }: { role: AvatarRole }) {
         {canEdit && conflict !== undefined && (
           <section
             aria-label="Resolver conflito do avatar"
-            className="m-4 space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100"
+            className="m-4 space-y-3 rounded-2xl border border-amber-500/40 bg-[#2F333A] p-4 text-[#F4F5F7]"
           >
-            <h3 className="font-bold">Seu avatar mudou em outro dispositivo</h3>
-            <p className="text-sm">Seu rascunho continua preservado. Escolha qual versão usar.</p>
+            <h3 className="font-bold text-amber-300">Seu avatar mudou em outro dispositivo</h3>
+            <p className="text-sm text-[#9CA3AF]">Seu rascunho continua preservado. Escolha qual versão usar.</p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className="min-h-11 rounded-xl border border-amber-500 px-3 py-2 text-sm"
+                className="min-h-11 rounded-xl border border-[#383D47] bg-[#26292E] px-3 py-2 text-sm text-[#F4F5F7] hover:bg-[#353A42] cursor-pointer"
                 onClick={() => {
                   if (
                     dirty &&
@@ -382,7 +394,7 @@ function EditorDialog({ role }: { role: AvatarRole }) {
               </button>
               <button
                 type="button"
-                className="min-h-11 rounded-xl border border-amber-500 px-3 py-2 text-sm"
+                className="min-h-11 rounded-xl border border-[#56F09A]/50 bg-[rgba(86,240,154,0.14)] px-3 py-2 text-sm font-semibold text-[#56F09A] cursor-pointer"
                 onClick={() => {
                   if (
                     !window.confirm(
@@ -403,7 +415,7 @@ function EditorDialog({ role }: { role: AvatarRole }) {
           </section>
         )}
         {notice && (
-          <p role="status" className="px-5 py-3 text-sm text-slate-700 dark:text-slate-200">
+          <p role="status" className="px-5 py-3 text-sm text-[#56F09A]">
             {notice}
           </p>
         )}
@@ -411,7 +423,7 @@ function EditorDialog({ role }: { role: AvatarRole }) {
           <EditorBoundary onClose={closeEditor}>
             <Suspense
               fallback={
-                <p role="status" className="p-8 text-slate-700 dark:text-slate-200">
+                <p role="status" className="p-8 text-[#9CA3AF]">
                   Preparando seu ateliê…
                 </p>
               }
@@ -439,7 +451,7 @@ function EditorDialog({ role }: { role: AvatarRole }) {
         ) : (
           <div className="flex flex-col items-center p-8">
             <MemberAvatar member={role} body size={220} />
-            <p className="mt-4 text-center text-sm text-slate-700 dark:text-slate-300">
+            <p className="mt-4 text-center text-sm text-[#9CA3AF]">
               Para personalizar, entre na conta vinculada a {name}.
             </p>
           </div>

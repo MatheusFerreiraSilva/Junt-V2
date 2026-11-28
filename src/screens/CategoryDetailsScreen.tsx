@@ -157,10 +157,10 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-bold text-[#F4F5F7] font-display tracking-tight">
             Sub-Envelopes da Cascata 60/30/10
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-[#9CA3AF]">
             Caixa Único da casa organizado em 6 envelopes estruturais — sem rateio nem acerto entre parceiros.
           </p>
         </div>
@@ -168,7 +168,7 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
         <button
           type="button"
           onClick={() => onOpenExpenseModal()}
-          className="btn-accent min-h-[44px] px-4 py-2 text-xs font-bold shrink-0 self-start sm:self-auto"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold shrink-0 self-start sm:self-auto cursor-pointer transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>Registrar no Caixa Único</span>
@@ -177,46 +177,52 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
 
       {/* Cascade Structure Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="clay-card p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="p-4 sm:p-5 rounded-3xl bg-[#26292E] border border-[#383D47] space-y-1">
+          <span className="text-[11px] font-semibold tracking-wider text-[#9CA3AF]">
             Estrutura Total (Meta ≤ 60%)
           </span>
-          <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+          <div className="text-xl sm:text-2xl font-black text-[#F4F5F7] tabular-nums">
             {formatCurrency(waterfallResult.guards.structure.actualStructureTotal)}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+          <p className="text-[11px] text-[#9CA3AF] tabular-nums">
             {structurePct}% da renda · Teto {formatCurrency(waterfallResult.guards.structure.capAmount)}
           </p>
         </div>
 
         <div
-          className={`clay-card p-4 sm:p-5 rounded-3xl border space-y-1 ${
+          className={`p-4 sm:p-5 rounded-3xl border space-y-1 ${
             waterfallResult.guards.housing.status !== 'exceeded'
-              ? 'bg-teal-50/50 dark:bg-teal-950/20 border-teal-200 dark:border-teal-800'
-              : 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800'
+              ? 'bg-[#26292E] border-[var(--accent-primary)]/40'
+              : 'bg-rose-500/10 border-rose-500/40'
           }`}
         >
-          <span className="text-[11px] font-bold uppercase tracking-wider text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
+          <span
+            className={`text-[11px] font-semibold tracking-wider flex items-center gap-1.5 ${
+              waterfallResult.guards.housing.status !== 'exceeded'
+                ? 'text-[var(--accent-primary)]'
+                : 'text-rose-300'
+            }`}
+          >
             <Home className="w-3.5 h-3.5" />
             Trava de Moradia (Meta ≤ 30%)
           </span>
-          <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+          <div className="text-xl sm:text-2xl font-black text-[#F4F5F7] tabular-nums">
             {formatCurrency(waterfallResult.guards.housing.total)}
           </div>
-          <p className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+          <p className="text-[11px] text-[#9CA3AF] tabular-nums">
             {housingPct}% da renda · Teto {formatCurrency(waterfallResult.guards.housing.capAmount)}
           </p>
         </div>
 
-        <div className="clay-card p-4 sm:p-5 rounded-3xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 space-y-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+        <div className="p-4 sm:p-5 rounded-3xl bg-[#26292E] border border-amber-500/35 space-y-1">
+          <span className="text-[11px] font-semibold tracking-wider text-amber-300 flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5" />
             Fixos Canceláveis (Fora da Reserva)
           </span>
-          <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+          <div className="text-xl sm:text-2xl font-black text-[#F4F5F7] tabular-nums">
             {formatCurrency(bucketBreakdown.fixed_cancelable || 0)}
           </div>
-          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+          <p className="text-[11px] text-[#9CA3AF]">
             Excluído do cálculo da base essencial do Escudo
           </p>
         </div>
@@ -235,13 +241,15 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
               onClick={() => setSelectedBucket(active ? 'all' : bKey)}
               className={`min-h-[76px] p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                 active
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-sm'
-                  : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-800 hover:border-slate-400'
+                  ? 'bg-[var(--accent-primary)] text-[#1E2024] border-[var(--accent-primary)]'
+                  : 'bg-[#26292E] text-[#F4F5F7] border-[#383D47] hover:border-[#4A515E]'
               }`}
             >
-              <div className="text-[11px] font-bold opacity-80 truncate">{meta.label}</div>
+              <div className={`text-[11px] font-bold truncate ${active ? 'text-[#1E2024]/80' : 'text-[#9CA3AF]'}`}>
+                {meta.label}
+              </div>
               <div className="text-base font-black tabular-nums mt-1">{formatCurrency(amount)}</div>
-              <div className="text-[10px] opacity-70 mt-0.5 truncate">
+              <div className={`text-[10px] mt-0.5 truncate ${active ? 'text-[#1E2024]/75 font-semibold' : 'text-[#6B7280]'}`}>
                 {meta.isEssentialForShield ? 'Escudo' : 'Fora da Reserva'}
               </div>
             </button>
@@ -250,15 +258,15 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
       </div>
 
       {/* Bucket & Nature Filter Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-800 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#26292E] p-3.5 rounded-2xl border border-[#383D47] text-xs">
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={() => setSelectedBucket('all')}
-            className={`min-h-[36px] px-3 py-1 rounded-xl font-bold transition-colors cursor-pointer ${
+            className={`min-h-[36px] px-3 py-1 rounded-xl font-semibold transition-colors cursor-pointer ${
               selectedBucket === 'all'
-                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+                : 'text-[#9CA3AF] hover:bg-[#2F333A] hover:text-[#F4F5F7]'
             }`}
           >
             Todos os Sub-Envelopes
@@ -268,10 +276,10 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
               key={bKey}
               type="button"
               onClick={() => setSelectedBucket(bKey)}
-              className={`min-h-[36px] px-3 py-1 rounded-xl font-bold transition-colors cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1 rounded-xl font-semibold transition-colors cursor-pointer ${
                 selectedBucket === bKey
-                  ? 'bg-sky-700 text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-[var(--accent-secondary)] text-[#F4F5F7]'
+                  : 'text-[#9CA3AF] hover:bg-[#2F333A] hover:text-[#F4F5F7]'
               }`}
             >
               {TRANSACTION_BUCKET_META[bKey].shortLabel}
@@ -292,8 +300,8 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
               onClick={() => setFilterScope(opt.id)}
               className={`min-h-[36px] px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
                 filterScope === opt.id
-                  ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white'
-                  : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#4A515E]'
+                  : 'text-[#9CA3AF] hover:bg-[#2F333A] hover:text-[#F4F5F7]'
               }`}
             >
               {opt.label}
@@ -304,10 +312,10 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
 
       {/* Active Installment Plans in Cycle */}
       {activePlansInCycle.length > 0 && selectedBucket === 'all' && (
-        <div className="bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 rounded-3xl p-5 space-y-3">
+        <div className="bg-[#26292E] border border-amber-500/35 rounded-3xl p-5 space-y-3">
           <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-amber-800 dark:text-amber-400" />
-            <h4 className="text-xs font-bold text-amber-900 dark:text-amber-300 uppercase tracking-wider">
+            <CreditCard className="w-4 h-4 text-amber-400" />
+            <h4 className="text-xs font-bold text-amber-300 tracking-wider">
               Parcelas da Casa ativas neste ciclo ({activePlansInCycle.length})
             </h4>
           </div>
@@ -315,17 +323,17 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
             {activePlansInCycle.map((plan, idx) => (
               <div
                 key={plan.id || idx}
-                className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-amber-200 dark:border-amber-900/60 flex items-center justify-between text-xs"
+                className="bg-[#2F333A] p-3.5 rounded-2xl border border-[#383D47] flex items-center justify-between text-xs"
               >
                 <div className="min-w-0">
-                  <div className="font-bold text-slate-900 dark:text-white truncate">
+                  <div className="font-bold text-[#F4F5F7] truncate">
                     {plan.title}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[11px] text-[#9CA3AF] tabular-nums">
                     {plan.currentInstallment}/{plan.totalInstallments} parcelas · Caixa Único
                   </div>
                 </div>
-                <div className="font-bold text-amber-900 dark:text-amber-300 tabular-nums shrink-0">
+                <div className="font-bold text-amber-300 tabular-nums shrink-0">
                   {formatCurrency(plan.installmentAmount)}
                 </div>
               </div>
@@ -335,15 +343,15 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
       )}
 
       {/* Combined Ledger: v2.3 Reclassifiable Transactions + Legacy House Expenses */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200/90 dark:border-slate-800 shadow-xs space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-          <h3 className="font-bold text-slate-900 dark:text-white text-base font-display">
+      <div className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] space-y-3">
+        <div className="flex items-center justify-between border-b border-[#383D47] pb-3">
+          <h3 className="font-bold text-[#F4F5F7] text-base font-display tabular-nums">
             Lançamentos da Estrutura ({filteredV23.length + filteredExpenses.length})
           </h3>
           <button
             type="button"
             onClick={() => onOpenExpenseModal()}
-            className="flex items-center gap-1 text-xs font-bold text-accent-themed hover:underline cursor-pointer"
+            className="flex items-center gap-1 text-xs font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Novo Gasto
@@ -352,16 +360,16 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
 
         {filteredV23.length === 0 && filteredExpenses.length === 0 ? (
           <div className="text-center py-10 space-y-2">
-            <Sparkles className="w-7 h-7 mx-auto text-slate-400" />
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+            <Sparkles className="w-7 h-7 mx-auto text-[#6B7280]" />
+            <p className="text-sm font-semibold text-[#F4F5F7]">
               Nenhum lançamento encontrado neste sub-envelope
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-[#9CA3AF]">
               Use o botão Registrar para lançar em menos de 5 segundos.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-[#383D47]">
             {filteredV23.map((tx) => {
               const meta = TRANSACTION_BUCKET_META[tx.bucket];
               return (
@@ -370,15 +378,15 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                   className="py-3.5 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <div className="font-bold text-slate-900 dark:text-white text-sm truncate">
+                    <div className="font-bold text-[#F4F5F7] text-sm truncate">
                       {tx.title}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 flex-wrap mt-0.5">
+                    <div className="text-xs text-[#9CA3AF] flex items-center gap-2 flex-wrap mt-0.5 tabular-nums">
                       <span>{tx.date.split('-').reverse().join('/')}</span>
                       <span>·</span>
                       <span>Caixa Único</span>
                       {!meta.isEssentialForShield && (
-                        <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                        <span className="text-amber-300 font-semibold">
                           · Fora da Reserva
                         </span>
                       )}
@@ -396,7 +404,7 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                             e.target.value as TransactionBucket
                           )
                         }
-                        className="min-h-[36px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                        className="min-h-[36px] px-2.5 rounded-xl border border-[#383D47] bg-[#2F333A] text-xs font-semibold text-[#F4F5F7]"
                       >
                         {BUCKET_ORDER.map((bKey) => (
                           <option key={bKey} value={bKey}>
@@ -406,7 +414,7 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                       </select>
                     )}
 
-                    <div className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tabular-nums">
+                    <div className="font-extrabold text-[#F4F5F7] text-sm sm:text-base tabular-nums">
                       {formatCurrency(tx.amount)}
                     </div>
                   </div>
@@ -424,15 +432,15 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                   className="py-3.5 flex items-center justify-between gap-3 group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-10 h-10 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-800 flex items-center justify-center text-lg shrink-0">
+                    <span className="w-10 h-10 rounded-2xl bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-lg shrink-0">
                       {cat.emoji}
                     </span>
                     <div className="min-w-0">
-                      <div className="font-bold text-slate-900 dark:text-white text-sm truncate">
+                      <div className="font-bold text-[#F4F5F7] text-sm truncate">
                         {item.description}
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 flex-wrap mt-0.5">
-                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      <div className="text-xs text-[#9CA3AF] flex items-center gap-2 flex-wrap mt-0.5 tabular-nums">
+                        <span className="font-semibold text-[#F4F5F7]">
                           {meta.label}
                         </span>
                         <span>·</span>
@@ -444,14 +452,14 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3 shrink-0">
-                    <div className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tabular-nums">
+                    <div className="font-extrabold text-[#F4F5F7] text-sm sm:text-base tabular-nums">
                       {formatCurrency(item.amount)}
                     </div>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setEditingExpense(item)}
-                        className="w-9 h-9 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-9 h-9 rounded-xl hover:bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7] flex items-center justify-center transition-colors cursor-pointer"
                         title="Editar lançamento"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
@@ -459,7 +467,7 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => deleteExpense(item.id)}
-                        className="w-9 h-9 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-400 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-9 h-9 rounded-xl hover:bg-rose-500/15 text-[#9CA3AF] hover:text-rose-400 flex items-center justify-center transition-colors cursor-pointer"
                         title="Excluir lançamento"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -475,16 +483,16 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
 
       {/* Clean Edit Modal (Caixa Único — zero partner split) */}
       {editingExpense && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-[#26292E] rounded-3xl p-6 shadow-2xl space-y-4 border border-[#383D47]">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900 dark:text-white text-lg font-display">
+              <h3 className="font-bold text-[#F4F5F7] text-lg font-display">
                 Editar Lançamento da Casa
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingExpense(null)}
-                className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-full hover:bg-[#2F333A] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -494,14 +502,14 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
               {editError && (
                 <p
                   role="alert"
-                  className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-200"
+                  className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs font-semibold text-rose-300"
                 >
                   {editError}
                 </p>
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-[#9CA3AF] mb-1">
                   Descrição
                 </label>
                 <input
@@ -510,13 +518,13 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                   onChange={(e) =>
                     setEditingExpense({ ...editingExpense, description: e.target.value })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-[#9CA3AF] mb-1">
                   Valor (R$)
                 </label>
                 <input
@@ -531,13 +539,13 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                       amountCents: Math.round(nextVal * 100),
                     });
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm tabular-nums"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-[#9CA3AF] mb-1">
                   Categoria / Envelope
                 </label>
                 <select
@@ -548,7 +556,7 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                       category: e.target.value as CategoryKey,
                     })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#383D47] text-sm bg-[#2F333A] text-[#F4F5F7]"
                 >
                   {(Object.keys(CATEGORIES_BASE) as CategoryKey[]).map((key) => (
                     <option key={key} value={key}>
@@ -559,7 +567,7 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-[#9CA3AF] mb-1">
                   Fonte de Financiamento
                 </label>
                 <select
@@ -572,7 +580,7 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                       isExcludedFromMonthlyBudget: src !== 'month_budget',
                     });
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#383D47] text-sm bg-[#2F333A] text-[#F4F5F7]"
                 >
                   <option value="month_budget">Caixa Único (Casa & Rotina)</option>
                   <option value="piggy_bank">Meta / Sonho</option>
@@ -587,13 +595,13 @@ export const CategoryDetailsScreen: React.FC<CategoryDetailsScreenProps> = ({
                     setEditingExpense(null);
                     setEditError('');
                   }}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#9CA3AF] hover:bg-[#2F333A] hover:text-[#F4F5F7] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="btn-accent px-5 py-2 rounded-xl text-xs font-bold"
+                  className="px-5 py-2 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold cursor-pointer"
                 >
                   Salvar Alterações
                 </button>

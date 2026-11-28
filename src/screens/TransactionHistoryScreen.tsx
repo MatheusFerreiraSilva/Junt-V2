@@ -277,10 +277,10 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white font-display tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-[#F4F5F7] font-display tracking-tight">
             Extrato por Destino
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-[#9CA3AF]">
             Casa & Rotina, Programas a Dois e seus gastos privados da Mesada com reclassificação em 1 toque.
           </p>
         </div>
@@ -288,7 +288,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
         <button
           type="button"
           onClick={() => onOpenExpenseModal()}
-          className="btn-primary-accent flex items-center gap-2 px-4 py-2.5 rounded-2xl text-white text-xs font-bold shadow-xs shrink-0 self-start sm:self-auto cursor-pointer"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold shrink-0 self-start sm:self-auto cursor-pointer transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>Novo Lançamento</span>
@@ -300,7 +300,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
       {actionError && (
         <p
           role="alert"
-          className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-200"
+          className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-xs font-semibold text-rose-300"
         >
           {actionError}
         </p>
@@ -308,74 +308,74 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
 
       {/* Summary Bento Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="clay-card bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-1">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
+        <div className="bg-[#26292E] p-4 rounded-3xl border border-[#383D47] space-y-1">
+          <span className="text-xs font-semibold text-[#9CA3AF] tracking-wider flex items-center justify-between">
             <span>Saldo Caixa Comum</span>
             <span className="text-[10px] tabular-nums">{totals.count} itens</span>
           </span>
           <div
             className={`text-xl font-black tabular-nums font-display ${
               totals.net >= 0
-                ? 'text-emerald-700 dark:text-emerald-300'
-                : 'text-rose-700 dark:text-rose-300'
+                ? 'text-[var(--accent-primary)]'
+                : 'text-rose-400'
             }`}
           >
             {totals.net >= 0 ? '+ ' : ''}
             {formatCurrency(totals.net)}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">Entradas menos Casa & Rotina</p>
+          <p className="text-[11px] text-[#9CA3AF]">Entradas menos Casa & Rotina</p>
         </div>
 
-        <div className="clay-card bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-1">
-          <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+        <div className="bg-[#26292E] p-4 rounded-3xl border border-[#383D47] space-y-1">
+          <span className="text-xs font-semibold text-[var(--accent-primary)] tracking-wider flex items-center gap-1.5">
             <TrendingUp className="w-3.5 h-3.5" /> Entradas
           </span>
-          <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums font-display">
+          <div className="text-xl font-black text-[#F4F5F7] tabular-nums font-display">
             {formatCurrency(totals.inflows)}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">Salários e plantões recebidos</p>
+          <p className="text-[11px] text-[#9CA3AF]">Salários e plantões recebidos</p>
         </div>
 
-        <div className="clay-card bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-1">
-          <span className="text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
+        <div className="bg-[#26292E] p-4 rounded-3xl border border-[#383D47] space-y-1">
+          <span className="text-xs font-semibold text-rose-400 tracking-wider flex items-center gap-1.5">
             <TrendingDown className="w-3.5 h-3.5" /> Casa & Rotina
           </span>
-          <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums font-display">
+          <div className="text-xl font-black text-[#F4F5F7] tabular-nums font-display">
             {formatCurrency(totals.houseOutflow)}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">Saídas dos 6 envelopes</p>
+          <p className="text-[11px] text-[#9CA3AF]">Saídas dos 6 envelopes</p>
         </div>
 
-        <div className="clay-card bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-1">
-          <span className="text-xs font-bold text-violet-700 dark:text-violet-300 uppercase tracking-wider flex items-center gap-1.5">
+        <div className="bg-[#26292E] p-4 rounded-3xl border border-[#383D47] space-y-1">
+          <span className="text-xs font-semibold text-[var(--accent-secondary)] tracking-wider flex items-center gap-1.5">
             <ArrowRightLeft className="w-3.5 h-3.5" /> Mesada (Seus + Dois)
           </span>
-          <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums font-display">
+          <div className="text-xl font-black text-[#F4F5F7] tabular-nums font-display">
             {formatCurrency(totals.allowanceOutflow)}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] text-[#9CA3AF]">
             Gastos livres e programas a dois
           </p>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="clay-card bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 space-y-3.5">
+      <div className="bg-[#26292E] rounded-3xl p-4 sm:p-5 border border-[#383D47] space-y-3.5">
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar por descrição, envelope ou valor..."
-              className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 text-slate-900 dark:text-white text-xs"
+              className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] placeholder:text-[#6B7280] text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -386,7 +386,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
             aria-label="Filtrar por ciclo"
-            className="px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"
+            className="px-3 py-2.5 rounded-2xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] text-xs font-bold"
           >
             <option value="all">Todo o Histórico</option>
             {availableMonths.map((m) => (
@@ -400,7 +400,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
             aria-label="Ordenação"
-            className="px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"
+            className="px-3 py-2.5 rounded-2xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] text-xs font-bold"
           >
             <option value="date-desc">Mais recentes</option>
             <option value="date-asc">Mais antigos</option>
@@ -410,7 +410,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
         </div>
 
         {/* 4 Destination Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs font-bold">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs font-semibold">
           {(
             [
               { id: 'all', label: 'Todos' },
@@ -429,8 +429,8 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
               }}
               className={`px-3.5 py-2 rounded-xl whitespace-nowrap transition-colors cursor-pointer ${
                 originTab === tab.id
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+                  : 'bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7]'
               }`}
             >
               {tab.label}
@@ -440,14 +440,14 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
 
         {/* 6 Bucket Chips */}
         {(originTab === 'all' || originTab === 'house') && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-[11px] font-bold pt-1 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-[11px] font-semibold pt-2 border-t border-[#383D47]">
             <button
               type="button"
               onClick={() => setSelectedBucket('all')}
-              className={`px-2.5 py-1.5 rounded-xl whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-xl whitespace-nowrap cursor-pointer transition-colors ${
                 selectedBucket === 'all'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  ? 'bg-[var(--accent-secondary)] text-[#F4F5F7]'
+                  : 'bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7]'
               }`}
             >
               Todos os Envelopes
@@ -457,10 +457,10 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                 key={b}
                 type="button"
                 onClick={() => setSelectedBucket(b)}
-                className={`px-2.5 py-1.5 rounded-xl whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-xl whitespace-nowrap cursor-pointer transition-colors ${
                   selectedBucket === b
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    ? 'bg-[var(--accent-secondary)] text-[#F4F5F7]'
+                    : 'bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7]'
                 }`}
               >
                 {TRANSACTION_BUCKET_META[b].label}
@@ -471,27 +471,27 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
       </div>
 
       {/* Stream List */}
-      <div className="clay-card bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-          <h3 className="font-bold text-slate-900 dark:text-white text-base font-display">
+      <div className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#383D47] pb-3">
+          <h3 className="font-bold text-[#F4F5F7] text-base font-display tabular-nums">
             Lançamentos ({filteredRows.length})
           </h3>
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-[#9CA3AF]">
             Zero vigilância: gastos privados do parceiro nunca aparecem aqui
           </span>
         </div>
 
         {filteredRows.length === 0 ? (
           <div className="text-center py-10 space-y-1">
-            <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+            <p className="text-sm font-bold text-[#F4F5F7]">
               Nenhum lançamento encontrado para esses filtros.
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[#9CA3AF]">
               Ajuste o período, envelope ou busca acima.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-[#383D47]">
             {filteredRows.map((row) => {
               const isInflow = row.kind === 'inflow';
               const isInternal = row.kind === 'internal';
@@ -503,28 +503,28 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-slate-900 dark:text-white text-sm truncate">
+                      <span className="font-bold text-[#F4F5F7] text-sm truncate">
                         {row.title}
                       </span>
 
                       <span
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 ${
+                        className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
                           row.kind === 'solo_allowance'
-                            ? 'bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-200'
+                            ? 'text-[var(--accent-secondary)]'
                             : row.kind === 'shared_allowance'
-                            ? 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200'
+                            ? 'text-sky-400'
                             : row.kind === 'inflow'
-                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                            ? 'text-[var(--accent-primary)]'
+                            : 'text-[#9CA3AF]'
                         }`}
                       >
                         {row.kind === 'solo_allowance' && <Lock className="w-3 h-3" />}
                         {row.kind === 'shared_allowance' && <Users className="w-3 h-3" />}
-                        <span>{row.badgeLabel}</span>
+                        <span>· {row.badgeLabel}</span>
                       </span>
                     </div>
 
-                    <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 flex-wrap">
+                    <div className="text-xs text-[#9CA3AF] flex items-center gap-2 flex-wrap">
                       <span>{row.subtitle}</span>
                       <span>·</span>
                       <span className="tabular-nums">{row.date.split('-').reverse().join('/')}</span>
@@ -540,7 +540,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                         onChange={(e) =>
                           void handleBucketChange(row, e.target.value as TransactionBucket)
                         }
-                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-xl border border-[#383D47] bg-[#2F333A] text-[11px] font-bold text-[#F4F5F7] cursor-pointer"
                       >
                         {ALL_BUCKETS.map((b) => (
                           <option key={b} value={b}>
@@ -553,10 +553,10 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                     <div
                       className={`font-black text-sm sm:text-base tabular-nums font-display ${
                         isInflow
-                          ? 'text-emerald-700 dark:text-emerald-300'
+                          ? 'text-[var(--accent-primary)]'
                           : isInternal
-                          ? 'text-sky-700 dark:text-sky-300'
-                          : 'text-slate-900 dark:text-white'
+                          ? 'text-[var(--accent-secondary)]'
+                          : 'text-[#F4F5F7]'
                       }`}
                     >
                       {isInflow ? '+ ' : isInternal ? '' : '- '}
@@ -568,7 +568,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                         <button
                           type="button"
                           onClick={() => setInspectAuditItem(row.rawStatementItem!)}
-                          className="w-8 h-8 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 flex items-center justify-center"
+                          className="w-8 h-8 rounded-xl hover:bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7] flex items-center justify-center cursor-pointer"
                           title="Rastreabilidade"
                         >
                           <Info className="w-4 h-4" />
@@ -577,7 +577,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                           <button
                             type="button"
                             onClick={() => handleDeleteLegacy(row.rawStatementItem!)}
-                            className="w-8 h-8 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-400 hover:text-rose-600 flex items-center justify-center"
+                            className="w-8 h-8 rounded-xl hover:bg-rose-500/15 text-[#9CA3AF] hover:text-rose-400 flex items-center justify-center cursor-pointer"
                             title="Excluir ou estornar"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

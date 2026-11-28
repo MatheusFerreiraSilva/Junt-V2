@@ -14,12 +14,12 @@ import { TRANSACTION_BUCKET_META } from '../utils/v23Helpers';
 import { DonutChart } from '../components/DonutChart';
 
 const BUCKET_COLORS: Record<TransactionBucket, string> = {
-  housing: '#0d9488',
-  fixed_essential: '#2563eb',
-  fixed_cancelable: '#d97706',
-  groceries: '#0284c7',
-  routine: '#7c3aed',
-  buffer: '#e11d48',
+  housing: '#56F09A',
+  fixed_essential: '#7182E3',
+  fixed_cancelable: '#F59E0B',
+  groceries: '#38BDF8',
+  routine: '#A78BFA',
+  buffer: '#F43F5E',
 };
 
 const BUCKET_ORDER: TransactionBucket[] = [
@@ -38,7 +38,6 @@ export const TrendsScreen: React.FC = () => {
     bucketBreakdown,
     waterfallResult,
     shieldMetrics,
-    currentAccent,
   } = useFinance();
 
   const [chartType, setChartType] = useState<'bar' | 'line'>('bar');
@@ -81,23 +80,23 @@ export const TrendsScreen: React.FC = () => {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display">
+          <h2 className="text-xl sm:text-2xl font-bold text-[#F4F5F7] font-display">
             Tendências da Cascata & Duplo Ledger
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-[#9CA3AF]">
             Evolução de 6 ciclos do Caixa Único de {state.profile.partner1Name} &{' '}
             {state.profile.partner2Name} — estrutura 60%, moradia e sobras.
           </p>
         </div>
 
-        <div className="flex items-center p-1 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xs">
+        <div className="flex items-center p-1 bg-[#26292E] rounded-2xl border border-[#383D47]">
           <button
             type="button"
             onClick={() => setChartType('bar')}
-            className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               chartType === 'bar'
-                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
+                ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+                : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
@@ -106,10 +105,10 @@ export const TrendsScreen: React.FC = () => {
           <button
             type="button"
             onClick={() => setChartType('line')}
-            className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               chartType === 'line'
-                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
+                ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+                : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
             }`}
           >
             <TrendingUp className="w-3.5 h-3.5" />
@@ -123,10 +122,10 @@ export const TrendsScreen: React.FC = () => {
         <button
           type="button"
           onClick={() => setSelectedMetric('cascade')}
-          className={`min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+          className={`min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
             selectedMetric === 'cascade'
-              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+              ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+              : 'bg-[#26292E] text-[#9CA3AF] hover:text-[#F4F5F7] border border-[#383D47]'
           }`}
         >
           <Layers className="w-4 h-4" />
@@ -135,10 +134,10 @@ export const TrendsScreen: React.FC = () => {
         <button
           type="button"
           onClick={() => setSelectedMetric('dual_ledger')}
-          className={`min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+          className={`min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
             selectedMetric === 'dual_ledger'
-              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+              ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+              : 'bg-[#26292E] text-[#9CA3AF] hover:text-[#F4F5F7] border border-[#383D47]'
           }`}
         >
           <Wallet className="w-4 h-4" />
@@ -147,27 +146,27 @@ export const TrendsScreen: React.FC = () => {
       </div>
 
       {/* Main 6M Chart */}
-      <div className="clay-card bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-5">
+      <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-bold text-slate-900 dark:text-white text-base font-display">
+            <h3 className="font-bold text-[#F4F5F7] text-base font-display">
               {selectedMetric === 'cascade'
                 ? 'Despesa Estrutural vs Teto de 60% (6 Ciclos)'
                 : 'Comparativo do Duplo Ledger de Sobras (6 Ciclos)'}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-[#9CA3AF]">
               {selectedMetric === 'cascade'
                 ? 'Economia abaixo do teto de 60% permanece no Caixa Único e alimenta as ondas de Mesada e metas.'
                 : 'Sobra do Caixa Único (casal) separada do saldo acumulado na sua Mesada privada — sem expor gastos do par.'}
             </p>
           </div>
-          <div className="text-xs font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+          <div className="text-xs font-bold text-[#F4F5F7] tabular-nums">
             Média estrutural: {avgStructurePct}% da renda
           </div>
         </div>
 
         {chartType === 'bar' ? (
-          <div className="grid grid-cols-6 gap-2 sm:gap-4 items-end h-72 pt-6 pb-2 px-3 bg-slate-50/60 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+          <div className="grid grid-cols-6 gap-2 sm:gap-4 items-end h-72 pt-6 pb-2 px-3 bg-[#1E2024] rounded-2xl border border-[#383D47]">
             {history.map((point) => {
               if (selectedMetric === 'cascade') {
                 const capH = Math.max(12, Math.round((point.structureCapAmount / maxCascadeValue) * 100));
@@ -179,24 +178,24 @@ export const TrendsScreen: React.FC = () => {
                     key={point.cycleId}
                     className="flex flex-col items-center justify-end h-full gap-1.5"
                   >
-                    <div className="text-[10px] sm:text-xs font-black tabular-nums text-slate-800 dark:text-slate-100">
+                    <div className="text-[10px] sm:text-xs font-black tabular-nums text-[#F4F5F7]">
                       {formatCompactCurrency(point.actualStructureTotal)}
                     </div>
                     <div className="w-full max-w-[60px] h-48 flex items-end justify-center gap-1">
                       <div
                         title={`Realizado: ${formatCurrency(point.actualStructureTotal)}`}
                         className={`w-1/2 rounded-t-xl transition-all duration-700 ease-out ${
-                          underCap ? 'bg-teal-600 dark:bg-teal-500' : 'bg-rose-500 dark:bg-rose-400'
+                          underCap ? 'bg-[var(--accent-primary)]' : 'bg-rose-500'
                         }`}
                         style={{ height: `${actualH}%` }}
                       />
                       <div
                         title={`Teto 60%: ${formatCurrency(point.structureCapAmount)}`}
-                        className="w-1/2 rounded-t-xl bg-slate-300 dark:bg-slate-600 transition-all duration-700 ease-out"
+                        className="w-1/2 rounded-t-xl bg-[#383D47] transition-all duration-700 ease-out"
                         style={{ height: `${capH}%` }}
                       />
                     </div>
-                    <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    <div className="text-[11px] font-bold text-[#9CA3AF]">
                       {point.label}
                     </div>
                   </div>
@@ -214,24 +213,24 @@ export const TrendsScreen: React.FC = () => {
                   key={point.cycleId}
                   className="flex flex-col items-center justify-end h-full gap-1.5"
                 >
-                  <div className="text-[10px] sm:text-xs font-black tabular-nums text-slate-800 dark:text-slate-100">
+                  <div className="text-[10px] sm:text-xs font-black tabular-nums text-[#F4F5F7]">
                     {formatCompactCurrency(point.commonSurplus)}
                   </div>
                   <div className="w-full max-w-[60px] h-48 flex items-end justify-center gap-1">
                     <div
                       title={`Sobra Caixa Único: ${formatCurrency(point.commonSurplus)}`}
                       className={`w-1/2 rounded-t-xl transition-all duration-700 ease-out ${
-                        point.commonSurplus >= 0 ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-rose-500'
+                        point.commonSurplus >= 0 ? 'bg-[var(--accent-primary)]' : 'bg-rose-500'
                       }`}
                       style={{ height: `${commonH}%` }}
                     />
                     <div
                       title={`Saldo Minha Mesada: ${formatCurrency(point.personalAllowanceSurplus)}`}
-                      className="w-1/2 rounded-t-xl bg-violet-500 dark:bg-violet-400 transition-all duration-700 ease-out"
+                      className="w-1/2 rounded-t-xl bg-[var(--accent-secondary)] transition-all duration-700 ease-out"
                       style={{ height: `${personalH}%` }}
                     />
                   </div>
-                  <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  <div className="text-[11px] font-bold text-[#9CA3AF]">
                     {point.label}
                   </div>
                 </div>
@@ -241,9 +240,9 @@ export const TrendsScreen: React.FC = () => {
         ) : (
           <div className="py-4">
             <svg viewBox="0 0 500 200" className="w-full h-56 overflow-visible">
-              <line x1="0" y1="40" x2="500" y2="40" stroke="#94A3B8" strokeOpacity="0.25" strokeDasharray="3 3" />
-              <line x1="0" y1="100" x2="500" y2="100" stroke="#94A3B8" strokeOpacity="0.25" strokeDasharray="3 3" />
-              <line x1="0" y1="160" x2="500" y2="160" stroke="#94A3B8" strokeOpacity="0.25" strokeDasharray="3 3" />
+              <line x1="0" y1="40" x2="500" y2="40" stroke="#383D47" strokeDasharray="3 3" />
+              <line x1="0" y1="100" x2="500" y2="100" stroke="#383D47" strokeDasharray="3 3" />
+              <line x1="0" y1="160" x2="500" y2="160" stroke="#383D47" strokeDasharray="3 3" />
               {(() => {
                 const values = history.map((p) =>
                   selectedMetric === 'cascade' ? p.actualStructureTotal : p.commonSurplus
@@ -261,12 +260,14 @@ export const TrendsScreen: React.FC = () => {
                   (acc, pt, idx) => (idx === 0 ? `M ${pt.x},${pt.y}` : `${acc} L ${pt.x},${pt.y}`),
                   ''
                 );
+                const strokeColor =
+                  selectedMetric === 'cascade' ? 'var(--accent-primary)' : 'var(--accent-secondary)';
                 return (
                   <>
                     <path
                       d={pathD}
                       fill="none"
-                      stroke={selectedMetric === 'cascade' ? currentAccent.hex : '#059669'}
+                      stroke={strokeColor}
                       strokeWidth="3.5"
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -277,9 +278,8 @@ export const TrendsScreen: React.FC = () => {
                           cx={pt.x}
                           cy={pt.y}
                           r="5"
-                          fill="currentColor"
-                          className="text-white dark:text-slate-900"
-                          stroke={selectedMetric === 'cascade' ? currentAccent.hex : '#059669'}
+                          fill="#26292E"
+                          stroke={strokeColor}
                           strokeWidth="3"
                         />
                         <text
@@ -287,8 +287,8 @@ export const TrendsScreen: React.FC = () => {
                           y={pt.y - 12}
                           fontSize="10"
                           textAnchor="middle"
-                          fill="currentColor"
-                          className="text-slate-700 dark:text-slate-200 font-bold"
+                          fill="#F4F5F7"
+                          className="font-bold tabular-nums"
                         >
                           {formatCompactCurrency(pt.val)}
                         </text>
@@ -297,8 +297,8 @@ export const TrendsScreen: React.FC = () => {
                           y="196"
                           fontSize="10"
                           textAnchor="middle"
-                          fill="currentColor"
-                          className="text-slate-500 dark:text-slate-400 font-medium"
+                          fill="#9CA3AF"
+                          className="font-medium"
                         >
                           {pt.label}
                         </text>
@@ -313,29 +313,29 @@ export const TrendsScreen: React.FC = () => {
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-          <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/70 dark:border-teal-800/60">
-            <span className="text-xs font-semibold text-teal-900 dark:text-teal-300 block">
+          <div className="p-3.5 rounded-2xl bg-[#2F333A] border border-[var(--accent-primary)]/30">
+            <span className="text-xs font-semibold text-[var(--accent-primary)] block">
               Economia abaixo do teto (6M)
             </span>
-            <span className="text-lg font-extrabold text-teal-950 dark:text-teal-100 tabular-nums block mt-0.5">
+            <span className="text-lg font-extrabold text-[#F4F5F7] tabular-nums block mt-0.5">
               {formatCurrency(total6MSavingsBelowCap)}
             </span>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/60">
-            <span className="text-xs font-semibold text-emerald-900 dark:text-emerald-300 block">
+          <div className="p-3.5 rounded-2xl bg-[#2F333A] border border-[#383D47]">
+            <span className="text-xs font-semibold text-[#9CA3AF] block">
               Sobra acumulada no Caixa Único (6M)
             </span>
-            <span className="text-lg font-extrabold text-emerald-950 dark:text-emerald-100 tabular-nums block mt-0.5">
+            <span className="text-lg font-extrabold text-[#F4F5F7] tabular-nums block mt-0.5">
               {formatCurrency(total6MCommonSurplus)}
             </span>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-800/60">
-            <span className="text-xs font-semibold text-violet-900 dark:text-violet-300 block">
+          <div className="p-3.5 rounded-2xl bg-[#2F333A] border border-[var(--accent-secondary)]/30">
+            <span className="text-xs font-semibold text-[var(--accent-secondary)] block">
               Saldo da Minha Mesada neste ciclo
             </span>
-            <span className="text-lg font-extrabold text-violet-950 dark:text-violet-100 tabular-nums block mt-0.5">
+            <span className="text-lg font-extrabold text-[#F4F5F7] tabular-nums block mt-0.5">
               {formatCurrency(waterfallResult.closingLedgers.walletA.closingBalance)}
             </span>
           </div>
@@ -343,12 +343,12 @@ export const TrendsScreen: React.FC = () => {
       </div>
 
       {/* 6 Sub-Envelopes Donut + Breakdown */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-5">
+      <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-5">
         <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white font-display">
+          <h3 className="text-base font-bold text-[#F4F5F7] font-display">
             Distribuição dos 6 Sub-Envelopes da Cascata
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-[#9CA3AF]">
             Visão proporcional dos custos da casa neste ciclo (Fixo Cancelável fica fora do cálculo do Escudo).
           </p>
         </div>
@@ -371,7 +371,7 @@ export const TrendsScreen: React.FC = () => {
               return (
                 <div
                   key={bucket}
-                  className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-3 text-xs"
+                  className="p-3 rounded-2xl bg-[#2F333A] border border-[#383D47] flex items-center justify-between gap-3 text-xs"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
@@ -379,15 +379,15 @@ export const TrendsScreen: React.FC = () => {
                       style={{ backgroundColor: BUCKET_COLORS[bucket] }}
                     />
                     <div className="min-w-0">
-                      <div className="font-bold text-slate-900 dark:text-white truncate">
+                      <div className="font-bold text-[#F4F5F7] truncate">
                         {meta.label}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <div className="text-[11px] text-[#9CA3AF] truncate">
                         {meta.isEssentialForShield ? 'Compõe base do Escudo' : 'Fora da Reserva (Cancelável)'}
                       </div>
                     </div>
                   </div>
-                  <span className="font-extrabold text-slate-900 dark:text-white tabular-nums shrink-0">
+                  <span className="font-extrabold text-[#F4F5F7] tabular-nums shrink-0">
                     {formatCurrency(amount)}
                   </span>
                 </div>
@@ -398,25 +398,25 @@ export const TrendsScreen: React.FC = () => {
       </div>
 
       {/* Dynamic Insights */}
-      <div className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
-        <div className="flex items-center gap-2 text-slate-900 dark:text-white">
-          <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          <h4 className="font-bold uppercase tracking-wider">Leitura Dinâmica da Cascata</h4>
+      <div className="bg-[#26292E] border border-[#383D47] rounded-3xl p-5 sm:p-6 space-y-2.5 text-xs text-[#9CA3AF]">
+        <div className="flex items-center gap-2 text-[#F4F5F7]">
+          <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
+          <h4 className="font-bold tracking-wider">Leitura Dinâmica da Cascata</h4>
         </div>
         <p className="leading-relaxed">
-          • <strong>Moradia ({currentHousingPct}%):</strong>{' '}
+          • <strong className="text-[#F4F5F7] tabular-nums">Moradia ({currentHousingPct}%):</strong>{' '}
           {waterfallResult.guards.housing.status !== 'exceeded'
             ? `Dentro do limite recomendado de 30% (${formatCurrency(waterfallResult.guards.housing.total)}).`
             : `Acima do teto de 30% (${formatCurrency(waterfallResult.guards.housing.total)} vs ${formatCurrency(waterfallResult.guards.housing.capAmount)}).`}
         </p>
         <p className="leading-relaxed">
-          • <strong>Escudo Calibrado:</strong> Base essencial mensal de{' '}
-          <span className="tabular-nums font-bold">{formatCurrency(shieldMetrics.essentialMonthlyBase)}</span>{' '}
+          • <strong className="text-[#F4F5F7]">Escudo Calibrado:</strong> Base essencial mensal de{' '}
+          <span className="tabular-nums font-bold text-[#F4F5F7]">{formatCurrency(shieldMetrics.essentialMonthlyBase)}</span>{' '}
           (excluindo assinaturas canceláveis), garantindo{' '}
-          <span className="tabular-nums font-bold">{shieldMetrics.currentCoverageMonths.toFixed(1)} meses</span> de cobertura.
+          <span className="tabular-nums font-bold text-[var(--accent-primary)]">{shieldMetrics.currentCoverageMonths.toFixed(1)} meses</span> de cobertura.
         </p>
         <p className="leading-relaxed flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
           <span>
             Zero exposição individual: os gráficos comparam apenas o Caixa Único e a sua própria Mesada.
           </span>

@@ -191,19 +191,19 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
   const cat = CATEGORIES_BASE[currentInst.category];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+      <div className="relative w-full max-w-2xl bg-[#26292E] rounded-3xl shadow-2xl border border-[#383D47] max-h-[92vh] overflow-y-auto">
         {/* Modal Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between p-5 sm:p-6 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800">
+        <div className="sticky top-0 z-10 flex items-center justify-between p-5 sm:p-6 bg-[#26292E]/95 backdrop-blur-md border-b border-[#383D47]">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xl font-bold shadow-xs">
+            <span className="w-10 h-10 rounded-2xl bg-[#2F333A] border border-amber-500/30 text-amber-400 flex items-center justify-center text-xl font-bold">
               ⚡
             </span>
             <div>
-              <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white font-display">
+              <h3 className="text-base sm:text-lg font-bold text-[#F4F5F7] font-display">
                 Adiantar Parcelas Inteligente
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#9CA3AF]">
                 Pague parcelas futuras, libere margem no teto de 20% e elimine dívidas mais rápido.
               </p>
             </div>
@@ -211,7 +211,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="p-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7] hover:border-[#4A515E] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -219,35 +219,35 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-6">
           {/* Target Installment Card */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 space-y-3">
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl">{cat.emoji}</span>
                 <div>
-                  <h4 className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base">
+                  <h4 className="font-bold text-[#F4F5F7] text-sm sm:text-base">
                     {currentInst.title}
                   </h4>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="text-xs text-[#9CA3AF]">
                     {cat.name} · {currentInst.bankName || 'Cartão'}
                   </span>
                 </div>
               </div>
 
               <div className="text-right">
-                <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">
+                <span className="text-xs font-semibold text-[#9CA3AF] block">
                   Valor da Parcela:
                 </span>
-                <span className="text-base font-black text-slate-900 dark:text-white tabular-nums font-display">
+                <span className="text-base font-black text-[#F4F5F7] tabular-nums font-display">
                   {formatCurrency(currentInst.installmentAmount)}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
-              <span className="text-slate-600 dark:text-slate-300 font-medium">
-                Pagas: <strong>{currentInst.paidInstallmentsCount}</strong> de <strong>{currentInst.installmentsCount}</strong> parcelas
+            <div className="flex items-center justify-between text-xs pt-2 border-t border-[#383D47]">
+              <span className="text-[#9CA3AF] font-medium tabular-nums">
+                Pagas: <strong className="text-[#F4F5F7]">{currentInst.paidInstallmentsCount}</strong> de <strong className="text-[#F4F5F7]">{currentInst.installmentsCount}</strong> parcelas
               </span>
-              <span className="text-amber-600 dark:text-amber-400 font-bold">
+              <span className="text-amber-400 font-bold tabular-nums">
                 Restam {remainingInstallmentsCount}x de {formatCurrency(currentInst.installmentAmount)}
               </span>
             </div>
@@ -255,9 +255,9 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
           {/* STEP 1: Select How Many Installments to Advance */}
           <div className="space-y-2.5">
-            <label className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center justify-between">
+            <label className="text-xs font-bold text-[#9CA3AF] flex items-center justify-between">
               <span>1. Quantas parcelas desejam adiantar?</span>
-              <span className="text-amber-600 dark:text-amber-400 font-bold normal-case">
+              <span className="text-amber-400 font-bold tabular-nums">
                 Total: {formatCurrency(totalAdvanceAmount)}
               </span>
             </label>
@@ -270,8 +270,8 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
                   onClick={() => setInstallmentsToAdvance(num)}
                   className={`p-3 rounded-2xl border text-center transition-all cursor-pointer ${
                     installmentsToAdvance === num
-                      ? 'bg-amber-500 text-white border-amber-600 ring-2 ring-amber-400/40 shadow-sm font-black'
-                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                      ? 'bg-amber-400 text-[#1E2024] border-amber-400 font-bold'
+                      : 'bg-[#1E2024] text-[#F4F5F7] border-[#383D47] hover:border-[#4A515E]'
                   }`}
                 >
                   <span className="text-xs font-bold block">{num}x Parcela{num > 1 ? 's' : ''}</span>
@@ -287,8 +287,8 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
                 onClick={() => setInstallmentsToAdvance(remainingInstallmentsCount)}
                 className={`p-3 rounded-2xl border text-center transition-all cursor-pointer ${
                   installmentsToAdvance === remainingInstallmentsCount
-                    ? 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-500/40 shadow-sm font-black'
-                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500'
+                    ? 'bg-[var(--accent-primary)] text-[#1E2024] border-[var(--accent-primary)] font-bold'
+                    : 'bg-[#1E2024] text-[#F4F5F7] border-[#383D47] hover:border-[#4A515E]'
                 }`}
               >
                 <span className="text-xs font-bold block">Quitar Todas! 🎉</span>
@@ -300,20 +300,20 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           </div>
 
           {/* STEP 1.5: Desconto Concedido na Antecipação (Opcional) */}
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-2">
+          <div className="p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+              <label className="text-xs font-bold text-[#F4F5F7] flex items-center gap-1.5">
+                <DollarSign className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>Desconto concedido pelo cartão / credor (opcional):</span>
               </label>
               {discountAmount > 0 && (
-                <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-400">
+                <span className="text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
                   Economia de {formatCurrency(discountAmount)}!
                 </span>
               )}
             </div>
             <div className="relative max-w-xs">
-              <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
+              <span className="absolute left-3 top-2 text-xs font-bold text-[#6B7280]">R$</span>
               <input
                 type="number"
                 step="0.01"
@@ -321,7 +321,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
                 placeholder="0,00"
                 value={discountInput}
                 onChange={e => setDiscountInput(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
           </div>
@@ -329,14 +329,14 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           {/* STEP 2: Choose Funding Source */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <label className="text-xs font-bold text-[#9CA3AF]">
                 2. De onde desejam debitar esse adiantamento?
               </label>
               {fundingMode === 'custom' && (
                 <button
                   type="button"
                   onClick={handleFillMaxFromAvailable}
-                  className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                  className="text-[11px] font-bold text-amber-400 hover:underline cursor-pointer"
                 >
                   Preenchimento Automático
                 </button>
@@ -348,17 +348,17 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
               <button
                 type="button"
                 onClick={() => setFundingMode('reserve')}
-                className={`p-3 rounded-2xl border text-left transition-all ${
+                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                   fundingMode === 'reserve'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-950 dark:text-emerald-100 font-bold shadow-xs'
-                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
+                    ? 'bg-[#2F333A] border-[var(--accent-primary)] text-[#F4F5F7] font-bold'
+                    : 'bg-[#1E2024] border-[#383D47] text-[#9CA3AF] hover:border-[#4A515E] hover:text-[#F4F5F7]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-xs font-bold mb-1">
-                  <Shield className="w-4 h-4 text-emerald-600" />
+                  <Shield className="w-4 h-4 text-[var(--accent-primary)]" />
                   <span>Excesso Reserva</span>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] text-[#9CA3AF] tabular-nums">
                   Disp: {formatCurrency(availableReserveExcess)}
                 </div>
               </button>
@@ -366,17 +366,17 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
               <button
                 type="button"
                 onClick={() => setFundingMode('goal')}
-                className={`p-3 rounded-2xl border text-left transition-all ${
+                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                   fundingMode === 'goal'
-                    ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-400 text-sky-950 dark:text-sky-100 font-bold shadow-xs'
-                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
+                    ? 'bg-[#2F333A] border-[var(--accent-secondary)] text-[#F4F5F7] font-bold'
+                    : 'bg-[#1E2024] border-[#383D47] text-[#9CA3AF] hover:border-[#4A515E] hover:text-[#F4F5F7]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-xs font-bold mb-1">
-                  <Target className="w-4 h-4 text-sky-600" />
+                  <Target className="w-4 h-4 text-[var(--accent-secondary)]" />
                   <span>Do Cofrinho X</span>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] text-[#9CA3AF] tabular-nums">
                   Disp: {formatCurrency(availableGoalBalance)}
                 </div>
               </button>
@@ -384,17 +384,17 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
               <button
                 type="button"
                 onClick={() => setFundingMode('surplus')}
-                className={`p-3 rounded-2xl border text-left transition-all ${
+                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                   fundingMode === 'surplus'
-                    ? 'bg-purple-50 dark:bg-purple-950/60 border-purple-400 text-purple-950 dark:text-purple-100 font-bold shadow-xs'
-                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
+                    ? 'bg-[#2F333A] border-purple-400 text-[#F4F5F7] font-bold'
+                    : 'bg-[#1E2024] border-[#383D47] text-[#9CA3AF] hover:border-[#4A515E] hover:text-[#F4F5F7]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-xs font-bold mb-1">
-                  <Sparkles className="w-4 h-4 text-purple-600" />
+                  <Sparkles className="w-4 h-4 text-purple-400" />
                   <span>Sobra do Mês</span>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] text-[#9CA3AF] tabular-nums">
                   Disp: {formatCurrency(availableSurplus)}
                 </div>
               </button>
@@ -402,17 +402,17 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
               <button
                 type="button"
                 onClick={() => setFundingMode('custom')}
-                className={`p-3 rounded-2xl border text-left transition-all ${
+                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                   fundingMode === 'custom'
-                    ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 text-amber-950 dark:text-amber-100 font-bold shadow-xs'
-                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
+                    ? 'bg-[#2F333A] border-amber-400 text-[#F4F5F7] font-bold'
+                    : 'bg-[#1E2024] border-[#383D47] text-[#9CA3AF] hover:border-[#4A515E] hover:text-[#F4F5F7]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-xs font-bold mb-1">
-                  <Sliders className="w-4 h-4 text-amber-600" />
+                  <Sliders className="w-4 h-4 text-amber-400" />
                   <span>Misto / Custom</span>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] text-[#9CA3AF]">
                   Dividir entre fontes
                 </div>
               </button>
@@ -420,19 +420,19 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
             {/* Mode Specific Inputs */}
             {fundingMode === 'reserve' && (
-              <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-emerald-950 dark:text-emerald-100">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[var(--accent-primary)]/30 space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-[#F4F5F7]">
                   <span className="flex items-center gap-1.5">
-                    <Shield className="w-4 h-4 text-emerald-600" />
+                    <Shield className="w-4 h-4 text-[var(--accent-primary)]" />
                     <span>Débito do Excesso da Reserva de Emergência</span>
                   </span>
-                  <span className="tabular-nums font-black">{formatCurrency(allocatedAmounts.fromReserve)}</span>
+                  <span className="tabular-nums font-black text-[var(--accent-primary)]">{formatCurrency(allocatedAmounts.fromReserve)}</span>
                 </div>
-                <p className="text-[11px] text-emerald-800 dark:text-emerald-300 leading-snug">
-                  🛡️ <strong>Regra Sagrada Atendida:</strong> O piso de 3 meses de despesas (<strong>{formatCurrency(emergencyReserveFloorAmount)}</strong>) continua 100% blindado e intocado. Apenas o excesso acumulado é utilizado para quitar a dívida.
+                <p className="text-[11px] text-[#9CA3AF] leading-snug">
+                  🛡️ <strong className="text-[#F4F5F7]">Regra Sagrada Atendida:</strong> O piso de 3 meses de despesas (<strong className="text-[#F4F5F7] tabular-nums">{formatCurrency(emergencyReserveFloorAmount)}</strong>) continua 100% blindado e intocado. Apenas o excesso acumulado é utilizado para quitar a dívida.
                 </p>
                 {availableReserveExcess < totalAdvanceAmount && (
-                  <div className="text-xs text-rose-600 font-bold flex items-center gap-1 mt-1">
+                  <div className="text-xs text-rose-400 font-bold flex items-center gap-1 mt-1">
                     <AlertCircle className="w-3.5 h-3.5" />
                     <span>Excesso disponível ({formatCurrency(availableReserveExcess)}) é menor que o valor total ({formatCurrency(totalAdvanceAmount)}). Use o modo Misto / Custom para complementar.</span>
                   </div>
@@ -441,15 +441,15 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
             )}
 
             {fundingMode === 'goal' && (
-              <div className="p-4 rounded-2xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 space-y-3">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[var(--accent-secondary)]/30 space-y-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-sky-950 dark:text-sky-100 block">
+                  <label className="text-xs font-bold text-[#F4F5F7] block">
                     Escolha de qual Cofrinho / Objetivo debitar:
                   </label>
                   <select
                     value={selectedGoalId}
                     onChange={e => setSelectedGoalId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-sky-300 dark:border-sky-700 text-xs font-bold text-slate-800 dark:text-slate-200"
+                    className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-bold text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-secondary)]"
                   >
                     {state.piggyBanks.map(g => (
                       <option key={g.id} value={g.id}>
@@ -458,12 +458,12 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
                     ))}
                   </select>
                 </div>
-                <div className="flex items-center justify-between text-xs font-bold text-sky-900 dark:text-sky-200">
+                <div className="flex items-center justify-between text-xs font-bold text-[#F4F5F7]">
                   <span>Valor a descontar deste objetivo:</span>
-                  <span className="tabular-nums font-black">{formatCurrency(allocatedAmounts.fromGoal)}</span>
+                  <span className="tabular-nums font-black text-[var(--accent-secondary)]">{formatCurrency(allocatedAmounts.fromGoal)}</span>
                 </div>
                 {availableGoalBalance < totalAdvanceAmount && (
-                  <div className="text-xs text-rose-600 font-bold flex items-center gap-1">
+                  <div className="text-xs text-rose-400 font-bold flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5" />
                     <span>Saldo no cofrinho selecionado ({formatCurrency(availableGoalBalance)}) é menor que o total ({formatCurrency(totalAdvanceAmount)}).</span>
                   </div>
@@ -472,16 +472,16 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
             )}
 
             {fundingMode === 'surplus' && (
-              <div className="p-4 rounded-2xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-purple-950 dark:text-purple-100">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-purple-400/30 space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-[#F4F5F7]">
                   <span>Débito da Sobra do Mês (Orçamento Livre / Lazer):</span>
-                  <span className="tabular-nums font-black">{formatCurrency(allocatedAmounts.fromSurplus)}</span>
+                  <span className="tabular-nums font-black text-purple-300">{formatCurrency(allocatedAmounts.fromSurplus)}</span>
                 </div>
-                <p className="text-[11px] text-purple-800 dark:text-purple-300 leading-snug">
+                <p className="text-[11px] text-[#9CA3AF] leading-snug">
                   Usando a margem livre deste mês para matar dívidas futuras. Ótima escolha para começar o próximo mês mais leve!
                 </p>
                 {availableSurplus < totalAdvanceAmount && (
-                  <div className="text-xs text-rose-600 font-bold flex items-center gap-1">
+                  <div className="text-xs text-rose-400 font-bold flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5" />
                     <span>Sobra livre de Lazer ({formatCurrency(availableSurplus)}) é menor que o adiantamento ({formatCurrency(totalAdvanceAmount)}).</span>
                   </div>
@@ -490,71 +490,71 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
             )}
 
             {fundingMode === 'custom' && (
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-                <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
+                <p className="text-xs text-[#9CA3AF] font-medium">
                   Personalizem exatamente quanto retirar de cada fonte:
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {/* Reserve Excess input */}
                   <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-[#9CA3AF] flex items-center justify-between">
                       <span>🛡️ Excesso Reserva</span>
-                      <span className="text-[10px] text-emerald-600 font-semibold">
+                      <span className="text-[10px] text-[var(--accent-primary)] font-semibold tabular-nums">
                         Max {formatCurrency(availableReserveExcess)}
                       </span>
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
+                      <span className="absolute left-3 top-2 text-xs font-bold text-[#6B7280]">R$</span>
                       <input
                         type="number"
                         step="0.01"
                         placeholder="0,00"
                         value={reserveInput}
                         onChange={e => setReserveInput(e.target.value)}
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
                       />
                     </div>
                   </div>
 
                   {/* Goal input */}
                   <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-[#9CA3AF] flex items-center justify-between">
                       <span>🎯 Do Cofrinho</span>
-                      <span className="text-[10px] text-sky-600 font-semibold">
+                      <span className="text-[10px] text-[var(--accent-secondary)] font-semibold tabular-nums">
                         Max {formatCurrency(availableGoalBalance)}
                       </span>
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
+                      <span className="absolute left-3 top-2 text-xs font-bold text-[#6B7280]">R$</span>
                       <input
                         type="number"
                         step="0.01"
                         placeholder="0,00"
                         value={goalInput}
                         onChange={e => setGoalInput(e.target.value)}
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent-secondary)]"
                       />
                     </div>
                   </div>
 
                   {/* Surplus input */}
                   <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-[#9CA3AF] flex items-center justify-between">
                       <span>🎮 Sobra Lazer</span>
-                      <span className="text-[10px] text-purple-600 font-semibold">
+                      <span className="text-[10px] text-purple-400 font-semibold tabular-nums">
                         Max {formatCurrency(availableSurplus)}
                       </span>
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
+                      <span className="absolute left-3 top-2 text-xs font-bold text-[#6B7280]">R$</span>
                       <input
                         type="number"
                         step="0.01"
                         placeholder="0,00"
                         value={surplusInput}
                         onChange={e => setSurplusInput(e.target.value)}
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-purple-400"
                       />
                     </div>
                   </div>
@@ -562,11 +562,11 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
                 {state.piggyBanks.length > 0 && (
                   <div className="pt-1">
-                    <span className="text-[11px] text-slate-500 font-medium mr-2">Cofrinho de débito:</span>
+                    <span className="text-[11px] text-[#9CA3AF] font-medium mr-2">Cofrinho de débito:</span>
                     <select
                       value={selectedGoalId}
                       onChange={e => setSelectedGoalId(e.target.value)}
-                      className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                      className="px-2 py-1 rounded-lg bg-[#2F333A] border border-[#383D47] text-xs font-semibold text-[#F4F5F7]"
                     >
                       {state.piggyBanks.map(g => (
                         <option key={g.id} value={g.id}>
@@ -584,15 +584,15 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           <div
             className={`p-3.5 rounded-2xl border flex items-center justify-between text-xs font-bold ${
               isExactCoverage
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200'
+                ? 'bg-[var(--accent-primary)]/10 border-[var(--accent-primary)]/40 text-[var(--accent-primary)]'
                 : diffAmount > 0
-                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200'
-                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-950 dark:text-rose-200'
+                ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
             }`}
           >
             <div className="flex items-center gap-2">
               {isExactCoverage ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <CheckCircle2 className="w-4 h-4 text-[var(--accent-primary)]" />
               ) : (
                 <AlertCircle className="w-4 h-4" />
               )}
@@ -611,31 +611,31 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           </div>
 
           {/* STEP 3: Instant Impact Preview */}
-          <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/80 space-y-2">
-            <span className="text-[11px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 block">
+          <div className="p-4 rounded-2xl bg-[#1E2024] border border-[var(--accent-secondary)]/30 space-y-2">
+            <span className="text-[11px] font-bold text-[var(--accent-secondary)] block">
               🚀 Impacto Instantâneo no Orçamento do Casal:
             </span>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="flex items-start gap-2">
-                <TrendingDown className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <TrendingDown className="w-4 h-4 text-[var(--accent-primary)] shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-extrabold text-slate-900 dark:text-white block">
+                  <span className="font-bold text-[#F4F5F7] block tabular-nums">
                     + {formatCurrency(currentInst.installmentAmount)}/mês Liberados
                   </span>
-                  <span className="text-slate-500 dark:text-slate-400 text-[11px]">
+                  <span className="text-[#9CA3AF] text-[11px]">
                     Margem destravada no teto de 20% do cartão.
                   </span>
                 </div>
               </div>
 
               <div className="flex items-start gap-2">
-                <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-extrabold text-slate-900 dark:text-white block">
+                  <span className="font-bold text-[#F4F5F7] block">
                     Término Antecipado
                   </span>
-                  <span className="text-slate-500 dark:text-slate-400 text-[11px]">
+                  <span className="text-[#9CA3AF] text-[11px]">
                     Nova previsão de quitação: {newEndMonth}
                   </span>
                 </div>
@@ -644,11 +644,11 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           </div>
 
           {/* Modal Footer Buttons */}
-          <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#383D47]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="px-4 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7] text-xs font-bold transition-colors cursor-pointer"
             >
               Cancelar
             </button>
@@ -656,10 +656,10 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
             <button
               type="submit"
               disabled={!canConfirm}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-black shadow-md transition-all active:scale-95 ${
+              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold transition-all active:scale-95 ${
                 canConfirm
-                  ? 'bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 cursor-pointer'
-                  : 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed opacity-60'
+                  ? 'bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] cursor-pointer'
+                  : 'bg-[#2F333A] text-[#6B7280] border border-[#383D47] cursor-not-allowed opacity-60'
               }`}
             >
               <Zap className="w-4 h-4" />

@@ -57,8 +57,8 @@ export async function sendLocalPushNotification(
   }
 
   const defaultOptions: NotificationOptions & { vibrate?: number[] } = {
-    icon: '/favicon.svg',
-    badge: '/favicon.svg',
+    icon: '/brand/logo-primary-dark.png',
+    badge: '/brand/logo-primary-dark.png',
     ...('vibrate' in navigator ? { vibrate: [200, 100, 200] } : {}),
     requireInteraction: false,
     ...options,

@@ -479,8 +479,8 @@ export async function sendJuntoNotification(
       if (reg && 'showNotification' in reg) {
         await reg.showNotification(title, {
           body,
-          icon: '/favicon.svg',
-          badge: '/favicon.svg',
+          icon: '/brand/logo-primary-dark.png',
+          badge: '/brand/logo-primary-dark.png',
           vibrate: [100, 50, 100],
           tag: `junto-${type}`,
           data: {
@@ -502,7 +502,7 @@ export async function sendJuntoNotification(
     try {
       const notif = new Notification(title, {
         body,
-        icon: '/favicon.svg',
+        icon: '/brand/logo-primary-dark.png',
         tag: `junto-${type}`,
       });
       notif.onclick = () => {

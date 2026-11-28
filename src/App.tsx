@@ -4,8 +4,12 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { Navigation, ScreenId } from './components/Navigation';
 import { LandingScreen } from './screens/LandingScreen';
+import { JuntoLogo } from './components/JuntoLogo';
 import { CategoryKey, ExpenseItem } from './types/finance';
 import { buildWeeklyPulseData } from './utils/notificationEngine';
+import { applyThemeTokensToDocument } from './lib/accountPreferences';
+
+applyThemeTokensToDocument();
 
 // Route-level code splitting: each screen becomes its own chunk and is only
 // downloaded when the user navigates to it. Home stays eager because it is the
@@ -117,12 +121,14 @@ const StrategicSpendingIntentModal = lazy(() =>
 function ScreenFallback() {
   return (
     <div
-      className="flex min-h-[50vh] items-center justify-center"
+      className="flex min-h-[60vh] flex-col items-center justify-center gap-4 bg-[#1E2024] text-[#F4F5F7]"
       role="status"
       aria-live="polite"
     >
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-rose-200 border-t-rose-500" />
-      <span className="sr-only">Carregando…</span>
+      <JuntoLogo size="xl" variant="mono-mint" animation="spin-slow" />
+      <p className="text-sm font-medium text-[#9CA3AF]">
+        Sincronizando finanças do casal...
+      </p>
     </div>
   );
 }
@@ -153,6 +159,20 @@ function MainApp() {
     depositToFreedom,
     depositToGoal,
   } = useFinance();
+
+  useEffect(() => {
+    applyThemeTokensToDocument({
+      themePreset: state.profile.themePreset,
+      partnerAColor: state.profile.partnerAColor,
+      partnerBColor: state.profile.partnerBColor,
+      motionPreference: state.profile.motionPreference,
+    });
+  }, [
+    state.profile.themePreset,
+    state.profile.partnerAColor,
+    state.profile.partnerBColor,
+    state.profile.motionPreference,
+  ]);
   const [currentScreen, setCurrentScreen] = useState<ScreenId>('home');
   const [selectedCategoryKey, setSelectedCategoryKey] = useState<
     CategoryKey | undefined
@@ -262,11 +282,11 @@ function MainApp() {
     state.piggyBanks.find((b) => b.id === depositPiggyId) || null;
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] dark:bg-[#0E1015] text-[#111318] dark:text-[#F8FAFC] flex flex-col lg:flex-row font-sans transition-colors">
+    <div className="min-h-screen bg-[#1E2024] text-[#F4F5F7] flex flex-col lg:flex-row font-sans transition-colors">
       {/* Atalho de teclado: pula a navegação e vai direto ao conteúdo */}
       <a
         href="#conteudo-principal"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-2 focus:left-2 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-slate-900 focus:shadow-lg dark:focus:bg-slate-800 dark:focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-2 focus:left-2 focus:rounded-lg focus:bg-[#26292E] focus:border focus:border-[#383D47] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#F4F5F7] focus:shadow-lg"
       >
         Ir para o conteúdo principal
       </a>
@@ -359,10 +379,9 @@ function MainApp() {
         </main>
 
         {/* Desktop Footer */}
-        <footer className="border-t border-slate-200/80 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 py-5 text-center text-xs text-slate-400 dark:text-slate-500">
+        <footer className="border-t border-[#383D47] bg-[#26292E]/70 py-5 text-center text-xs text-[#9CA3AF]">
           <p>
-            JUNTÔ — Finanças Inteligentes de Casal · O painel de controle
-            simples, visual e acolhedor. 💕
+            JUNTÔ — Finanças Inteligentes de Casal · Cascata soberana e privacidade a dois.
           </p>
         </footer>
       </div>
@@ -372,7 +391,7 @@ function MainApp() {
         <button
           type="button"
           onClick={openChat}
-          className="btn-primary-accent w-12 h-12 rounded-full text-white flex items-center justify-center text-xl shadow-xl active:scale-95 transition-all cursor-pointer"
+          className="btn-primary-accent w-12 h-12 rounded-full flex items-center justify-center text-xl shadow-xl active:scale-95 transition-all cursor-pointer border border-[#383D47]"
           title="Falar com Dr. Finanças"
           aria-label="Abrir conversa com o Dr. Finanças"
         >

@@ -104,14 +104,14 @@ export async function sendBrowserPushNotification(title: string, options?: Notif
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       const reg = await navigator.serviceWorker.ready;
       reg.showNotification(title, {
-        icon: '/favicon.svg',
-        badge: '/favicon.svg',
+        icon: '/brand/logo-primary-dark.png',
+        badge: '/brand/logo-primary-dark.png',
         ...options,
       });
       return true;
     } else {
       new Notification(title, {
-        icon: '/favicon.svg',
+        icon: '/brand/logo-primary-dark.png',
         ...options,
       });
       return true;

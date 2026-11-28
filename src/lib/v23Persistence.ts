@@ -339,3 +339,44 @@ export async function confirmStagedTransactionRoute(
     sharedAllowanceExpense,
   };
 }
+
+export interface V23VisualStudioPreferences {
+  themePreset: 'junto-default' | 'junto-inverted' | 'neo-gothic-stealth' | 'clinical-cyan' | 'midnight-amethyst';
+  partnerAColor: string;
+  partnerBColor: string;
+  motionPreference: 'full' | 'subtle' | 'static';
+}
+
+export function normalizeV23VisualPreferences(
+  input?: Partial<V23VisualStudioPreferences> | null
+): V23VisualStudioPreferences {
+  const validPresets = new Set([
+    'junto-default',
+    'junto-inverted',
+    'neo-gothic-stealth',
+    'clinical-cyan',
+    'midnight-amethyst',
+  ]);
+  const validMotion = new Set(['full', 'subtle', 'static']);
+  const hexRe = /^#[0-9A-Fa-f]{6}$/;
+
+  return {
+    themePreset:
+      input?.themePreset && validPresets.has(input.themePreset)
+        ? input.themePreset
+        : 'junto-default',
+    partnerAColor:
+      input?.partnerAColor && hexRe.test(input.partnerAColor)
+        ? input.partnerAColor.toUpperCase()
+        : '#56F09A',
+    partnerBColor:
+      input?.partnerBColor && hexRe.test(input.partnerBColor)
+        ? input.partnerBColor.toUpperCase()
+        : '#7182E3',
+    motionPreference:
+      input?.motionPreference && validMotion.has(input.motionPreference)
+        ? input.motionPreference
+        : 'full',
+  };
+}
+

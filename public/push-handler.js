@@ -23,8 +23,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/favicon.svg',
-      badge: '/favicon.svg',
+      icon: '/brand/logo-primary-dark.png',
+      badge: '/brand/logo-primary-dark.png',
       vibrate: [150, 75, 150],
       tag: data.tag || `junto-${data.type || 'alert'}`,
       renotify: true,

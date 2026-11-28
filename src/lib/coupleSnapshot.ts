@@ -14,6 +14,10 @@ export const PRIVATE_APPEARANCE_KEYS = [
   'coupleTheme',
   'partner1Theme',
   'partner2Theme',
+  'themePreset',
+  'partnerAColor',
+  'partnerBColor',
+  'motionPreference',
 ] as const;
 
 export const COUPLE_HEADER_SYNC_KEYS = [

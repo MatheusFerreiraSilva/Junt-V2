@@ -27,6 +27,7 @@ import {
 } from '../utils/statementImport';
 import { formatCurrency } from '../utils/formatters';
 import { TransactionTriageBottomSheet } from './modals/TransactionTriageBottomSheet';
+import { JuntoLogo } from './JuntoLogo';
 
 interface BankSyncModalProps {
   isOpen: boolean;
@@ -230,32 +231,36 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
         aria-modal="true"
         aria-labelledby="statement-import-title"
         tabIndex={-1}
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200"
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#1E2024]/80 backdrop-blur-sm animate-in fade-in duration-200"
       >
         <div className="absolute inset-0" onClick={onClose} />
 
-        <div className="relative z-10 w-full max-w-2xl bg-[#FAF7F2] dark:bg-[#121316] rounded-3xl shadow-2xl border border-stone-200 dark:border-stone-800 overflow-hidden flex flex-col max-h-[92vh] text-stone-900 dark:text-white transition-colors">
+        <div className="relative z-10 w-full max-w-2xl bg-[#26292E] rounded-3xl shadow-2xl border border-[#383D47] overflow-hidden flex flex-col max-h-[92vh] text-[#F4F5F7] transition-colors">
           {/* Header */}
-          <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-stone-200 dark:border-stone-800 shrink-0">
+          <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-[#383D47] bg-[#1E2024]/60 shrink-0">
             <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                <FileText className="w-5 h-5" />
+              <span className="w-10 h-10 rounded-2xl bg-[#2F333A] border border-[#383D47] text-[var(--accent-primary)] flex items-center justify-center shrink-0">
+                {isProcessing ? (
+                  <JuntoLogo size="md" animation="spin" />
+                ) : (
+                  <FileText className="w-5 h-5" />
+                )}
               </span>
               <div>
                 <h2
                   id="statement-import-title"
-                  className="text-base sm:text-lg font-black font-display"
+                  className="text-base sm:text-lg font-black font-display text-[#F4F5F7]"
                 >
                   Importar Extrato Bancário (CSV Offline)
                 </h2>
-                <p className="text-xs text-stone-500 dark:text-stone-400">
+                <p className="text-xs text-[#9CA3AF]">
                   Processamento 100% no navegador · Zero envio para servidores externos
                 </p>
               </div>
             </div>
             <button
               onClick={onClose}
-              className="min-w-[44px] min-h-[44px] rounded-2xl bg-stone-200/70 hover:bg-stone-300 dark:bg-stone-800 dark:hover:bg-stone-700 flex items-center justify-center text-stone-600 dark:text-stone-300 transition-colors shrink-0 cursor-pointer"
+              className="min-w-[44px] min-h-[44px] rounded-2xl bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] transition-colors shrink-0 cursor-pointer"
               aria-label="Fechar"
             >
               <X className="w-4 h-4 stroke-[2.5]" />
@@ -265,7 +270,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
           {/* Scrollable Body */}
           <div className="p-6 overflow-y-auto space-y-5 flex-1">
             {/* Mode Toggle: Conta Corrente vs Fatura Cartao */}
-            <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 space-y-3.5">
+            <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3.5">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -275,8 +280,8 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                   }}
                   className={`min-h-[44px] p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
                     statementMode === 'checking'
-                      ? 'bg-[#111318] dark:bg-white text-white dark:text-[#111318] border-[#111318] dark:border-white'
-                      : 'bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700'
+                      ? 'bg-[var(--accent-primary)] text-[#1E2024] border-transparent font-semibold'
+                      : 'bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7] border-[#383D47]'
                   }`}
                 >
                   <Landmark className="w-4 h-4 shrink-0" />
@@ -290,8 +295,8 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                   }}
                   className={`min-h-[44px] p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
                     statementMode === 'credit_card'
-                      ? 'bg-[#111318] dark:bg-white text-white dark:text-[#111318] border-[#111318] dark:border-white'
-                      : 'bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700'
+                      ? 'bg-[var(--accent-primary)] text-[#1E2024] border-transparent font-semibold'
+                      : 'bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7] border-[#383D47]'
                   }`}
                 >
                   <CreditCard className="w-4 h-4 shrink-0" />
@@ -301,7 +306,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-stone-500 block mb-1">
+                  <label className="text-[11px] font-bold text-[#9CA3AF] block mb-1">
                     Banco / Formato CSV
                   </label>
                   <select
@@ -311,7 +316,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                       setPreset(e.target.value as StatementBankPreset);
                       setStagedResult(null);
                     }}
-                    className="w-full min-h-[44px] px-3 py-2 text-xs font-bold border border-stone-200 dark:border-stone-700 rounded-xl bg-white dark:bg-stone-900"
+                    className="w-full min-h-[44px] px-3 py-2 text-xs font-bold border border-[#383D47] rounded-xl bg-[#2F333A] text-[#F4F5F7]"
                   >
                     {PRESET_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -322,7 +327,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-stone-500 block mb-1">
+                  <label className="text-[11px] font-bold text-[#9CA3AF] block mb-1">
                     Nome da Conta / Cartão
                   </label>
                   <input
@@ -330,12 +335,12 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                     value={accountLabel}
                     onChange={(e) => setAccountLabel(e.target.value)}
                     placeholder="Ex: Nubank Ultravioleta, Itaú"
-                    className="w-full min-h-[44px] px-3 py-2 text-xs font-bold border border-stone-200 dark:border-stone-700 rounded-xl bg-white dark:bg-stone-900"
+                    className="w-full min-h-[44px] px-3 py-2 text-xs font-bold border border-[#383D47] rounded-xl bg-[#2F333A] text-[#F4F5F7] placeholder:text-[#6B7280]"
                   />
                 </div>
               </div>
 
-              <p className="text-[11px] text-stone-500 dark:text-stone-400">
+              <p className="text-[11px] text-[#9CA3AF]">
                 {statementMode === 'credit_card'
                   ? 'Modo Fatura: valores positivos entram como despesa e negativos como estorno/crédito.'
                   : 'Modo Conta Corrente: valores negativos entram como saída e positivos como entrada.'}
@@ -358,8 +363,8 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
               onClick={() => fileInputRef.current?.click()}
               className={`p-6 rounded-3xl border-2 border-dashed text-center transition-all cursor-pointer ${
                 isDragOver
-                  ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
-                  : 'border-stone-300 dark:border-stone-700 hover:border-emerald-500 bg-white dark:bg-stone-900/60'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10'
+                  : 'border-[#383D47] hover:border-[var(--accent-primary)] bg-[#1E2024]'
               }`}
             >
               <input
@@ -370,21 +375,25 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                 onChange={(e) => void handleFileProcess(e.target.files?.[0])}
               />
 
-              <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto mb-2.5">
-                <UploadCloud className="w-6 h-6" />
+              <div className="w-12 h-12 rounded-2xl bg-[#2F333A] border border-[#383D47] text-[var(--accent-primary)] flex items-center justify-center mx-auto mb-2.5">
+                {isProcessing ? (
+                  <JuntoLogo size="md" animation="spin" />
+                ) : (
+                  <UploadCloud className="w-6 h-6" />
+                )}
               </div>
 
-              <h3 className="text-sm font-extrabold">
+              <h3 className="text-sm font-extrabold text-[#F4F5F7]">
                 Arraste seu extrato CSV aqui ou toque para escolher
               </h3>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+              <p className="text-xs text-[#9CA3AF] mt-1">
                 Nubank · Itaú · Inter · BTG Pactual · Bradesco · Santander (UTF-8 ou ISO-8859-1)
               </p>
             </div>
 
             {isProcessing && (
-              <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-xs font-bold flex items-center gap-2">
-                <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
+              <div className="p-3.5 rounded-2xl bg-[#2F333A] border border-[var(--accent-secondary)]/40 text-[#F4F5F7] text-xs font-bold flex items-center gap-3">
+                <JuntoLogo size="md" animation="spin" />
                 <span>Processando extrato localmente...</span>
               </div>
             )}
@@ -392,16 +401,16 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
             {error && (
               <div
                 role="alert"
-                className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200 text-xs font-bold flex items-center gap-2"
+                className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-2"
               >
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
             {statusMessage && (
-              <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-xs font-bold flex items-center gap-2">
-                <Check className="w-4 h-4 text-emerald-600 stroke-[3] shrink-0" />
+              <div className="p-3.5 rounded-2xl bg-[var(--accent-primary)]/10 border border-[var(--accent-primary)]/30 text-[var(--accent-primary)] text-xs font-bold flex items-center gap-2">
+                <Check className="w-4 h-4 stroke-[3] shrink-0" />
                 <span>{statusMessage}</span>
               </div>
             )}
@@ -409,12 +418,12 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
             {/* STAGED CSV TRIAGE LIST */}
             {stagedResult && (
               <section className="space-y-3 pt-1">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200 dark:border-stone-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#383D47]">
                   <div>
-                    <h3 className="font-extrabold text-sm">
+                    <h3 className="font-extrabold text-sm text-[#F4F5F7]">
                       Prévia para Triagem ({pendingStagedItems.length} pendentes)
                     </h3>
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                    <p className="text-[11px] text-[#9CA3AF] tabular-nums">
                       {stagedResult.summary.stagedCount} lidos ·{' '}
                       {stagedResult.summary.duplicateCount} duplicados ·{' '}
                       {stagedResult.summary.autoExcludedCount} auto-filtrados ·{' '}
@@ -427,7 +436,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                       type="button"
                       onClick={() => void handleConfirmBatchSuggested()}
                       disabled={isProcessing}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
                     >
                       <Check className="w-3.5 h-3.5 stroke-[3]" />
                       <span>Confirmar Novos Sugeridos ({actionableNonDuplicates.length})</span>
@@ -443,20 +452,20 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                         key={item.stagingId}
                         className={`p-3 rounded-2xl border text-xs flex items-center justify-between gap-3 ${
                           confirmedDest
-                            ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900 opacity-75'
+                            ? 'bg-[var(--accent-primary)]/10 border-[var(--accent-primary)]/30 opacity-75'
                             : item.isDuplicate
-                              ? 'bg-stone-100 dark:bg-stone-800/40 border-stone-200 dark:border-stone-800 opacity-65'
-                              : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-800'
+                              ? 'bg-[#2F333A]/50 border-[#383D47] opacity-65'
+                              : 'bg-[#1E2024] border-[#383D47]'
                         }`}
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-[10px] text-stone-400 shrink-0">
+                            <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
                               {item.date}
                             </span>
-                            <span className="font-bold truncate">{item.description}</span>
+                            <span className="font-bold text-[#F4F5F7] truncate">{item.description}</span>
                           </div>
-                          <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          <p className="text-[11px] text-[#9CA3AF]">
                             {confirmedDest
                               ? `Confirmado em ${DESTINATION_LABELS[confirmedDest]}`
                               : item.isDuplicate
@@ -475,8 +484,8 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                           <span
                             className={`font-black tabular-nums ${
                               item.type === 'income'
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-stone-900 dark:text-white'
+                                ? 'text-[var(--accent-primary)]'
+                                : 'text-[#F4F5F7]'
                             }`}
                           >
                             {item.type === 'income' ? '+' : '-'} {formatCurrency(item.amount)}
@@ -486,7 +495,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                             <button
                               type="button"
                               onClick={() => setActiveTriageItem(item)}
-                              className="min-h-[44px] px-3 py-1.5 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-stone-900 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                              className="min-h-[44px] px-3 py-1.5 rounded-xl bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] text-[#F4F5F7] font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                             >
                               <SlidersHorizontal className="w-3 h-3" />
                               <span>Triar</span>
@@ -503,12 +512,12 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
             {/* 26B: VERIFICAÇÃO DE SALDO E DUPLICIDADES DE CONTA (CONDICIONAL) */}
             {(verifiableCashSummary.duplicateAccountAlerts.length > 0 ||
               checkingAccountsForAnchor.length > 0) && (
-              <section className="space-y-3 pt-4 border-t border-stone-200 dark:border-stone-800">
+              <section className="space-y-3 pt-4 border-t border-[#383D47]">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-extrabold text-sm">
+                  <h3 className="font-extrabold text-sm text-[#F4F5F7]">
                     Verificação de Caixa &amp; Contas Canônicas
                   </h3>
-                  <span className="text-[11px] font-bold text-stone-500">
+                  <span className="text-[11px] font-bold text-[#9CA3AF] tabular-nums">
                     {verifiableCashSummary.status === 'unknown'
                       ? 'Caixa livre não verificável'
                       : verifiableCashSummary.status === 'partial'
@@ -520,13 +529,13 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                 {verifiableCashSummary.duplicateAccountAlerts.map((dup, idx) => (
                   <div
                     key={`${dup.bankName}-${idx}`}
-                    className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
                     <div>
-                      <div className="font-bold text-amber-900 dark:text-amber-200">
+                      <div className="font-bold text-amber-300">
                         Possível duplicidade: {dup.bankName}
                       </div>
-                      <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                      <div className="text-[11px] text-amber-200/80">
                         {dup.reason}
                       </div>
                     </div>
@@ -539,7 +548,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                           `Contas espelhadas de ${dup.bankName} vinculadas sob ID canônico.`
                         );
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1E2024] font-semibold text-[11px] cursor-pointer"
                     >
                       Vincular conta canônica
                     </button>
@@ -553,13 +562,13 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                   return (
                     <div
                       key={acc.id}
-                      className="p-3 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 space-y-2 text-xs"
+                      className="p-3 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-2 text-xs"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-bold">
+                        <span className="font-bold text-[#F4F5F7]">
                           {acc.bankName} ({acc.accountType})
                         </span>
-                        <span className="text-[10px] font-bold text-stone-500">
+                        <span className="text-[10px] font-bold text-[#9CA3AF]">
                           Status: {acc.verificationStatus === 'unverified' ? 'Desconhecido' : 'Verificado'}
                         </span>
                       </div>
@@ -575,7 +584,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                               [acc.id]: e.target.value,
                             })
                           }
-                          className="w-28 px-2.5 py-1.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold text-xs tabular-nums"
+                          className="w-28 px-2.5 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-bold text-xs tabular-nums"
                         />
                         <input
                           type="date"
@@ -587,7 +596,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                               [acc.id]: e.target.value,
                             })
                           }
-                          className="px-2.5 py-1.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold text-xs"
+                          className="px-2.5 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-bold text-xs"
                         />
                         <button
                           type="button"
@@ -604,7 +613,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                               `Saldo de ${acc.bankName} confirmado em ${formatCurrency(parsed)}.`
                             );
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold text-[11px] cursor-pointer"
                         >
                           Confirmar saldo
                         </button>
@@ -620,7 +629,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                               `Saldo de ${acc.bankName} marcado como desconhecido.`
                             );
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-stone-200 hover:bg-stone-300 dark:bg-stone-700 dark:hover:bg-stone-600 text-stone-800 dark:text-stone-200 font-bold text-[11px] cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] text-[#F4F5F7] font-bold text-[11px] cursor-pointer"
                         >
                           Marcar desconhecido
                         </button>
@@ -633,21 +642,21 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
 
             {/* 26B: PARES CANDIDATOS DE TRANSFERÊNCIA INTERNA (CONDICIONAL) */}
             {internalTransferPairs.length > 0 && (
-              <section className="space-y-2.5 pt-4 border-t border-stone-200 dark:border-stone-800">
-                <h3 className="font-extrabold text-sm">
+              <section className="space-y-2.5 pt-4 border-t border-[#383D47]">
+                <h3 className="font-extrabold text-sm text-[#F4F5F7]">
                   Transferências Internas Detectadas ({internalTransferPairs.length})
                 </h3>
                 {internalTransferPairs.map((pair) => (
                   <div
                     key={`${pair.debitTx.id}-${pair.creditTx.id}`}
-                    className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    className="p-3 rounded-2xl bg-[var(--accent-secondary)]/10 border border-[var(--accent-secondary)]/30 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
                     <div>
-                      <div className="font-bold">
+                      <div className="font-bold text-[#F4F5F7]">
                         {pair.debitTx.description} ↔ {pair.creditTx.description} (
                         {formatCurrency(pair.amountCents / 100)})
                       </div>
-                      <div className="text-[11px] text-stone-600 dark:text-stone-400">
+                      <div className="text-[11px] text-[#9CA3AF]">
                         {pair.reason}
                       </div>
                     </div>
@@ -659,7 +668,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                           'Par de transferência interna confirmado (impacto zero em gastos/renda).'
                         );
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-[var(--accent-secondary)] hover:opacity-90 text-white font-bold text-[11px] cursor-pointer"
                     >
                       Confirmar Transferência Interna
                     </button>
@@ -670,7 +679,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
 
             {/* 26B: CONCILIAÇÃO DE CRÉDITOS LEGADOS COM RESGATE */}
             {pendingLegacyTransactions.some((t) => t.direction === 'credit') && (
-              <section className="space-y-2 pt-4 border-t border-stone-200 dark:border-stone-800">
+              <section className="space-y-2 pt-4 border-t border-[#383D47]">
                 {pendingLegacyTransactions
                   .filter((t) => t.direction === 'credit')
                   .map((t) => {
@@ -687,9 +696,9 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                     return (
                       <div
                         key={t.id}
-                        className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 space-y-1.5 text-xs"
+                        className="p-2.5 rounded-xl bg-[var(--accent-secondary)]/10 border border-[var(--accent-secondary)]/30 space-y-1.5 text-xs"
                       >
-                        <div className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center justify-between gap-2">
+                        <div className="font-bold text-[#F4F5F7] flex items-center justify-between gap-2">
                           <span>
                             Resgate compatível: {t.description} ({formatCurrency(t.amount)})
                           </span>
@@ -704,7 +713,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                                 [t.id]: e.target.value,
                               })
                             }
-                            className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-stone-900 border border-indigo-200 dark:border-indigo-700 text-xs font-bold"
+                            className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold"
                           >
                             {reconciliationMatch.candidates.map((cand) => (
                               <option key={cand.operation.id} value={cand.operation.id}>
@@ -730,7 +739,7 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                                 );
                               }
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl bg-[var(--accent-secondary)] hover:opacity-90 text-white font-bold text-xs cursor-pointer"
                           >
                             Conciliar com resgate
                           </button>
@@ -742,15 +751,15 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
             )}
 
             {/* Statement Daily Push Reminder Toggle */}
-            <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] flex items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <label
                   htmlFor="reminder-check"
-                  className="text-xs font-extrabold cursor-pointer block"
+                  className="text-xs font-extrabold text-[#F4F5F7] cursor-pointer block"
                 >
                   Lembretes diários de conferência de extratos
                 </label>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                <p className="text-[11px] text-[#9CA3AF]">
                   Lembrete ao almoço (13h) e fechamento do dia (18h) para importar CSVs.
                 </p>
               </div>
@@ -761,18 +770,18 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({ isOpen, onClose })
                 onChange={(e) =>
                   updatePushSettings({ statementReminderEnabled: e.target.checked })
                 }
-                className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                className="w-4 h-4 rounded accent-[var(--accent-primary)] cursor-pointer"
               />
             </div>
           </div>
 
           {/* Modal Footer */}
-          <div className="px-6 py-4 bg-white dark:bg-stone-900 border-t border-stone-200 dark:border-stone-800 flex items-center justify-between text-xs text-stone-500">
+          <div className="px-6 py-4 bg-[#1E2024] border-t border-[#383D47] flex items-center justify-between text-xs text-[#9CA3AF]">
             <span>Importação 100% offline e privada no dispositivo</span>
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-200 hover:bg-stone-300 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 font-bold transition-colors cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] text-[#F4F5F7] font-bold transition-colors cursor-pointer"
             >
               Fechar
             </button>

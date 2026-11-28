@@ -22,9 +22,22 @@ import {
   Stethoscope,
   Sparkles,
   Plus,
+  ArrowLeftRight,
+  Sliders,
 } from 'lucide-react';
-import { useFinance, CATEGORIES_BASE, ACCENT_THEMES } from '../context/FinanceContext';
-import { CategoryKey, DestinationKey, AccentTheme } from '../types/finance';
+import { useFinance, CATEGORIES_BASE } from '../context/FinanceContext';
+import { CategoryKey, DestinationKey } from '../types/finance';
+import { JuntoLogo } from '../components/JuntoLogo';
+import {
+  THEME_PRESETS,
+  COUPLE_COLOR_SWATCHES,
+  DEFAULT_THEME_PRESET,
+  DEFAULT_PARTNER_A_COLOR,
+  DEFAULT_PARTNER_B_COLOR,
+  DEFAULT_MOTION_PREFERENCE,
+  type ThemePresetId,
+  type MotionPreference,
+} from '../lib/accountPreferences';
 import { formatCurrency } from '../utils/formatters';
 import { BankSyncModal } from '../components/BankSyncModal';
 import { MedicalCareerSettings } from '../components/MedicalCareerSettings';
@@ -84,7 +97,14 @@ export const SettingsScreen: React.FC = () => {
     appearanceSyncStatus,
     retryAppearanceSync,
     saveCurrentAppearance,
-    setModeTheme,
+    activeThemePreset,
+    partnerAColor,
+    partnerBColor,
+    motionPreference,
+    setThemePreset,
+    setPartnerColors,
+    swapPartnerColors,
+    setMotionPreference,
     clearAllData,
     triggerCelebration,
     keywordRules,
@@ -772,15 +792,15 @@ export const SettingsScreen: React.FC = () => {
     activeBlock === 'all' || activeBlock === block;
 
   return (
-    <div className="space-y-6 pb-20 max-w-5xl mx-auto">
+    <div className="space-y-6 pb-20 max-w-5xl mx-auto text-[#F4F5F7]">
       {/* Header + 4-Block Navigation */}
-      <div className="space-y-4 border-b border-slate-200/90 dark:border-slate-800 pb-4">
+      <div className="space-y-4 border-b border-[#383D47] pb-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#F4F5F7] font-display tracking-tight">
               Configurações do Sistema
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs sm:text-sm text-[#9CA3AF] mt-0.5">
               4 blocos de calibração: Casal, Cascata 60/30/10, Escudo e Carreira Médica & CSV.
             </p>
           </div>
@@ -790,7 +810,7 @@ export const SettingsScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowClearDataModal(true)}
-              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 text-xs font-bold cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
               <span>Zerar Conta</span>
@@ -815,8 +835,8 @@ export const SettingsScreen: React.FC = () => {
                 onClick={() => setActiveBlock(tab.id)}
                 className={`min-h-[44px] px-3.5 py-2 rounded-xl flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer ${
                   active
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    ? 'bg-[var(--accent-primary)] text-[#1E2024]'
+                    : 'bg-[#26292E] border border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7] hover:border-[#4A515E]'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -829,19 +849,19 @@ export const SettingsScreen: React.FC = () => {
 
       {/* Global Alerts */}
       {saveSuccessMsg && (
-        <div className="p-4 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm">
+        <div className="p-4 rounded-2xl bg-[var(--accent-primary)] text-[#1E2024] text-xs sm:text-sm font-bold flex items-center gap-2">
           <Check className="w-5 h-5" />
           <span>Configurações atualizadas e sincronizadas.</span>
         </div>
       )}
       {cascadeSavedMsg && (
-        <div className="p-4 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm">
+        <div className="p-4 rounded-2xl bg-[var(--accent-primary)] text-[#1E2024] text-xs sm:text-sm font-bold flex items-center gap-2">
           <Check className="w-5 h-5" />
           <span>{cascadeSavedMsg}</span>
         </div>
       )}
       {clearSuccessMsg && (
-        <div className="p-4 rounded-2xl bg-rose-600 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm">
+        <div className="p-4 rounded-2xl bg-rose-500 text-[#1E2024] text-xs sm:text-sm font-bold flex items-center gap-2">
           <Check className="w-5 h-5" />
           <span>{clearSuccessMsg}</span>
         </div>
@@ -849,7 +869,7 @@ export const SettingsScreen: React.FC = () => {
       {clearErrorMsg && (
         <div
           role="alert"
-          className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 text-amber-900 dark:text-amber-100 text-xs font-bold"
+          className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-bold"
         >
           {clearErrorMsg}
         </div>
@@ -857,7 +877,7 @@ export const SettingsScreen: React.FC = () => {
       {(headerSaveError || syncConflict) && (
         <div
           role="alert"
-          className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 text-amber-950 dark:text-amber-100 text-xs font-bold"
+          className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-bold"
         >
           {syncConflict || headerSaveError}
         </div>
@@ -868,7 +888,7 @@ export const SettingsScreen: React.FC = () => {
             <div
               key={key}
               role="alert"
-              className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2 text-xs"
+              className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 space-y-2 text-xs"
             >
               <p>Alterações concorrentes em {key}. Escolha qual valor manter:</p>
               <p>
@@ -879,14 +899,14 @@ export const SettingsScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void resolveHeaderConflict(key as CoupleHeaderSyncKey, 'local')}
-                  className="underline font-bold"
+                  className="underline font-bold cursor-pointer"
                 >
                   Manter meu valor
                 </button>
                 <button
                   type="button"
                   onClick={() => void resolveHeaderConflict(key as CoupleHeaderSyncKey, 'remote')}
-                  className="underline font-bold"
+                  className="underline font-bold cursor-pointer"
                 >
                   Usar valor atual
                 </button>
@@ -895,18 +915,18 @@ export const SettingsScreen: React.FC = () => {
           )
       )}
       {budgetConflicts().length > 0 && (
-        <div role="alert" className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs">
+        <div role="alert" className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs">
           <p>O orçamento mudou nos campos em edição: {budgetConflicts().join(', ')}.</p>
           <button
             type="button"
-            className="underline font-bold"
+            className="underline font-bold cursor-pointer"
             onClick={() => resolveBudgetConflicts(true)}
           >
             Manter rascunho
           </button>
           <button
             type="button"
-            className="underline font-bold ml-4"
+            className="underline font-bold ml-4 cursor-pointer"
             onClick={() => resolveBudgetConflicts(false)}
           >
             Usar valores atuais
@@ -914,14 +934,14 @@ export const SettingsScreen: React.FC = () => {
         </div>
       )}
       {profileDraftConflicts([...dirtyProfile.current]).length > 0 && (
-        <div role="alert" className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs">
+        <div role="alert" className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs">
           <p>
             Campos do perfil mudaram durante a edição:{' '}
             {profileDraftConflicts([...dirtyProfile.current]).join(', ')}.
           </p>
           <button
             type="button"
-            className="underline font-bold"
+            className="underline font-bold cursor-pointer"
             onClick={() => {
               for (const key of profileDraftConflicts([...dirtyProfile.current])) {
                 draftBaseline.current[key] = state.profile[key as keyof typeof state.profile];
@@ -933,7 +953,7 @@ export const SettingsScreen: React.FC = () => {
           </button>
           <button
             type="button"
-            className="underline font-bold ml-4"
+            className="underline font-bold ml-4 cursor-pointer"
             onClick={() => {
               const setters: Record<string, (value: string) => void> = {
                 partner1Name: setPartner1Name,
@@ -960,28 +980,28 @@ export const SettingsScreen: React.FC = () => {
       {/* ========================================================================= */}
       {showBlock('casal') && (
         <section className="space-y-5">
-          <div className="flex items-center gap-2 text-slate-900 dark:text-white">
-            <Users className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            <h3 className="text-lg font-extrabold font-display">
+          <div className="flex items-center gap-2 text-[#F4F5F7]">
+            <Users className="w-5 h-5 text-[var(--accent-primary)]" />
+            <h3 className="text-lg font-bold font-display">
               Bloco 1 — Casal & Pareamento
             </h3>
           </div>
 
           {/* Nomes + TaxIds */}
-          <div className="clay-card bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                <h4 className="text-base font-bold text-[#F4F5F7]">
                   Identificação do Casal
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-[#9CA3AF]">
                   Alterar nomes de exibição preserva planos, renda e parâmetros.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleSaveIdentityProfile}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 <span>Salvar Perfil</span>
@@ -991,7 +1011,7 @@ export const SettingsScreen: React.FC = () => {
             {profileSectionError && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 text-rose-800 dark:text-rose-200 text-xs font-bold"
+                className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold"
               >
                 {profileSectionError}
               </div>
@@ -1001,7 +1021,7 @@ export const SettingsScreen: React.FC = () => {
               <div className="space-y-1.5">
                 <label
                   htmlFor="settings-partner1-name"
-                  className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
+                  className="text-xs font-bold text-[#F4F5F7] block"
                 >
                   Nome de Exibição (Pessoa 1)
                 </label>
@@ -1014,13 +1034,13 @@ export const SettingsScreen: React.FC = () => {
                     markProfileDirty('partner1Name');
                     setPartner1Name(e.target.value);
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-bold text-[#F4F5F7]"
                 />
               </div>
               <div className="space-y-1.5">
                 <label
                   htmlFor="settings-partner2-name"
-                  className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
+                  className="text-xs font-bold text-[#F4F5F7] block"
                 >
                   Nome de Exibição (Pessoa 2)
                 </label>
@@ -1033,17 +1053,17 @@ export const SettingsScreen: React.FC = () => {
                     markProfileDirty('partner2Name');
                     setPartner2Name(e.target.value);
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-bold text-[#F4F5F7]"
                 />
               </div>
             </div>
 
             {/* CPFs/Nomes para blindagem CSV */}
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row gap-3 sm:items-end">
+            <div className="pt-2 border-t border-[#383D47] flex flex-col sm:flex-row gap-3 sm:items-end">
               <div className="flex-1 space-y-1">
                 <label
                   htmlFor="settings-member-tax-ids"
-                  className="text-xs font-bold text-slate-700 dark:text-slate-300 block"
+                  className="text-xs font-bold text-[#9CA3AF] block"
                 >
                   CPFs / Nomes do Casal (Blindagem no CSV Client-Side)
                 </label>
@@ -1053,13 +1073,13 @@ export const SettingsScreen: React.FC = () => {
                   value={taxIdsInput}
                   onChange={(e) => setTaxIdsInput(e.target.value)}
                   placeholder="Ex: 123.456.789-00, 987.654.321-11"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-semibold text-[#F4F5F7] placeholder:text-[#6B7280]"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => void handleSaveTaxIds()}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shrink-0"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold cursor-pointer shrink-0"
               >
                 Salvar CPFs
               </button>
@@ -1067,17 +1087,17 @@ export const SettingsScreen: React.FC = () => {
           </div>
 
           {/* Convite e Fusão */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
-            <h4 className="text-base font-bold text-slate-900 dark:text-white">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-4">
+            <h4 className="text-base font-bold text-[#F4F5F7]">
               Fusão & Convite de Casal
             </h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-                <span className="font-bold text-xs text-slate-700 dark:text-slate-300 block">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
+                <span className="font-bold text-xs text-[#9CA3AF] block">
                   Seu convite de uso único:
                 </span>
                 <div className="flex items-center gap-2">
-                  <div className="flex-1 py-2.5 px-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-500 text-center font-mono font-semibold text-xs break-all text-emerald-700 dark:text-emerald-400">
+                  <div className="flex-1 py-2.5 px-3 rounded-xl bg-[#2F333A] border border-[var(--accent-primary)]/50 text-center font-mono font-semibold text-xs break-all text-[var(--accent-primary)]">
                     {coupleAccount?.inviteCode || 'Gere um convite abaixo'}
                   </div>
                   <button
@@ -1088,15 +1108,15 @@ export const SettingsScreen: React.FC = () => {
                       setCopiedInvite(true);
                       setTimeout(() => setCopiedInvite(false), 2500);
                     }}
-                    className="p-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 cursor-pointer"
+                    className="p-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#F4F5F7] cursor-pointer"
                     title="Copiar código"
                   >
-                    {copiedInvite ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                    {copiedInvite ? <Check className="w-4 h-4 text-[var(--accent-primary)]" /> : <Copy className="w-4 h-4" />}
                   </button>
                 </div>
                 <button
                   type="button"
-                  className="btn-outline w-full min-h-[40px] text-xs"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#F4F5F7] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   onClick={async () => {
                     try {
                       await generateNewInviteCode();
@@ -1112,8 +1132,8 @@ export const SettingsScreen: React.FC = () => {
                 </button>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-                <span className="font-bold text-xs text-slate-700 dark:text-slate-300 block">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
+                <span className="font-bold text-xs text-[#9CA3AF] block">
                   Conectar com Código do Parceiro:
                 </span>
                 <div className="flex items-center gap-2">
@@ -1126,7 +1146,7 @@ export const SettingsScreen: React.FC = () => {
                     aria-label="Código de convite do seu par"
                     autoCapitalize="none"
                     autoCorrect="off"
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-bold text-xs text-center text-slate-900 dark:text-white"
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-[#2F333A] border border-[#383D47] font-mono font-bold text-xs text-center text-[#F4F5F7] placeholder:text-[#6B7280]"
                   />
                   <button
                     type="button"
@@ -1139,13 +1159,13 @@ export const SettingsScreen: React.FC = () => {
                         setInviteFeedback(e instanceof Error ? e.message : 'Erro ao conectar código.');
                       }
                     }}
-                    className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+                    className="min-h-[40px] px-4 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] font-semibold text-xs cursor-pointer"
                   >
                     Conectar
                   </button>
                 </div>
                 {inviteFeedback && (
-                  <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  <p className="text-xs font-bold text-[var(--accent-primary)]">
                     {inviteFeedback}
                   </p>
                 )}
@@ -1158,87 +1178,370 @@ export const SettingsScreen: React.FC = () => {
             <AvatarSettings />
           </AvatarSettingsBoundary>
 
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Palette className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                  Cores dos 3 Modos
-                </h4>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400" aria-live="polite">
-                {appearanceSyncStatus === 'saved'
-                  ? 'Aparência sincronizada'
-                  : appearanceSyncStatus === 'error'
-                  ? 'Erro ao sincronizar aparência'
-                  : 'Preferência local/conta'}
-              </p>
-              {appearanceSyncStatus === 'not-saved' && (
-                <button
-                  type="button"
-                  onClick={saveCurrentAppearance}
-                  className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold"
-                >
-                  Salvar aparência atual nesta conta
-                </button>
-              )}
-              {appearanceSyncStatus === 'error' && (
-                <button
-                  type="button"
-                  onClick={retryAppearanceSync}
-                  className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold"
-                >
-                  Tentar sincronizar aparência
-                </button>
-              )}
-            </div>
+          {(() => {
+            const currentPresetId: ThemePresetId =
+              activeThemePreset || state.profile.themePreset || DEFAULT_THEME_PRESET;
+            const currentPreset = THEME_PRESETS[currentPresetId] || THEME_PRESETS[DEFAULT_THEME_PRESET];
+            const currentPartnerAColor =
+              partnerAColor || state.profile.partnerAColor || DEFAULT_PARTNER_A_COLOR;
+            const currentPartnerBColor =
+              partnerBColor || state.profile.partnerBColor || DEFAULT_PARTNER_B_COLOR;
+            const currentMotion: MotionPreference =
+              motionPreference || state.profile.motionPreference || DEFAULT_MOTION_PREFERENCE;
+            const p1Label = partner1Name.trim() || 'Parceiro 1';
+            const p2Label = partner2Name.trim() || 'Parceiro 2';
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {([
-                { mode: 'couple', label: 'Modo Casal', current: state.profile.coupleTheme || 'emerald' },
-                { mode: 'partner1', label: `Modo ${partner1Name}`, current: state.profile.partner1Theme || 'sapphire' },
-                { mode: 'partner2', label: `Modo ${partner2Name}`, current: state.profile.partner2Theme || 'rose' },
-              ] as const).map((entry) => (
-                <div
-                  key={entry.mode}
-                  className="p-4 rounded-2xl border space-y-3"
-                  style={{
-                    borderColor: ACCENT_THEMES[entry.current].borderHex,
-                    backgroundColor: ACCENT_THEMES[entry.current].lightHex,
-                  }}
-                >
-                  <div className="flex items-center gap-2 font-bold text-xs text-slate-900">
-                    {entry.mode !== 'couple' && (
-                      <AvatarSettingsBoundary>
-                        <MemberAvatar member={entry.mode} size={22} />
-                      </AvatarSettingsBoundary>
-                    )}
-                    <span>{entry.label}</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(Object.keys(ACCENT_THEMES) as AccentTheme[]).map((k) => (
-                      <button
-                        key={`${entry.mode}-${k}`}
-                        type="button"
-                        onClick={() => setModeTheme(entry.mode, k)}
-                        className={`p-1.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
-                          entry.current === k
-                            ? 'bg-white border-slate-900 text-slate-900'
-                            : 'bg-white/70 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: ACCENT_THEMES[k].hex }}
+            const handleSelectPreset = (presetId: ThemePresetId) => {
+              setThemePreset?.(presetId);
+            };
+
+            const handleSelectPartnerAColor = (hex: string) => {
+              setPartnerColors?.(hex, currentPartnerBColor);
+            };
+
+            const handleSelectPartnerBColor = (hex: string) => {
+              setPartnerColors?.(currentPartnerAColor, hex);
+            };
+
+            const handleSwapPartnerColors = () => {
+              if (swapPartnerColors) {
+                swapPartnerColors();
+              } else {
+                setPartnerColors?.(currentPartnerBColor, currentPartnerAColor);
+              }
+            };
+
+            const handleSelectMotion = (mode: MotionPreference) => {
+              setMotionPreference?.(mode);
+            };
+
+            return (
+              <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] text-[#F4F5F7] space-y-6">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#1E2024] border border-[#383D47] flex items-center justify-center">
+                        <Palette
+                          className="w-4 h-4"
+                          style={{ color: currentPreset.primary }}
                         />
-                        <span className="truncate">{ACCENT_THEMES[k].label.split(' ')[0]}</span>
+                      </div>
+                      <h4 className="text-base font-bold text-[#F4F5F7]">
+                        Aparência &amp; Identidade Visual
+                      </h4>
+                    </div>
+                    <p className="text-xs text-[#9CA3AF]">
+                      Estúdio de paleta Neo-Gótico Dark Fintech, cores do casal e coreografia da marca.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-xs text-[#9CA3AF]" aria-live="polite">
+                      {appearanceSyncStatus === 'saved'
+                        ? 'Aparência sincronizada'
+                        : appearanceSyncStatus === 'error'
+                        ? 'Erro ao sincronizar aparência'
+                        : 'Preferência local/conta'}
+                    </p>
+                    {appearanceSyncStatus === 'not-saved' && (
+                      <button
+                        type="button"
+                        onClick={saveCurrentAppearance}
+                        className="px-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-xs font-semibold text-[#F4F5F7] cursor-pointer"
+                      >
+                        Salvar aparência atual nesta conta
                       </button>
+                    )}
+                    {appearanceSyncStatus === 'error' && (
+                      <button
+                        type="button"
+                        onClick={retryAppearanceSync}
+                        className="px-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-xs font-semibold text-[#F4F5F7] cursor-pointer"
+                      >
+                        Tentar sincronizar aparência
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* 1. Live Theme Preview Card */}
+                <div
+                  data-testid="theme-live-preview"
+                  className="bg-[#1E2024] border border-[#383D47] rounded-2xl p-4 sm:p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <JuntoLogo size="md" animation="orbit" interactive />
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#9CA3AF]">
+                          Prévia em Tempo Real
+                        </span>
+                        <h5 className="text-sm font-bold text-[#F4F5F7]">
+                          {currentPreset.name}
+                        </h5>
+                        <p className="text-xs text-[#9CA3AF]">
+                          {currentPreset.stealthLogo
+                            ? 'Cabeçalhos em modo monocromático stealth'
+                            : currentPreset.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold border"
+                        style={{
+                          backgroundColor: 'var(--accent-primary-soft)',
+                          color: currentPreset.primary,
+                          borderColor: '#383D47',
+                        }}
+                      >
+                        Escudo Ativo
+                      </span>
+                      <span
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold"
+                        style={{
+                          backgroundColor: currentPreset.primary,
+                          color: '#1E2024',
+                        }}
+                      >
+                        Ação Principal
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Proportional Couple Comparison Bars */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[#F4F5F7] truncate">{p1Label}</span>
+                        <span className="tabular-nums font-bold" style={{ color: currentPartnerAColor }}>
+                          58%
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#26292E] overflow-hidden border border-[#383D47]">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{ width: '58%', backgroundColor: currentPartnerAColor }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[#F4F5F7] truncate">{p2Label}</span>
+                        <span className="tabular-nums font-bold" style={{ color: currentPartnerBColor }}>
+                          42%
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#26292E] overflow-hidden border border-[#383D47]">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{ width: '42%', backgroundColor: currentPartnerBColor }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Seletor de 5 Temas Curados */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">
+                      Temas Curados Dark Fintech
+                    </span>
+                    <span className="text-[11px] text-[#9CA3AF]">
+                      Contraste AA garantido sobre #1E2024
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {(Object.values(THEME_PRESETS) as (typeof THEME_PRESETS)[ThemePresetId][]).map(
+                      (preset) => {
+                        const isActive = currentPresetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() => handleSelectPreset(preset.id)}
+                            className={`text-left p-3.5 rounded-2xl border transition-colors cursor-pointer space-y-2 ${
+                              isActive
+                                ? 'bg-[#2F333A] border-[#F4F5F7]'
+                                : 'bg-[#1E2024] border-[#383D47] hover:border-[#4A515E]'
+                            }`}
+                            style={isActive ? { borderColor: preset.primary } : undefined}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full border border-[#383D47]"
+                                  style={{ backgroundColor: preset.primary }}
+                                />
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full border border-[#383D47]"
+                                  style={{ backgroundColor: preset.secondary }}
+                                />
+                              </div>
+                              {preset.stealthLogo && (
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#9CA3AF]">
+                                  Logo mono
+                                </span>
+                              )}
+                              {isActive && (
+                                <Check
+                                  className="w-4 h-4 shrink-0"
+                                  style={{ color: preset.primary }}
+                                />
+                              )}
+                            </div>
+                            <div>
+                              <p className="text-xs font-bold text-[#F4F5F7]">{preset.name}</p>
+                              <p className="text-[11px] text-[#9CA3AF] leading-snug mt-0.5">
+                                {preset.description}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Identidade Cromática do Casal (Parceiro 1 vs. Parceiro 2) */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">
+                      Identidade Cromática do Casal
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleSwapPartnerColors}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-xs font-semibold text-[#F4F5F7] cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" style={{ color: currentPreset.primary }} />
+                      Inverter Cores do Casal
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {[
+                      {
+                        key: 'partnerA' as const,
+                        member: 'partner1' as const,
+                        label: p1Label,
+                        selectedHex: currentPartnerAColor,
+                        onSelect: handleSelectPartnerAColor,
+                      },
+                      {
+                        key: 'partnerB' as const,
+                        member: 'partner2' as const,
+                        label: p2Label,
+                        selectedHex: currentPartnerBColor,
+                        onSelect: handleSelectPartnerBColor,
+                      },
+                    ].map((partner) => (
+                      <div
+                        key={partner.key}
+                        className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <AvatarSettingsBoundary>
+                              <MemberAvatar member={partner.member} size={24} />
+                            </AvatarSettingsBoundary>
+                            <span className="text-xs font-bold text-[#F4F5F7] truncate">
+                              {partner.label}
+                            </span>
+                          </div>
+                          <span
+                            className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-[#26292E] border border-[#383D47]"
+                            style={{ color: partner.selectedHex }}
+                          >
+                            {partner.selectedHex}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          {COUPLE_COLOR_SWATCHES.map((swatch) => {
+                            const selected =
+                              partner.selectedHex.toUpperCase() === swatch.hex.toUpperCase();
+                            return (
+                              <button
+                                key={`${partner.key}-${swatch.hex}`}
+                                type="button"
+                                aria-label={`Cor de ${partner.label}: ${swatch.label}`}
+                                aria-pressed={selected}
+                                title={swatch.label}
+                                onClick={() => partner.onSelect(swatch.hex)}
+                                className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-transform cursor-pointer ${
+                                  selected
+                                    ? 'scale-105 border-[#F4F5F7] ring-2 ring-[#F4F5F7]/30'
+                                    : 'border-[#383D47] hover:scale-105'
+                                }`}
+                                style={{ backgroundColor: swatch.hex }}
+                              >
+                                {selected && <Check className="w-4 h-4 text-[#1E2024]" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     ))}
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
+
+                {/* 4. Controle de Animações da Marca */}
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Sliders className="w-3.5 h-3.5 text-[#9CA3AF]" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">
+                      Animações da Marca
+                    </span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Intensidade das animações da marca"
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 rounded-2xl bg-[#1E2024] border border-[#383D47]"
+                  >
+                    {(
+                      [
+                        { id: 'full', label: 'Completo', hint: 'Órbita e giro 3D ativos' },
+                        { id: 'subtle', label: 'Sutil', hint: 'Flutuação e resposta ao toque' },
+                        { id: 'static', label: 'Estático', hint: 'Zero movimento contínuo' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = currentMotion === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => handleSelectMotion(opt.id)}
+                          className={`px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#2F333A] border border-[#383D47] text-[#F4F5F7]'
+                              : 'border border-transparent text-[#9CA3AF] hover:text-[#F4F5F7]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold">{opt.label}</span>
+                            {active && (
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: currentPreset.primary }}
+                              />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#9CA3AF] mt-0.5">{opt.hint}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </section>
       )}
 
@@ -1247,28 +1550,28 @@ export const SettingsScreen: React.FC = () => {
       {/* ========================================================================= */}
       {showBlock('cascata') && (
         <section className="space-y-5">
-          <div className="flex items-center gap-2 text-slate-900 dark:text-white">
-            <Layers className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-            <h3 className="text-lg font-extrabold font-display">
+          <div className="flex items-center gap-2 text-[#F4F5F7]">
+            <Layers className="w-5 h-5 text-[var(--accent-secondary)]" />
+            <h3 className="text-lg font-bold font-display">
               Bloco 2 — Parâmetros da Cascata 60/30/10
             </h3>
           </div>
 
           {/* Core Cascade Rules */}
-          <div className="clay-card bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-5">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                <h4 className="text-base font-bold text-[#F4F5F7]">
                   Regras da Cascata, Ondas & Mesada Híbrida
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-[#9CA3AF]">
                   Calibra dias de liberação, travas de Moradia (30%), Estrutura (60%), Parcelas (10%–20%) e piso da Mesada.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void handleSaveCascadeParams()}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-secondary)] hover:brightness-110 text-[#1E2024] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 <span>Salvar Parâmetros da Cascata</span>
@@ -1277,7 +1580,7 @@ export const SettingsScreen: React.FC = () => {
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 text-xs">
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Início do Ciclo (Dia)
                 </label>
                 <input
@@ -1286,12 +1589,12 @@ export const SettingsScreen: React.FC = () => {
                   max={28}
                   value={cycleStartDay}
                   onChange={(e) => setCycleStartDay(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Dia da Onda 2 (Mesada)
                 </label>
                 <input
@@ -1300,12 +1603,12 @@ export const SettingsScreen: React.FC = () => {
                   max={28}
                   value={wave2Day}
                   onChange={(e) => setWave2Day(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Meta Obrigatória (%)
                 </label>
                 <input
@@ -1314,12 +1617,12 @@ export const SettingsScreen: React.FC = () => {
                   max={50}
                   value={mandatoryGoalPct}
                   onChange={(e) => setMandatoryGoalPct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Teto Estrutura (%)
                 </label>
                 <input
@@ -1328,12 +1631,12 @@ export const SettingsScreen: React.FC = () => {
                   max={80}
                   value={structureCapPct}
                   onChange={(e) => setStructureCapPct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Teto Moradia (%)
                 </label>
                 <input
@@ -1342,12 +1645,12 @@ export const SettingsScreen: React.FC = () => {
                   max={45}
                   value={housingCapPct}
                   onChange={(e) => setHousingCapPct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Parcelas Ideal / Máx (%)
                 </label>
                 <div className="flex gap-1.5">
@@ -1358,7 +1661,7 @@ export const SettingsScreen: React.FC = () => {
                     value={installmentTargetPct}
                     onChange={(e) => setInstallmentTargetPct(e.target.value)}
                     aria-label="Parcelas Ideal (%)"
-                    className="w-1/2 px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                    className="w-1/2 px-2 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                   />
                   <input
                     type="number"
@@ -1367,13 +1670,13 @@ export const SettingsScreen: React.FC = () => {
                     value={installmentMaxPct}
                     onChange={(e) => setInstallmentMaxPct(e.target.value)}
                     aria-label="Parcelas Máximo (%)"
-                    className="w-1/2 px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                    className="w-1/2 px-2 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Piso Mesada / par (R$)
                 </label>
                 <input
@@ -1382,12 +1685,12 @@ export const SettingsScreen: React.FC = () => {
                   step={50}
                   value={allowanceFloor}
                   onChange={(e) => setAllowanceFloor(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Teto Mesada / par (R$)
                 </label>
                 <input
@@ -1396,12 +1699,12 @@ export const SettingsScreen: React.FC = () => {
                   step={50}
                   value={allowanceCap}
                   onChange={(e) => setAllowanceCap(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Compra do Mês Padrão (R$)
                 </label>
                 <input
@@ -1410,12 +1713,12 @@ export const SettingsScreen: React.FC = () => {
                   step={50}
                   value={groceriesDefault}
                   onChange={(e) => setGroceriesDefault(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Rotina Padrão (R$)
                 </label>
                 <input
@@ -1424,12 +1727,12 @@ export const SettingsScreen: React.FC = () => {
                   step={50}
                   value={routineDefault}
                   onChange={(e) => setRoutineDefault(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Buffer de Imprevistos (R$)
                 </label>
                 <input
@@ -1438,12 +1741,12 @@ export const SettingsScreen: React.FC = () => {
                   step={50}
                   value={bufferDefault}
                   onChange={(e) => setBufferDefault(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Parcelas Saudável Mín (%)
                 </label>
                 <input
@@ -1452,53 +1755,53 @@ export const SettingsScreen: React.FC = () => {
                   max={25}
                   value={installmentMinPct}
                   onChange={(e) => setInstallmentMinPct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums">
+            <div className="p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums text-[#9CA3AF]">
               <span>
-                Renda líquida média 3M: <strong>{formatCurrency(waterfallResult.liquidity.referenceIncome3M)}</strong>
+                Renda líquida média 3M: <strong className="text-[#F4F5F7]">{formatCurrency(waterfallResult.liquidity.referenceIncome3M)}</strong>
               </span>
               <span>
-                Parcela máx 15%: <strong>{formatCurrency(waterfallResult.guards.installments.targetAmount)}</strong> ·
-                Teto 20%: <strong>{formatCurrency(waterfallResult.guards.installments.max20Amount)}</strong>
+                Parcela máx 15%: <strong className="text-[#F4F5F7]">{formatCurrency(waterfallResult.guards.installments.targetAmount)}</strong> ·
+                Teto 20%: <strong className="text-[#F4F5F7]">{formatCurrency(waterfallResult.guards.installments.max20Amount)}</strong>
               </span>
             </div>
           </div>
 
           {/* Renda Declarada + Competência e Travas */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-5">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                <h4 className="text-base font-bold text-[#F4F5F7]">
                   Renda Base & Ajuste por Competência
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Soma no Caixa Único: <strong className="tabular-nums">{formatCurrency(currentIncome)}</strong>
+                <p className="text-xs text-[#9CA3AF]">
+                  Soma no Caixa Único: <strong className="tabular-nums text-[#F4F5F7]">{formatCurrency(currentIncome)}</strong>
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleSaveIncome}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold cursor-pointer"
                 >
                   Salvar Renda
                 </button>
                 <button
                   type="button"
                   onClick={handleTriggerRebalance}
-                  className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-bold text-xs cursor-pointer"
+                  className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#F4F5F7] font-bold text-xs cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
                   <span>Simular Redistribuição na Competência</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsRebalanceModalOpen(true)}
-                  className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs cursor-pointer"
+                  className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:brightness-105 text-[#1E2024] font-semibold text-xs cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Reequilibrar com Travas</span>
@@ -1508,7 +1811,7 @@ export const SettingsScreen: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Renda Base ({partner1Name})
                 </label>
                 <input
@@ -1519,11 +1822,11 @@ export const SettingsScreen: React.FC = () => {
                     markProfileDirty('partner1Income');
                     setPartner1Income(e.target.value);
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
               <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Renda Base ({partner2Name})
                 </label>
                 <input
@@ -1534,16 +1837,16 @@ export const SettingsScreen: React.FC = () => {
                     markProfileDirty('partner2Income');
                     setPartner2Income(e.target.value);
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
             </div>
 
             {/* Competência selector */}
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-sky-600 shrink-0" />
-                <label htmlFor="settings-budget-competence" className="font-bold">
+                <Calendar className="w-4 h-4 text-[var(--accent-secondary)] shrink-0" />
+                <label htmlFor="settings-budget-competence" className="font-bold text-[#F4F5F7]">
                   Competência:
                 </label>
                 <input
@@ -1557,10 +1860,10 @@ export const SettingsScreen: React.FC = () => {
                     setPreviewSignature(null);
                     setRebalanceMessage(null);
                   }}
-                  className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                  className="px-2.5 py-1 rounded-lg border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
-              <label className="flex items-center gap-2 font-bold cursor-pointer">
+              <label className="flex items-center gap-2 font-bold cursor-pointer text-[#F4F5F7]">
                 <input
                   type="checkbox"
                   checked={applyToFutureMonths}
@@ -1574,12 +1877,12 @@ export const SettingsScreen: React.FC = () => {
             </div>
 
             {applyToFutureMonths && futureScopePreview && (
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 text-[11px] flex flex-wrap items-center justify-between gap-2">
+              <div className="p-3 rounded-xl bg-[#1E2024] border border-[#383D47] text-[11px] flex flex-wrap items-center justify-between gap-2 text-[#9CA3AF]">
                 <span>
                   {futureScopePreview.monthsToApply.length} mês(es) afetado(s).
                 </span>
                 {futureScopePreview.preservedApprovedMonths.length > 0 && (
-                  <label className="flex items-center gap-1.5 font-bold cursor-pointer">
+                  <label className="flex items-center gap-1.5 font-bold cursor-pointer text-[#F4F5F7]">
                     <input
                       type="checkbox"
                       checked={overwriteApprovedFutureMonths}
@@ -1594,10 +1897,10 @@ export const SettingsScreen: React.FC = () => {
             {(rebalanceMessage || isInlinePreviewStale) && (
               <div
                 role="alert"
-                className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 text-amber-950 dark:text-amber-200 text-xs font-bold flex items-center justify-between gap-2"
+                className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
                   <span>
                     {isInlinePreviewStale
                       ? 'Os dados desta competência mudaram. Recalcule a prévia antes de aprovar.'
@@ -1608,7 +1911,7 @@ export const SettingsScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleTriggerRebalance}
-                    className="px-3 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-bold"
+                    className="px-3 py-1 rounded-lg bg-amber-500 text-[#1E2024] text-[11px] font-bold cursor-pointer"
                   >
                     Recalcular
                   </button>
@@ -1617,17 +1920,17 @@ export const SettingsScreen: React.FC = () => {
             )}
 
             {rebalanceProposal && (
-              <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-300 space-y-3 text-xs">
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 space-y-3 text-xs text-[#F4F5F7]">
                 <div className="flex items-center justify-between font-bold">
                   <span>
                     Proposta ({rebalanceProposal.competence}) —{' '}
                     {rebalanceProposal.status === 'feasible' ? 'Viável' : 'Inviável'}
                   </span>
-                  <button type="button" onClick={() => setProposedRebalance(null)}>
+                  <button type="button" onClick={() => setProposedRebalance(null)} className="text-[#9CA3AF] hover:text-[#F4F5F7]">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <p>{rebalanceProposal.explanation}</p>
+                <p className="text-[#9CA3AF]">{rebalanceProposal.explanation}</p>
                 {rebalanceProposal.status === 'feasible' && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
                     {(
@@ -1638,12 +1941,12 @@ export const SettingsScreen: React.FC = () => {
                     ).map(([key, newPct]) => (
                       <div
                         key={key}
-                        className="p-2 rounded-xl bg-white dark:bg-slate-900 border text-center"
+                        className="p-2 rounded-xl bg-[#26292E] border border-[#383D47] text-center"
                       >
-                        <span className="text-[10px] font-bold block truncate">
+                        <span className="text-[10px] font-bold block truncate text-[#9CA3AF]">
                           {DESTINATION_NAMES[key]}
                         </span>
-                        <span className="font-black text-sm tabular-nums">{newPct}%</span>
+                        <span className="font-black text-sm tabular-nums text-[#F4F5F7]">{newPct}%</span>
                       </div>
                     ))}
                   </div>
@@ -1652,7 +1955,7 @@ export const SettingsScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setProposedRebalance(null)}
-                    className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold"
+                    className="px-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-bold cursor-pointer"
                   >
                     Descartar
                   </button>
@@ -1660,7 +1963,7 @@ export const SettingsScreen: React.FC = () => {
                     type="button"
                     disabled={rebalanceProposal.status !== 'feasible' || isInlinePreviewStale}
                     onClick={handleApplyRebalance}
-                    className="px-4 py-1.5 rounded-xl bg-amber-600 text-white font-bold disabled:opacity-50"
+                    className="px-4 py-1.5 rounded-xl bg-amber-500 text-[#1E2024] font-semibold disabled:opacity-50 cursor-pointer"
                   >
                     Confirmar e Aplicar
                   </button>
@@ -1669,9 +1972,9 @@ export const SettingsScreen: React.FC = () => {
             )}
 
             {/* Table preserved for granular percentage/lock adjustments */}
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+            <div className="overflow-x-auto rounded-2xl border border-[#383D47]">
               <table className="w-full text-xs text-left min-w-[640px]">
-                <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold uppercase text-[11px]">
+                <thead className="bg-[#1E2024] text-[#9CA3AF] font-bold uppercase text-[11px]">
                   <tr>
                     <th className="py-3 px-4">Envelope</th>
                     <th className="py-3 px-3 text-center">Trava & (%)</th>
@@ -1679,7 +1982,7 @@ export const SettingsScreen: React.FC = () => {
                     <th className="py-3 px-3">Piso (R$)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-[#383D47]">
                   {(
                     [
                       {
@@ -1748,7 +2051,7 @@ export const SettingsScreen: React.FC = () => {
                     ] as const
                   ).map((row) => (
                     <tr key={row.key}>
-                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                      <td className="py-3 px-4 font-bold text-[#F4F5F7]">
                         {row.label}
                       </td>
                       <td className="py-3 px-3 text-center">
@@ -1759,8 +2062,8 @@ export const SettingsScreen: React.FC = () => {
                             onClick={() => handleToggleDestinationLock(row.key)}
                             className={`px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
                               localLocks[row.key]
-                                ? 'bg-amber-600 text-white border-amber-600'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 border-slate-300 dark:border-slate-700'
+                                ? 'bg-amber-500 text-[#1E2024] border-amber-500'
+                                : 'bg-[#2F333A] text-[#9CA3AF] border-[#383D47] hover:text-[#F4F5F7]'
                             }`}
                           >
                             {localLocks[row.key] ? (
@@ -1782,12 +2085,12 @@ export const SettingsScreen: React.FC = () => {
                               );
                               row.setPct(e.target.value === '' ? 0 : Number(e.target.value));
                             }}
-                            className="w-16 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-center tabular-nums"
+                            className="w-16 px-2 py-1 rounded-lg border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold text-center tabular-nums"
                           />
-                          <span>%</span>
+                          <span className="text-[#9CA3AF]">%</span>
                         </div>
                       </td>
-                      <td className="py-3 px-3 font-bold tabular-nums">
+                      <td className="py-3 px-3 font-bold tabular-nums text-[#F4F5F7]">
                         {formatCurrency(row.val)}
                       </td>
                       <td className="py-3 px-3">
@@ -1803,10 +2106,10 @@ export const SettingsScreen: React.FC = () => {
                               );
                               row.setFloor!(Number(e.target.value));
                             }}
-                            className="w-24 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold tabular-nums"
+                            className="w-24 px-2 py-1 rounded-lg border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                           />
                         ) : (
-                          <span className="text-slate-500 tabular-nums">
+                          <span className="text-[#9CA3AF] tabular-nums">
                             Piso {pisoInvestimentosPct}%
                           </span>
                         )}
@@ -1817,11 +2120,11 @@ export const SettingsScreen: React.FC = () => {
               </table>
             </div>
 
-            <div className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
+            <div className="text-xs font-bold text-[#9CA3AF] flex items-center justify-between">
               <span>Soma da distribuição por competência:</span>
               <span
                 className={`tabular-nums ${
-                  totalPercentagesSum === 100 ? 'text-emerald-600' : 'text-rose-600'
+                  totalPercentagesSum === 100 ? 'text-[var(--accent-primary)]' : 'text-rose-400'
                 }`}
               >
                 {totalPercentagesSum}%
@@ -1842,30 +2145,30 @@ export const SettingsScreen: React.FC = () => {
       {/* ========================================================================= */}
       {showBlock('escudo') && (
         <section className="space-y-5">
-          <div className="flex items-center gap-2 text-slate-900 dark:text-white">
-            <Shield className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          <div className="flex items-center gap-2 text-[#F4F5F7]">
+            <Shield className="w-5 h-5 text-[var(--accent-primary)]" />
             <h3 className="text-lg font-extrabold font-display">
               Bloco 3 — Parâmetros do Escudo & Patrimônio
             </h3>
           </div>
 
-          <div className="clay-card bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-5">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                <h4 className="text-base font-bold text-[#F4F5F7]">
                   Parâmetros Patrimoniais & Calibração do Escudo
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-[#9CA3AF]">
                   Base essencial calculada sem Fixos Canceláveis:{' '}
-                  <strong className="tabular-nums">
+                  <strong className="tabular-nums text-[#F4F5F7]">
                     {formatCurrency(shieldMetrics.essentialMonthlyBase)}/mês
                   </strong>{' '}
                   · Piso 4m:{' '}
-                  <strong className="tabular-nums">
+                  <strong className="tabular-nums text-[#F4F5F7]">
                     {formatCurrency(shieldMetrics.shieldFloorAmount)}
                   </strong>{' '}
                   · Teto 10m:{' '}
-                  <strong className="tabular-nums">
+                  <strong className="tabular-nums text-[#F4F5F7]">
                     {formatCurrency(shieldMetrics.shieldTargetAmount)}
                   </strong>
                 </p>
@@ -1873,7 +2176,7 @@ export const SettingsScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleSavePatrimonialParams()}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-opacity"
               >
                 <Save className="w-4 h-4" />
                 <span>Salvar Parâmetros Patrimoniais</span>
@@ -1883,7 +2186,7 @@ export const SettingsScreen: React.FC = () => {
             {patrimonialSectionError && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 text-rose-800 dark:text-rose-200 text-xs font-bold"
+                className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold"
               >
                 {patrimonialSectionError}
               </div>
@@ -1893,7 +2196,7 @@ export const SettingsScreen: React.FC = () => {
               <div className="space-y-1.5">
                 <label
                   htmlFor="settings-expected-yield"
-                  className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
+                  className="text-xs font-bold text-[#9CA3AF] block"
                 >
                   Taxa Real Esperada (% a.a.)
                 </label>
@@ -1908,14 +2211,14 @@ export const SettingsScreen: React.FC = () => {
                     markProfileDirty('expectedYieldAnnual');
                     setExpectedYield(e.target.value);
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold tabular-nums"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] focus:border-[var(--accent-primary)] focus:outline-none text-sm font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="settings-reserve-months"
-                  className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
+                  className="text-xs font-bold text-[#9CA3AF] block"
                 >
                   Meses de Reserva de Emergência
                 </label>
@@ -1930,14 +2233,14 @@ export const SettingsScreen: React.FC = () => {
                     markProfileDirty('emergencyReserveMonthsTarget');
                     setReserveMonths(e.target.value);
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold tabular-nums"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] focus:border-[var(--accent-primary)] focus:outline-none text-sm font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="settings-shield-floor"
-                  className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
+                  className="text-xs font-bold text-[#9CA3AF] block"
                 >
                   Piso do Escudo (meses)
                 </label>
@@ -1948,14 +2251,14 @@ export const SettingsScreen: React.FC = () => {
                   max="24"
                   value={shieldFloorMonthsInput}
                   onChange={(e) => setShieldFloorMonthsInput(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold tabular-nums"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] focus:border-[var(--accent-primary)] focus:outline-none text-sm font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="settings-shield-target"
-                  className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
+                  className="text-xs font-bold text-[#9CA3AF] block"
                 >
                   Teto do Escudo (meses)
                 </label>
@@ -1966,23 +2269,23 @@ export const SettingsScreen: React.FC = () => {
                   max="36"
                   value={shieldTargetMonthsInput}
                   onChange={(e) => setShieldTargetMonthsInput(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold tabular-nums"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] focus:border-[var(--accent-primary)] focus:outline-none text-sm font-bold tabular-nums"
                 />
               </div>
             </div>
 
             {/* Backup dos parâmetros patrimoniais */}
-            <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 text-xs">
-              <h5 className="font-bold text-slate-900 dark:text-white">
+            <div className="p-4 rounded-2xl bg-[#2F333A] border border-[#383D47] space-y-3 text-xs text-[#F4F5F7]">
+              <h5 className="font-bold text-[#F4F5F7]">
                 Backup dos parâmetros patrimoniais
               </h5>
-              <p className="text-slate-500 dark:text-slate-400">
+              <p className="text-[#9CA3AF]">
                 Exporte ou restaure apenas a taxa esperada e a meta de meses da reserva.
               </p>
               <div className="flex flex-wrap items-center gap-4">
                 <button
                   type="button"
-                  className="underline font-bold cursor-pointer"
+                  className="underline font-bold text-[var(--accent-primary)] cursor-pointer"
                   onClick={() => {
                     const blob = new Blob([serializeFinancialParametersBackup(state.profile)], {
                       type: 'application/json',
@@ -1997,12 +2300,12 @@ export const SettingsScreen: React.FC = () => {
                 >
                   Exportar parâmetros
                 </button>
-                <label className="font-bold cursor-pointer">
+                <label className="font-bold text-[#F4F5F7] cursor-pointer">
                   Importar parâmetros
                   <input
                     type="file"
                     accept="application/json,.json"
-                    className="ml-2"
+                    className="ml-2 text-[#9CA3AF]"
                     onChange={async (event) => {
                       const file = event.target.files?.[0];
                       setBackupPreview(null);
@@ -2027,12 +2330,12 @@ export const SettingsScreen: React.FC = () => {
                   />
                 </label>
               </div>
-              {backupError && <p role="alert">{backupError}</p>}
+              {backupError && <p role="alert" className="text-rose-300 font-semibold">{backupError}</p>}
               {backupPreview && (
-                <div className="space-y-2">
-                  <p className="font-bold">Revise antes de restaurar:</p>
+                <div className="space-y-2 pt-2 border-t border-[#383D47]">
+                  <p className="font-bold text-[#F4F5F7]">Revise antes de restaurar:</p>
                   {Object.entries(backupPreview).map(([key, value]) => (
-                    <p key={key}>
+                    <p key={key} className="text-[#F4F5F7] tabular-nums">
                       {key === 'expectedYieldAnnual' ? 'Taxa esperada' : 'Meses de reserva'}:{' '}
                       {String(state.profile[key as keyof typeof state.profile] ?? 'não informado')} →{' '}
                       {String(value)}
@@ -2040,7 +2343,7 @@ export const SettingsScreen: React.FC = () => {
                   ))}
                   <button
                     type="button"
-                    className="underline font-bold"
+                    className="underline font-bold text-[var(--accent-primary)] cursor-pointer"
                     onClick={() => {
                       const changed = Object.keys(backupPreview).some(
                         (key) =>
@@ -2070,7 +2373,7 @@ export const SettingsScreen: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    className="underline ml-4"
+                    className="underline ml-4 text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
                     onClick={() => setBackupPreview(null)}
                   >
                     Cancelar
@@ -2087,8 +2390,8 @@ export const SettingsScreen: React.FC = () => {
       {/* ========================================================================= */}
       {showBlock('medico') && (
         <section className="space-y-5">
-          <div className="flex items-center gap-2 text-slate-900 dark:text-white">
-            <Stethoscope className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+          <div className="flex items-center gap-2 text-[#F4F5F7]">
+            <Stethoscope className="w-5 h-5 text-[var(--accent-secondary)]" />
             <h3 className="text-lg font-extrabold font-display">
               Bloco 4 — Perfil Médico, Plantões & Regras CSV
             </h3>
@@ -2097,20 +2400,20 @@ export const SettingsScreen: React.FC = () => {
           <MedicalCareerSettings />
 
           {/* Imposto padrão & Hospitais Favoritos */}
-          <div className="clay-card bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                <h4 className="text-base font-bold text-[#F4F5F7]">
                   Alíquota Padrão de Plantões & Hospitais Favoritos
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-[#9CA3AF]">
                   Desconto tributário padrão aplicado automaticamente na competência dos plantões.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void handleSaveMedicalTax()}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--accent-secondary)] hover:opacity-90 text-[#1E2024] text-xs font-semibold cursor-pointer transition-opacity"
               >
                 Salvar Alíquota
               </button>
@@ -2118,7 +2421,7 @@ export const SettingsScreen: React.FC = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
               <div className="space-y-1.5">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Imposto Médio sobre Plantões (%)
                 </label>
                 <input
@@ -2128,12 +2431,12 @@ export const SettingsScreen: React.FC = () => {
                   step={0.5}
                   value={defaultShiftTaxPct}
                   onChange={(e) => setDefaultShiftTaxPct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold tabular-nums"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] focus:border-[var(--accent-secondary)] focus:outline-none font-bold tabular-nums"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                <label className="font-bold text-[#9CA3AF] block">
                   Adicionar Hospital / Instituição Favorita
                 </label>
                 <div className="flex gap-2">
@@ -2142,12 +2445,12 @@ export const SettingsScreen: React.FC = () => {
                     value={newHospitalInput}
                     onChange={(e) => setNewHospitalInput(e.target.value)}
                     placeholder="Ex: Hospital das Clínicas"
-                    className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] placeholder:text-[#6B7280] focus:border-[var(--accent-primary)] focus:outline-none font-semibold"
                   />
                   <button
                     type="button"
                     onClick={() => void handleAddHospital()}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold flex items-center gap-1 cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold flex items-center gap-1 cursor-pointer transition-opacity"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Adicionar
@@ -2160,14 +2463,14 @@ export const SettingsScreen: React.FC = () => {
               {(v23Preferences.favoriteHospitals || []).map((hosp) => (
                 <span
                   key={hosp}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-semibold text-[#F4F5F7]"
                 >
                   <span>{hosp}</span>
                   <button
                     type="button"
                     onClick={() => void handleRemoveHospital(hosp)}
                     aria-label={`Remover ${hosp}`}
-                    className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                    className="text-[#9CA3AF] hover:text-rose-400 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -2177,20 +2480,20 @@ export const SettingsScreen: React.FC = () => {
           </div>
 
           {/* Importador CSV Client-Side */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1 max-w-xl">
-              <h4 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <UploadCloud className="w-4 h-4 text-emerald-600" />
+              <h4 className="text-base font-bold text-[#F4F5F7] flex items-center gap-2">
+                <UploadCloud className="w-4 h-4 text-[var(--accent-primary)]" />
                 Central CSV / OFX 100% Client-Side
               </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#9CA3AF]">
                 Classifica nos 4 destinos do Protocolo B.4 sem sair do navegador e oculta automaticamente descrições com CPF/nomes do casal em lançamentos privados.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setIsAddingAccount(true)}
-              className="btn-accent min-h-[44px] px-4 py-2 text-xs font-bold cursor-pointer"
+              className="btn-accent min-h-[44px] px-4 py-2 text-xs font-semibold cursor-pointer"
             >
               <UploadCloud className="w-4 h-4" />
               <span>Importar CSV / Extrato</span>
@@ -2198,16 +2501,16 @@ export const SettingsScreen: React.FC = () => {
           </div>
 
           {/* Regras de Palavras-Chave CSV */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-4">
             <div className="flex items-center gap-2">
-              <Tag className="w-4 h-4 text-amber-600" />
-              <h4 className="text-base font-bold text-slate-900 dark:text-white">
+              <Tag className="w-4 h-4 text-amber-400" />
+              <h4 className="text-base font-bold text-[#F4F5F7]">
                 Regras de Palavras-Chave CSV
               </h4>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-              <span className="font-bold text-slate-700 dark:text-slate-300 block">
+            <div className="p-3.5 rounded-2xl bg-[#2F333A] border border-[#383D47] space-y-2 text-xs">
+              <span className="font-bold text-[#9CA3AF] block">
                 Testador de Estabelecimento:
               </span>
               <input
@@ -2215,10 +2518,10 @@ export const SettingsScreen: React.FC = () => {
                 value={testDescription}
                 onChange={(e) => setTestDescription(e.target.value)}
                 placeholder="Ex: UBER *TRIP SP ou NETFLIX..."
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                className="w-full px-3 py-2 rounded-xl bg-[#1E2024] border border-[#383D47] text-[#F4F5F7] placeholder:text-[#6B7280] focus:border-[var(--accent-primary)] focus:outline-none font-semibold"
               />
               {testMatch && testDescription && (
-                <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 font-bold">
+                <div className="p-2 rounded-xl bg-[var(--accent-primary)]/15 border border-[var(--accent-primary)]/30 text-[var(--accent-primary)] font-bold">
                   Resultado: {testMatch.category} ({testMatch.subcategory || 'geral'})
                 </div>
               )}
@@ -2226,21 +2529,21 @@ export const SettingsScreen: React.FC = () => {
 
             <div className="flex flex-wrap gap-2 items-end text-xs">
               <div className="flex-1 min-w-[140px]">
-                <label className="text-[11px] font-bold text-slate-500 block">Palavra-chave</label>
+                <label className="text-[11px] font-bold text-[#9CA3AF] block mb-1">Palavra-chave</label>
                 <input
                   type="text"
                   value={newKeyword}
                   onChange={(e) => setNewKeyword(e.target.value)}
                   placeholder="Ex: GYMPASS"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 uppercase font-bold"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] placeholder:text-[#6B7280] focus:border-[var(--accent-primary)] focus:outline-none uppercase font-bold"
                 />
               </div>
               <div className="w-36">
-                <label className="text-[11px] font-bold text-slate-500 block">Categoria</label>
+                <label className="text-[11px] font-bold text-[#9CA3AF] block mb-1">Categoria</label>
                 <select
                   value={newKeyCategory}
                   onChange={(e) => setNewKeyCategory(e.target.value as CategoryKey)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] focus:border-[var(--accent-primary)] focus:outline-none font-bold"
                 >
                   {(Object.keys(CATEGORIES_BASE) as CategoryKey[]).map((k) => (
                     <option key={k} value={k}>
@@ -2250,19 +2553,19 @@ export const SettingsScreen: React.FC = () => {
                 </select>
               </div>
               <div className="w-36">
-                <label className="text-[11px] font-bold text-slate-500 block">Subcategoria</label>
+                <label className="text-[11px] font-bold text-[#9CA3AF] block mb-1">Subcategoria</label>
                 <input
                   type="text"
                   value={newKeySubcat}
                   onChange={(e) => setNewKeySubcat(e.target.value)}
                   placeholder="Ex: academia"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] placeholder:text-[#6B7280] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleAddKeyword}
-                className="btn-accent min-h-[38px] px-4 py-2 text-xs font-bold cursor-pointer"
+                className="btn-accent min-h-[38px] px-4 py-2 text-xs font-semibold cursor-pointer"
               >
                 + Adicionar Regra
               </button>
@@ -2272,17 +2575,17 @@ export const SettingsScreen: React.FC = () => {
               {keywordRules.map((rule) => (
                 <div
                   key={rule.id}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs border border-slate-200 dark:border-slate-700"
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#2F333A] text-xs border border-[#383D47]"
                 >
-                  <span className="font-bold text-slate-900 dark:text-white">{rule.keyword}</span>
-                  <span className="text-slate-400">→</span>
-                  <span className="font-semibold text-emerald-700 dark:text-emerald-300 capitalize">
+                  <span className="font-bold text-[#F4F5F7]">{rule.keyword}</span>
+                  <span className="text-[#6B7280]">→</span>
+                  <span className="font-semibold text-[var(--accent-primary)] capitalize">
                     {rule.category}
                   </span>
                   <button
                     type="button"
                     onClick={() => removeKeywordRule(rule.id)}
-                    className="ml-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                    className="ml-1 text-[#9CA3AF] hover:text-rose-400 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -2291,19 +2594,19 @@ export const SettingsScreen: React.FC = () => {
             </div>
 
             {detectedSubscriptions.length > 0 && (
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+              <div className="pt-3 border-t border-[#383D47] space-y-2">
+                <span className="text-xs font-bold text-[#9CA3AF] block">
                   Assinaturas Detectadas ({detectedSubscriptions.length})
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {detectedSubscriptions.map((sub) => (
                     <div
                       key={sub.id}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs"
+                      className="p-3 rounded-xl bg-[#2F333A] border border-[#383D47] flex items-center justify-between gap-2 text-xs"
                     >
                       <div>
-                        <strong className="block">{sub.merchant}</strong>
-                        <span className="text-slate-500 tabular-nums">
+                        <strong className="block text-[#F4F5F7]">{sub.merchant}</strong>
+                        <span className="text-[#9CA3AF] tabular-nums">
                           {formatCurrency(sub.amount)}/mês · Fora da Reserva
                         </span>
                       </div>
@@ -2312,14 +2615,14 @@ export const SettingsScreen: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => confirmSubscriptionAsExpense(sub.id)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+                            className="px-2.5 py-1 rounded-lg bg-[var(--accent-primary)] text-[#1E2024] font-semibold cursor-pointer"
                           >
                             Confirmar
                           </button>
                           <button
                             type="button"
                             onClick={() => dismissSubscription(sub.id)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 font-bold"
+                            className="px-2.5 py-1 rounded-lg bg-[#26292E] border border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7] font-bold cursor-pointer"
                           >
                             Ignorar
                           </button>
@@ -2333,11 +2636,11 @@ export const SettingsScreen: React.FC = () => {
           </div>
 
           {/* Notificações & PWA */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-emerald-600" />
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
+                <h4 className="text-base font-bold text-[#F4F5F7]">
                   Notificações & App Instalável (PWA)
                 </h4>
               </div>
@@ -2350,7 +2653,7 @@ export const SettingsScreen: React.FC = () => {
                       updatePushSettings({ permissionStatus: status });
                       if (status === 'granted') triggerCelebration();
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-[var(--accent-primary)] text-[#1E2024] text-xs font-semibold cursor-pointer"
                   >
                     Ativar Push
                   </button>
@@ -2366,31 +2669,33 @@ export const SettingsScreen: React.FC = () => {
                     );
                     setTimeout(() => setPushStatusMsg(null), 4000);
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] hover:border-[#4A515E] text-xs font-bold cursor-pointer"
                 >
                   Testar Notificação
                 </button>
               </div>
             </div>
             {pushStatusMsg && (
-              <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+              <p className="text-xs font-bold text-[var(--accent-primary)]">
                 {pushStatusMsg}
               </p>
             )}
             <PWAInstallButton variant="banner" />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <label className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between cursor-pointer">
+              <label className="p-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] flex items-center justify-between cursor-pointer">
                 <span className="font-bold">Fechamento do Dia & Plantões (18:00)</span>
                 <input
                   type="checkbox"
+                  className="accent-[var(--accent-primary)]"
                   checked={pushSettings.dailyTriageEnabled}
                   onChange={(e) => updatePushSettings({ dailyTriageEnabled: e.target.checked })}
                 />
               </label>
-              <label className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between cursor-pointer">
+              <label className="p-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] flex items-center justify-between cursor-pointer">
                 <span className="font-bold">Alertas de Teto (Moradia / Parcelas)</span>
                 <input
                   type="checkbox"
+                  className="accent-[var(--accent-primary)]"
                   checked={pushSettings.categoryAlertsEnabled}
                   onChange={(e) => updatePushSettings({ categoryAlertsEnabled: e.target.checked })}
                 />
@@ -2400,18 +2705,34 @@ export const SettingsScreen: React.FC = () => {
         </section>
       )}
 
+      {/* Rodapé Sobre o Junto */}
+      <footer
+        aria-label="Sobre o Junto"
+        className="bg-[#26292E] border border-[#383D47] rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4 text-[#F4F5F7]"
+      >
+        <JuntoLogo variant="mono-white" size="sm" showWordmark />
+        <div className="text-right space-y-0.5">
+          <p className="text-xs font-semibold text-[#F4F5F7]">
+            Sobre o Junto · Versão 2.3
+          </p>
+          <p className="text-[11px] text-[#9CA3AF]">
+            Cascata soberana do casal e blindagem de privacidade
+          </p>
+        </div>
+      </footer>
+
       {/* Confirmation Modal: Zerar Conta */}
       {showClearDataModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1E2024]/80 backdrop-blur-sm">
           <div
             className="absolute inset-0"
             onClick={() => !isClearingData && setShowClearDataModal(false)}
           />
-          <div className="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-rose-300 dark:border-rose-900/60 p-6 space-y-4">
-            <h3 className="font-black text-lg text-slate-900 dark:text-white">
+          <div className="relative z-10 w-full max-w-md bg-[#26292E] rounded-3xl shadow-2xl border border-rose-500/40 p-6 space-y-4">
+            <h3 className="font-black text-lg text-[#F4F5F7]">
               Apagar Todo o Conteúdo Atual da Conta?
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            <p className="text-xs text-[#9CA3AF] leading-relaxed">
               Todos os lançamentos, parcelas e extratos importados serão removidos, preservando seus parâmetros da cascata e regras CSV.
             </p>
             <div className="flex justify-end gap-2 pt-2">
@@ -2419,7 +2740,7 @@ export const SettingsScreen: React.FC = () => {
                 type="button"
                 disabled={isClearingData}
                 onClick={() => setShowClearDataModal(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] hover:border-[#4A515E] text-xs font-bold cursor-pointer"
               >
                 Cancelar
               </button>
@@ -2427,7 +2748,7 @@ export const SettingsScreen: React.FC = () => {
                 type="button"
                 disabled={isClearingData}
                 onClick={() => void handleConfirmClearData()}
-                className="px-5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="px-5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-[#1E2024] text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 {isClearingData ? 'Apagando...' : 'Sim, Apagar Conteúdo'}
               </button>

@@ -48,7 +48,7 @@ const LABELS: Record<Field, string> = {
 
 const equal = (a: AvatarConfig, b: AvatarConfig) => JSON.stringify(a) === JSON.stringify(b);
 const control =
-  'min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-40';
+  'min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#56F09A] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer';
 
 /** Owns a draft only. Financial state and authenticated persistence stay outside the editor. */
 export function AvatarEditor({
@@ -148,17 +148,17 @@ export function AvatarEditor({
     <section
       aria-label={`Personalizar avatar de ${name}`}
       aria-busy={saving}
-      className="overflow-hidden rounded-3xl border border-stone-200 bg-white dark:border-slate-700 dark:bg-slate-900 shadow-xl"
+      className="overflow-hidden rounded-3xl border border-[#383D47] bg-[#26292E] shadow-xl"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 px-4 py-4 sm:px-6 dark:border-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#383D47] px-4 py-4 sm:px-6">
         <div>
-          <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-400">
+          <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[#56F09A]">
             Ateliê do Juntô
           </p>
-          <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+          <h3 className="font-display text-xl font-bold text-[#F4F5F7]">
             Personalizar {name}
           </h3>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+          <p className="mt-1 text-sm text-[#9CA3AF]">
             Combine silhuetas, trajes médicos e acessórios para expressar sua presença.
           </p>
         </div>
@@ -166,7 +166,7 @@ export function AvatarEditor({
           type="button"
           onClick={cancel}
           disabled={saving}
-          className={`${control} inline-flex items-center gap-2 text-slate-700 hover:bg-stone-100 dark:text-slate-200 dark:hover:bg-slate-800`}
+          className={`${control} inline-flex items-center gap-2 border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] hover:bg-[#353A42]`}
         >
           <ArrowLeft size={16} aria-hidden="true" /> Voltar
         </button>
@@ -174,11 +174,11 @@ export function AvatarEditor({
 
       <div className="grid min-w-0 lg:grid-cols-[290px_minmax(0,1fr)]">
         {/* Studio Stage Showcase */}
-        <div className="flex items-center justify-center gap-3 border-b border-stone-200 bg-gradient-to-b from-stone-50 via-stone-100/70 to-stone-200/50 px-4 py-4 lg:flex-col lg:gap-4 lg:border-b-0 lg:border-r lg:px-6 lg:py-6 dark:border-slate-700 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-          <div className="relative flex w-32 shrink-0 items-center justify-center rounded-3xl bg-gradient-to-b from-[#f5eee3] to-[#e4dacb] p-3 shadow-md lg:w-full lg:max-w-64 lg:rounded-[2.2rem] lg:px-5 lg:pb-3 lg:pt-5 dark:from-[#1b2622] dark:to-[#121a17]">
+        <div className="flex items-center justify-center gap-3 border-b border-[#383D47] bg-[#1E2024] px-4 py-4 lg:flex-col lg:gap-4 lg:border-b-0 lg:border-r lg:px-6 lg:py-6">
+          <div className="relative flex w-32 shrink-0 items-center justify-center rounded-3xl border border-[#383D47] bg-[#2F333A] p-3 lg:w-full lg:max-w-64 lg:rounded-[2.2rem] lg:px-5 lg:pb-3 lg:pt-5">
             <span
               aria-hidden="true"
-              className="absolute right-3 top-3 hidden text-emerald-700 lg:block dark:text-emerald-300"
+              className="absolute right-3 top-3 hidden text-[#56F09A] lg:block"
             >
               <Sparkles size={18} />
             </span>
@@ -192,18 +192,18 @@ export function AvatarEditor({
           </div>
 
           <div className="min-w-0 space-y-3 w-full max-w-64">
-            <div className="flex flex-col items-start gap-2 rounded-2xl border border-stone-200/80 bg-white/90 px-3 py-2.5 sm:flex-row sm:items-center lg:gap-3 lg:px-4 dark:border-slate-700 dark:bg-slate-900/90 shadow-sm">
+            <div className="flex flex-col items-start gap-2 rounded-2xl border border-[#383D47] bg-[#2F333A] px-3 py-2.5 sm:flex-row sm:items-center lg:gap-3 lg:px-4">
               <Avatar config={draft} variant="face" size={42} />
               <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                <p className="text-xs font-bold text-[#F4F5F7] truncate">
                   Visual em miniatura
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <p className="text-[11px] text-[#9CA3AF] truncate">
                   Usado nas notificações e listas
                 </p>
               </div>
             </div>
-            <p className="hidden max-w-60 text-center text-xs leading-relaxed text-slate-600 lg:block dark:text-slate-400">
+            <p className="hidden max-w-60 text-center text-xs leading-relaxed text-[#9CA3AF] lg:block">
               {localOnly
                 ? 'Modo de demonstração: seu rascunho fica preservado neste aparelho.'
                 : 'Seu avatar acompanha sua conta e brilha no dashboard do casal.'}
@@ -224,7 +224,11 @@ export function AvatarEditor({
                 aria-pressed={group === item.id}
                 disabled={saving}
                 onClick={() => setGroup(item.id)}
-                className={`${control} px-2 text-xs truncate ${group === item.id ? 'bg-slate-900 text-white shadow-sm dark:bg-stone-100 dark:text-slate-900' : 'bg-stone-100 text-slate-700 hover:bg-stone-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'}`}
+                className={`${control} px-2 text-xs truncate border ${
+                  group === item.id
+                    ? 'border-[#56F09A] bg-[#56F09A] text-[#1E2024]'
+                    : 'border-[#383D47] bg-[#2F333A] text-[#9CA3AF] hover:bg-[#353A42] hover:text-[#F4F5F7]'
+                }`}
               >
                 {item.label}
               </button>
@@ -234,7 +238,7 @@ export function AvatarEditor({
           <div className="min-h-52 space-y-6">
             {currentGroup.fields.map((field) => (
               <fieldset key={field} disabled={saving}>
-                <legend className="mb-3 text-sm font-bold text-slate-900 dark:text-white">
+                <legend className="mb-3 text-sm font-bold text-[#F4F5F7]">
                   {LABELS[field]}
                 </legend>
                 <div className="flex flex-wrap gap-2">
@@ -252,12 +256,18 @@ export function AvatarEditor({
                         aria-pressed={selected}
                         title={option.label}
                         onClick={() => change({ ...draft, [field]: option.id })}
-                        className={`${control} inline-flex items-center justify-center gap-2 border ${color ? 'min-w-11 px-2' : 'px-3'} ${selected ? 'border-emerald-700 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-700 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-100 dark:ring-emerald-400' : 'border-stone-200 bg-white text-slate-700 hover:border-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-slate-400'}`}
+                        className={`${control} inline-flex items-center justify-center gap-2 border ${
+                          color ? 'min-w-11 px-2' : 'px-3'
+                        } ${
+                          selected
+                            ? 'border-[#56F09A] bg-[rgba(86,240,154,0.14)] text-[#56F09A] ring-1 ring-[#56F09A]'
+                            : 'border-[#383D47] bg-[#2F333A] text-[#F4F5F7] hover:border-[#4A515E] hover:bg-[#353A42]'
+                        }`}
                       >
                         {color && (
                           <span
                             aria-hidden="true"
-                            className="h-6 w-6 rounded-full border border-black/20"
+                            className="h-6 w-6 rounded-full border border-white/20"
                             style={{ backgroundColor: color }}
                           />
                         )}
@@ -271,12 +281,12 @@ export function AvatarEditor({
             ))}
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-2 border-t border-stone-200 pt-4 dark:border-slate-700">
+          <div className="mt-6 flex flex-wrap gap-2 border-t border-[#383D47] pt-4">
             <button
               type="button"
               onClick={undo}
               disabled={saving || !history.past.length}
-              className={`${control} inline-flex items-center gap-1 text-slate-700 hover:bg-stone-100 dark:text-slate-200 dark:hover:bg-slate-800`}
+              className={`${control} inline-flex items-center gap-1 border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] hover:bg-[#353A42]`}
             >
               <ChevronLeft size={16} aria-hidden="true" /> Desfazer
             </button>
@@ -284,7 +294,7 @@ export function AvatarEditor({
               type="button"
               onClick={redo}
               disabled={saving || !history.future.length}
-              className={`${control} inline-flex items-center gap-1 text-slate-700 hover:bg-stone-100 dark:text-slate-200 dark:hover:bg-slate-800`}
+              className={`${control} inline-flex items-center gap-1 border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] hover:bg-[#353A42]`}
             >
               Refazer <ChevronRight size={16} aria-hidden="true" />
             </button>
@@ -292,7 +302,7 @@ export function AvatarEditor({
               type="button"
               onClick={() => change(randomAvatar())}
               disabled={saving}
-              className={`${control} inline-flex items-center gap-2 text-slate-700 hover:bg-stone-100 dark:text-slate-200 dark:hover:bg-slate-800`}
+              className={`${control} inline-flex items-center gap-2 border border-[#7182E3]/40 bg-[rgba(113,130,227,0.16)] text-[#7182E3] hover:brightness-110`}
             >
               <Shuffle size={16} aria-hidden="true" /> Me surpreenda
             </button>
@@ -300,7 +310,7 @@ export function AvatarEditor({
               type="button"
               onClick={() => change({ ...DEFAULT_AVATAR })}
               disabled={saving}
-              className={`${control} inline-flex items-center gap-2 text-slate-700 hover:bg-stone-100 dark:text-slate-200 dark:hover:bg-slate-800`}
+              className={`${control} inline-flex items-center gap-2 border border-[#383D47] bg-[#2F333A] text-[#9CA3AF] hover:bg-[#353A42] hover:text-[#F4F5F7]`}
             >
               <RotateCcw size={15} aria-hidden="true" /> Recomeçar
             </button>
@@ -308,11 +318,11 @@ export function AvatarEditor({
         </div>
       </div>
 
-      <div className="space-y-3 border-t border-stone-200 p-4 sm:px-6 dark:border-slate-700">
+      <div className="space-y-3 border-t border-[#383D47] p-4 sm:px-6">
         {error && (
           <p
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+            className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200"
           >
             {error}
           </p>
@@ -320,20 +330,20 @@ export function AvatarEditor({
         {confirmDiscard && (
           <div
             role="alert"
-            className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/50 dark:text-amber-100"
+            className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-[#2F333A] p-3 text-sm text-[#F4F5F7]"
           >
             <p className="flex-1">Descartar as alterações que ainda não foram salvas?</p>
             <button
               type="button"
               onClick={() => setConfirmDiscard(false)}
-              className={`${control} border border-amber-300 dark:border-amber-700`}
+              className={`${control} border border-[#383D47] bg-[#26292E] text-[#F4F5F7]`}
             >
               Continuar editando
             </button>
             <button
               type="button"
               onClick={onCancel}
-              className={`${control} underline underline-offset-4`}
+              className={`${control} text-amber-300 underline underline-offset-4`}
             >
               Descartar e voltar
             </button>
@@ -341,7 +351,7 @@ export function AvatarEditor({
         )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p
-            className="text-xs text-slate-600 dark:text-slate-400"
+            className="text-xs text-[#9CA3AF]"
             role="status"
             aria-live="polite"
           >
@@ -356,7 +366,7 @@ export function AvatarEditor({
               type="button"
               onClick={cancel}
               disabled={saving}
-              className={`${control} border border-stone-300 text-slate-700 dark:border-slate-600 dark:text-slate-200`}
+              className={`${control} border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] hover:bg-[#353A42]`}
             >
               Cancelar
             </button>
@@ -364,7 +374,7 @@ export function AvatarEditor({
               type="button"
               onClick={() => void save()}
               disabled={saving}
-              className={`${control} btn-primary-accent inline-flex items-center gap-2 text-white`}
+              className={`${control} inline-flex items-center gap-2 bg-[#56F09A] text-[#1E2024] hover:brightness-105`}
             >
               <Check size={16} aria-hidden="true" />{' '}
               {saving ? 'Salvando…' : localOnly ? 'Salvar neste aparelho' : 'Salvar meu avatar'}

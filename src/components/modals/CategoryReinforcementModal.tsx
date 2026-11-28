@@ -241,21 +241,21 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
       role="dialog"
       aria-modal="true"
       aria-label="Reforço Temporário de Orçamento por Origem"
-      className="fixed inset-0 z-[65] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[65] flex items-center justify-center p-3 sm:p-4 bg-[#1E2024]/80 backdrop-blur-sm animate-in fade-in duration-150"
     >
       <div className="absolute inset-0" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border-2 border-sky-300 dark:border-sky-800 overflow-hidden flex flex-col max-h-[92vh] text-slate-900 dark:text-white">
+      <div className="relative z-10 w-full max-w-2xl bg-[#26292E] rounded-3xl shadow-2xl border border-[#383D47] overflow-hidden flex flex-col max-h-[92vh] text-[#F4F5F7]">
         {/* Header */}
-        <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-sky-50/70 dark:bg-sky-950/30 shrink-0">
+        <div className="p-5 border-b border-[#383D47] flex items-center justify-between bg-[#1E2024] shrink-0">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <span className="w-10 h-10 rounded-2xl bg-[var(--accent-secondary)]/15 border border-[var(--accent-secondary)]/30 text-[var(--accent-secondary)] flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
             </span>
             <div>
-              <h3 className="text-base sm:text-lg font-black text-slate-950 dark:text-white leading-tight">
+              <h3 className="text-base sm:text-lg font-black text-[#F4F5F7] leading-tight">
                 Reforçar Orçamento do Mês ({state.currentMonth})
               </h3>
-              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+              <p className="text-xs font-medium text-[#9CA3AF]">
                 Amplie temporariamente o teto de categorias mantendo renda, metas base e % intactas.
               </p>
             </div>
@@ -264,7 +264,7 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
             type="button"
             onClick={onClose}
             aria-label="Fechar modal de reforço"
-            className="w-9 h-9 rounded-full hover:bg-slate-200/70 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 cursor-pointer"
+            className="w-9 h-9 rounded-full bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -274,7 +274,7 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
           {errorMsg && (
             <div
               role="alert"
-              className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-bold flex items-start gap-2"
+              className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-bold flex items-start gap-2"
             >
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
@@ -283,12 +283,12 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
 
           {/* 1. Source Selection */}
           <div className="space-y-2">
-            <label htmlFor="reinf-source-select" className="block text-[11px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
+            <label htmlFor="reinf-source-select" className="block text-[11px] font-black uppercase tracking-wider text-[#9CA3AF]">
               1. Origem Patrimonial Líquida
             </label>
 
             {eligibleList.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+              <div className="p-4 rounded-2xl bg-[#2F333A] border border-[#383D47] text-[#9CA3AF]">
                 Nenhuma origem elegível com saldo disponível no momento (resgate liquidado ou cofrinho com saldo positivo).
               </div>
             ) : (
@@ -305,7 +305,7 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                     setAmountInput((nextSource.remainingCents / 100).toFixed(2));
                   }
                 }}
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-white"
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-[#2F333A] border border-[#383D47] font-bold text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-primary)]"
               >
                 {eligibleList.map((src) => (
                   <option key={makeSourceKey(src)} value={makeSourceKey(src)}>
@@ -322,20 +322,20 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                   <div
                     key={makeSourceKey(blk)}
                     data-testid="blocked-reinforcement-source"
-                    className="p-2.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 flex items-center justify-between gap-2 text-[11px] opacity-85"
+                    className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-2 text-[11px]"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       <div className="min-w-0">
-                        <div className="font-black text-slate-800 dark:text-slate-200 truncate">
+                        <div className="font-black text-[#F4F5F7] truncate tabular-nums">
                           {blk.label} ({formatCurrency(blk.remainingR$)})
                         </div>
-                        <div className="text-amber-800 dark:text-amber-300 font-semibold">
+                        <div className="text-amber-300 font-semibold">
                           {blk.blockedReason || 'Aguardando liquidação para poder reforçar categorias.'}
                         </div>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-200/80 dark:bg-amber-900 text-amber-900 dark:text-amber-200 font-black text-[10px] shrink-0">
+                    <span className="text-amber-300 font-black text-[10px] shrink-0">
                       Aguardando liquidação
                     </span>
                   </div>
@@ -348,7 +348,7 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
           {selectedSource && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="reinf-amount-input" className="block text-[11px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                <label htmlFor="reinf-amount-input" className="block text-[11px] font-black uppercase tracking-wider text-[#9CA3AF] mb-1.5">
                   2. Valor do Reforço (R$)
                 </label>
                 <input
@@ -362,15 +362,15 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                     setAmountInput(e.target.value);
                     setErrorMsg('');
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 font-black text-base tabular-nums text-slate-900 dark:text-white"
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-[#2F333A] border border-[#383D47] font-black text-base tabular-nums text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-1 block">
+                <span className="text-[11px] text-[#9CA3AF] font-semibold mt-1 block tabular-nums">
                   Máximo líquido elegível: {formatCurrency(selectedSource.remainingR$)}
                 </span>
               </div>
 
               <div>
-                <label htmlFor="reinf-note-input" className="block text-[11px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                <label htmlFor="reinf-note-input" className="block text-[11px] font-black uppercase tracking-wider text-[#9CA3AF] mb-1.5">
                   Observação (Opcional)
                 </label>
                 <input
@@ -379,7 +379,7 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
                   placeholder="Ex: Reforço para viagem / reforma do mês"
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 font-semibold text-slate-900 dark:text-white"
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-[#2F333A] border border-[#383D47] font-semibold text-[#F4F5F7] placeholder:text-[#6B7280] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
             </div>
@@ -387,7 +387,7 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
 
           {/* 3. Distribution Mode & Target Categories */}
           <div className="space-y-3">
-            <span className="block text-[11px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
+            <span className="block text-[11px] font-black uppercase tracking-wider text-[#9CA3AF]">
               3. Modo de Distribuição
             </span>
 
@@ -400,8 +400,8 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                 }}
                 className={`py-2 px-3 rounded-xl font-black border text-xs transition-all cursor-pointer ${
                   mode === 'single_100'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    ? 'bg-[var(--accent-secondary)] text-[#F4F5F7] border-[var(--accent-secondary)]'
+                    : 'bg-[#2F333A] text-[#9CA3AF] border-[#383D47] hover:text-[#F4F5F7]'
                 }`}
               >
                 100% em uma categoria
@@ -414,8 +414,8 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                 }}
                 className={`py-2 px-3 rounded-xl font-black border text-xs transition-all cursor-pointer ${
                   mode === 'custom_percent'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    ? 'bg-[var(--accent-secondary)] text-[#F4F5F7] border-[var(--accent-secondary)]'
+                    : 'bg-[#2F333A] text-[#9CA3AF] border-[#383D47] hover:text-[#F4F5F7]'
                 }`}
               >
                 Porcentagem editável
@@ -425,8 +425,8 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                 onClick={handleSwitchToEqualSplit}
                 className={`py-2 px-3 rounded-xl font-black border text-xs transition-all cursor-pointer ${
                   mode === 'equal_split'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    ? 'bg-[var(--accent-secondary)] text-[#F4F5F7] border-[var(--accent-secondary)]'
+                    : 'bg-[#2F333A] text-[#9CA3AF] border-[#383D47] hover:text-[#F4F5F7]'
                 }`}
               >
                 Dividir igualmente
@@ -435,14 +435,14 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
 
             {mode === 'single_100' ? (
               <div>
-                <label htmlFor="reinf-single-category" className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                <label htmlFor="reinf-single-category" className="block text-[11px] font-bold text-[#9CA3AF] mb-1">
                   Categoria de destino (100%)
                 </label>
                 <select
                   id="reinf-single-category"
                   value={singleCategory}
                   onChange={(e) => setSingleCategory(e.target.value as CategoryKey)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-[#2F333A] border border-[#383D47] font-bold text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-primary)]"
                 >
                   {CANONICAL_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -461,16 +461,16 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                       key={cat}
                       className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2 ${
                         checked
-                          ? 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-300 dark:border-sky-800'
-                          : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700'
+                          ? 'bg-[var(--accent-secondary)]/15 border-[var(--accent-secondary)]/50'
+                          : 'bg-[#2F333A] border-[#383D47]'
                       }`}
                     >
-                      <label className="flex items-center gap-2 font-bold cursor-pointer">
+                      <label className="flex items-center gap-2 font-bold text-[#F4F5F7] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => handleToggleMultiCategory(cat)}
-                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          className="rounded border-[#383D47] bg-[#26292E] text-[var(--accent-secondary)] focus:ring-[var(--accent-secondary)]"
                         />
                         <span>{info?.emoji}</span>
                         <span>{info?.name || cat}</span>
@@ -489,9 +489,9 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                               setConfirmResidue(false);
                               setCustomPercentages((prev) => ({ ...prev, [cat]: e.target.value }));
                             }}
-                            className="w-20 px-2 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-right font-black tabular-nums"
+                            className="w-20 px-2 py-1 rounded-xl bg-[#26292E] border border-[#383D47] text-[#F4F5F7] text-right font-black tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
                           />
-                          <span className="font-bold text-slate-500">%</span>
+                          <span className="font-bold text-[#9CA3AF]">%</span>
                         </div>
                       )}
                     </div>
@@ -505,16 +505,16 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
           {preview?.requiresResidueConfirmation && (
             <div
               data-testid="residue-warning-banner"
-              className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-700 space-y-2.5 text-amber-950 dark:text-amber-100"
+              className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 text-amber-200"
             >
               <div className="flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-black">
-                    Soma {preview.distribution.totalPercentage.toFixed(2)}% • Resíduo de{' '}
+                  <div className="font-black text-amber-300 tabular-nums">
+                    Soma {preview.distribution.totalPercentage.toFixed(2)}% · Resíduo de{' '}
                     {preview.distribution.residualPercentage.toFixed(2)}% ({formatCurrency(preview.distribution.unallocatedCents / 100)} não alocados)
                   </div>
-                  <p className="text-[11px] font-medium mt-0.5">
+                  <p className="text-[11px] font-medium mt-0.5 text-[#9CA3AF]">
                     Escolha dividir igualmente em centavos exatos, ajustar para 100% ou confirmar explicitamente o resíduo restante na origem.
                   </p>
                 </div>
@@ -524,14 +524,14 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                 <button
                   type="button"
                   onClick={handleSwitchToEqualSplit}
-                  className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1E2024] font-black text-[11px] cursor-pointer"
                 >
                   Dividir igualmente (100%)
                 </button>
                 <button
                   type="button"
                   onClick={handleNormalizeCustomTo100}
-                  className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-400 text-amber-900 dark:text-amber-200 font-black text-[11px] cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-[#26292E] border border-amber-500/40 text-amber-300 font-black text-[11px] cursor-pointer hover:bg-[#2F333A]"
                 >
                   Ajustar soma para 100%
                 </button>
@@ -545,9 +545,9 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                     setConfirmResidue(e.target.checked);
                     if (e.target.checked) setErrorMsg('');
                   }}
-                  className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                  className="rounded border-amber-500/50 bg-[#26292E] text-amber-400 focus:ring-amber-400"
                 />
-                <span className="font-bold text-[11px]">
+                <span className="font-bold text-[11px] text-amber-300 tabular-nums">
                   Confirmar mesmo com resíduo não alocado ({formatCurrency(preview.distribution.unallocatedCents / 100)})
                 </span>
               </label>
@@ -558,27 +558,28 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
           {preview && (
             <div
               data-testid="reinforcement-live-preview"
-              className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border-2 border-sky-200 dark:border-sky-800 space-y-3"
+              className="p-4 rounded-2xl bg-[#2F333A] border border-[#383D47] space-y-3"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-2">
-                <div className="flex items-center gap-1.5 font-black text-slate-900 dark:text-white">
-                  <Info className="w-4 h-4 text-blue-600" />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#383D47] pb-2">
+                <div className="flex items-center gap-1.5 font-black text-[#F4F5F7]">
+                  <Info className="w-4 h-4 text-[var(--accent-secondary)]" />
                   <span>Prévia do Impacto ({preview.competence})</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-black text-[10px]">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
                     Renda do mês (inalterada): {formatCurrency(preview.totalIncomeUnchangedR$)}
                   </span>
+                  <span className="text-[#6B7280]">·</span>
                   {preview.isSourceReconciled ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-black text-[10px]">
+                    <span className="inline-flex items-center gap-1 text-[var(--accent-primary)] font-black text-[10px]">
                       <CheckCircle2 className="w-3 h-3" /> Conciliado
                     </span>
                   ) : preview.sourceEvidenceType === 'virtual_earmark' ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 font-black text-[10px]">
+                    <span className="inline-flex items-center gap-1 text-[var(--accent-secondary)] font-black text-[10px]">
                       <ShieldCheck className="w-3 h-3" /> Reserva em cofrinho
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-black text-[10px]">
+                    <span className="inline-flex items-center gap-1 text-amber-300 font-black text-[10px]">
                       <FileText className="w-3 h-3" /> Manual
                     </span>
                   )}
@@ -587,8 +588,8 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
 
               {(preview.verifiableCashStatus === 'unknown' || preview.verifiableCashStatus === 'partial') &&
                 preview.verifiableCashNotice && (
-                  <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] font-semibold text-amber-300 flex items-start gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
                     <span>{preview.verifiableCashNotice}</span>
                   </div>
                 )}
@@ -599,39 +600,39 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                     <div
                       key={row.category}
                       data-testid={`preview-row-${row.category}`}
-                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-4 gap-2 items-center"
+                      className="p-3 rounded-xl bg-[#26292E] border border-[#383D47] grid grid-cols-2 sm:grid-cols-4 gap-2 items-center"
                     >
                       <div>
-                        <div className="font-black text-slate-900 dark:text-white flex items-center gap-1">
+                        <div className="font-black text-[#F4F5F7] flex items-center gap-1">
                           <span>{row.categoryEmoji}</span>
                           <span>{row.categoryName}</span>
                         </div>
-                        <span className="text-[10px] font-semibold text-slate-500">
+                        <span className="text-[10px] font-semibold text-[#9CA3AF] tabular-nums">
                           % habitual intacta: {row.basePercentage}%
                         </span>
                       </div>
 
                       <div>
-                        <span className="text-[10px] text-slate-500 block font-bold">Base → Efetivo</span>
-                        <span className="font-black tabular-nums text-slate-900 dark:text-white">
+                        <span className="text-[10px] text-[#9CA3AF] block font-bold">Base → Efetivo</span>
+                        <span className="font-black tabular-nums text-[#F4F5F7]">
                           {formatCurrency(row.baseHabitualBudgetR$)} → {formatCurrency(row.newEffectiveBudgetR$)}
                         </span>
                       </div>
 
                       <div>
-                        <span className="text-[10px] text-sky-700 dark:text-sky-300 block font-bold">Reforço</span>
-                        <span className="font-black tabular-nums text-blue-700 dark:text-sky-300">
+                        <span className="text-[10px] text-[var(--accent-secondary)] block font-bold">Reforço</span>
+                        <span className="font-black tabular-nums text-[var(--accent-secondary)]">
                           +{formatCurrency(row.newReinforcementR$)} ({row.percentageApplied.toFixed(2)}%)
                         </span>
                       </div>
 
                       <div>
-                        <span className="text-[10px] text-slate-500 block font-bold">Saldo nominal</span>
+                        <span className="text-[10px] text-[#9CA3AF] block font-bold">Saldo nominal</span>
                         <span
                           className={`font-black tabular-nums ${
                             row.newNominalBalanceR$ < 0
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-emerald-700 dark:text-emerald-300'
+                              ? 'text-rose-400'
+                              : 'text-[var(--accent-primary)]'
                           }`}
                         >
                           {formatSignedCurrency(row.currentNominalBalanceR$)} → {formatSignedCurrency(row.newNominalBalanceR$)}
@@ -641,25 +642,25 @@ export const CategoryReinforcementModal: React.FC<CategoryReinforcementModalProp
                   ))}
                 </div>
               ) : (
-                <div className="text-rose-700 dark:text-rose-300 font-bold">
+                <div className="text-rose-400 font-bold">
                   {preview.error}
                 </div>
               )}
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#383D47]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold cursor-pointer"
+              className="px-4 py-2.5 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#9CA3AF] hover:text-[#F4F5F7] font-bold cursor-pointer transition-colors"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={!selectedSource || !preview?.ok}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black shadow-sm cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed text-[#1E2024] font-semibold shadow-sm cursor-pointer transition-all"
             >
               Confirmar Reforço Temporário
             </button>

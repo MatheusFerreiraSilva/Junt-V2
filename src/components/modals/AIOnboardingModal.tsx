@@ -9,6 +9,7 @@ import { useFinance } from '../../context/FinanceContext';
 import { authenticatedApi } from '../../lib/authenticatedApi';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { formatCurrency } from '../../utils/formatters';
+import { JuntoLogo } from '../JuntoLogo';
 
 interface AIOnboardingModalProps {
   isOpen: boolean;
@@ -161,22 +162,20 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
   };
 
   return (
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Planejar orçamento" tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Planejar orçamento" tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#1E2024]/80 backdrop-blur-sm animate-in fade-in duration-200">
       {/* Click outside backdrop */}
       <div className="absolute inset-0" onClick={onClose} />
 
-      <div className="relative z-10 w-full max-w-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="relative z-10 w-full max-w-2xl bg-[#26292E] text-[#F4F5F7] rounded-3xl shadow-2xl border border-[#383D47] overflow-hidden flex flex-col max-h-[92vh]">
         {/* Modal Top Header */}
-        <div className="flex items-center justify-between px-5 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-emerald-500 text-white flex items-center justify-center text-xl shadow-md shrink-0">
-              ✨
-            </span>
+        <div className="flex items-center justify-between px-5 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-[#383D47] bg-[#1E2024]/60 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <JuntoLogo size="lg" animation="float" />
             <div className="min-w-0">
-              <h3 className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base font-display truncate">
+              <h3 className="font-extrabold text-[#F4F5F7] text-sm sm:text-base font-display truncate">
                 Vamos organizar seu orçamento
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-[11px] text-[#9CA3AF] truncate">
                 Divisão automática das telas e porcentagens
               </p>
             </div>
@@ -184,7 +183,7 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
 
           <button
             onClick={onClose}
-            className="w-10 h-10 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors shrink-0"
+            className="w-10 h-10 rounded-2xl bg-[#2F333A] hover:bg-[#383D47] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] transition-colors shrink-0 cursor-pointer"
             aria-label="Fechar"
           >
             <X className="w-5 h-5 stroke-[2.5]" />
@@ -197,88 +196,88 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
           {step === 1 && (
             <div className="space-y-5 animate-in fade-in">
               <div className="space-y-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
                   Passo 1 de 3 · Identificação e Rendas
                 </span>
-                <h4 className="text-lg font-bold text-slate-900 dark:text-white font-display">
+                <h4 className="text-lg font-bold text-[#F4F5F7] font-display">
                   Quem é o casal e quais são as rendas líquidas?
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-[#9CA3AF]">
                   A IA usará esses valores para calcular os limites individuais e conjuntos.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Partner 1 */}
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
                   <div className="flex items-center gap-2">
                     <span className="text-lg">👩</span>
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <span className="text-xs font-bold text-[#F4F5F7]">
                       Pessoa 1
                     </span>
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-500 block mb-1">Nome de Exibição</label>
+                    <label className="text-[11px] text-[#9CA3AF] block mb-1">Nome de Exibição</label>
                     <input
                       type="text"
                       value={partner1Name}
                       onChange={e => setPartner1Name(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold"
+                      className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-500 block mb-1">Renda Líquida Mensal (R$)</label>
+                    <label className="text-[11px] text-[#9CA3AF] block mb-1">Renda Líquida Mensal (R$)</label>
                     <input
                       type="number"
                       step="100"
                       value={partner1Income}
                       onChange={e => setPartner1Income(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold"
+                      className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold tabular-nums"
                     />
                   </div>
                 </div>
 
                 {/* Partner 2 */}
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
                   <div className="flex items-center gap-2">
                     <span className="text-lg">👨</span>
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <span className="text-xs font-bold text-[#F4F5F7]">
                       Pessoa 2
                     </span>
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-500 block mb-1">Nome de Exibição</label>
+                    <label className="text-[11px] text-[#9CA3AF] block mb-1">Nome de Exibição</label>
                     <input
                       type="text"
                       value={partner2Name}
                       onChange={e => setPartner2Name(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold"
+                      className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-500 block mb-1">Renda Líquida Mensal (R$)</label>
+                    <label className="text-[11px] text-[#9CA3AF] block mb-1">Renda Líquida Mensal (R$)</label>
                     <input
                       type="number"
                       step="100"
                       value={partner2Income}
                       onChange={e => setPartner2Income(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold"
+                      className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold tabular-nums"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Total Income Preview */}
-              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 flex items-center justify-between">
+              <div className="p-4 rounded-2xl bg-[var(--accent-primary)]/10 border border-[var(--accent-primary)]/30 flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200 block">
+                  <span className="text-xs font-bold text-[#F4F5F7] block">
                     Renda Líquida Conjunta Calculada
                   </span>
-                  <span className="text-xs text-emerald-700 dark:text-emerald-300">
+                  <span className="text-xs text-[#9CA3AF]">
                     Soma de {partner1Name} + {partner2Name}
                   </span>
                 </div>
-                <span className="text-2xl font-black text-emerald-900 dark:text-emerald-100 font-display tabular-nums">
+                <span className="text-2xl font-black text-[var(--accent-primary)] font-display tabular-nums">
                   {formatCurrency(totalRenda)}
                 </span>
               </div>
@@ -287,7 +286,7 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="btn-primary-accent flex items-center gap-2 px-6 py-2.5 rounded-2xl text-white font-extrabold text-xs shadow-md"
+                  className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold text-xs cursor-pointer"
                 >
                   <span>Próximo Passo</span>
                   <ArrowRight className="w-4 h-4" />
@@ -296,28 +295,28 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
             </div>
           )}
 
-          {analysisError && <p role="alert" className="mx-6 p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-sm">{analysisError}</p>}
+          {analysisError && <p role="alert" className="mx-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">{analysisError}</p>}
           {/* STEP 2: MOMENTO DE VIDA & MORADIA */}
           {step === 2 && (
             <div className="space-y-5 animate-in fade-in">
               <div className="space-y-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
                   Passo 2 de 3 · Momento de Vida & Moradia
                 </span>
-                <h4 className="text-lg font-bold text-slate-900 dark:text-white font-display">
+                <h4 className="text-lg font-bold text-[#F4F5F7] font-display">
                   Como é a situação da casa de vocês hoje?
                 </h4>
               </div>
 
               <div className="space-y-4 text-xs">
                 <div className="space-y-1.5">
-                  <label className="font-bold text-slate-700 dark:text-slate-300">
+                  <label className="font-bold text-[#9CA3AF]">
                     Fase Atual do Casal
                   </label>
                   <select
                     value={lifeStage}
                     onChange={e => setLifeStage(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold"
                   >
                     <option value="Recém-casados montando casa / apartamento">🏠 Recém-casados montando casa / apartamento</option>
                     <option value="Médicos em residência / plantões">🏥 Médicos em residência / plantões</option>
@@ -328,7 +327,7 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="font-bold text-slate-700 dark:text-slate-300">
+                    <label className="font-bold text-[#9CA3AF]">
                       Situação de Moradia
                     </label>
                     <input
@@ -336,31 +335,31 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                       placeholder="Ex: Aluguel + Condomínio Jardins"
                       value={housingSituation}
                       onChange={e => setHousingSituation(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder:text-[#6B7280] text-xs font-bold"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-slate-700 dark:text-slate-300">
+                    <label className="font-bold text-[#9CA3AF]">
                       Estimativa de Custos de Moradia (R$)
                     </label>
                     <input
                       type="number"
                       value={estimatedRent}
                       onChange={e => setEstimatedRent(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold tabular-nums"
                     />
                   </div>
                 </div>
 
                 {/* Fase Inicial / Casa Nova Toggle */}
-                <div className="p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex items-center justify-between gap-4">
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-4">
                   <div>
-                    <div className="flex items-center gap-1.5 text-amber-900 dark:text-amber-200 font-bold">
+                    <div className="flex items-center gap-1.5 text-amber-300 font-bold">
                       <span>🏠</span>
                       <span>Vocês estão na Fase Inicial / Mobiliando Casa?</span>
                     </div>
-                    <p className="text-[11px] text-amber-800/80 dark:text-amber-300 mt-0.5">
+                    <p className="text-[11px] text-[#9CA3AF] mt-0.5">
                       Se ativado, a IA ajusta o teto de parcelas para 20% da renda temporariamente.
                     </p>
                   </div>
@@ -372,7 +371,7 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                       onChange={e => setIsInitialHomePhase(e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-amber-500"></div>
+                    <div className="w-11 h-6 bg-[#2F333A] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-[#F4F5F7] after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#F4F5F7] after:border-[#383D47] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
                   </label>
                 </div>
               </div>
@@ -381,14 +380,14 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#9CA3AF] hover:text-[#F4F5F7] bg-[#2F333A] border border-[#383D47] cursor-pointer"
                 >
                   Voltar
                 </button>
                 <button
                   type="button"
                   onClick={() => setStep(3)}
-                  className="btn-primary-accent flex items-center gap-2 px-6 py-2.5 rounded-2xl text-white font-extrabold text-xs shadow-md"
+                  className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold text-xs cursor-pointer"
                 >
                   <span>Próximo Passo</span>
                   <ArrowRight className="w-4 h-4" />
@@ -401,23 +400,23 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
           {step === 3 && (
             <div className="space-y-5 animate-in fade-in">
               <div className="space-y-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
                   Passo 3 de 3 · Estilo de Vida & Prioridades
                 </span>
-                <h4 className="text-lg font-bold text-slate-900 dark:text-white font-display">
+                <h4 className="text-lg font-bold text-[#F4F5F7] font-display">
                   Quais são as principais prioridades financeiras?
                 </h4>
               </div>
 
               <div className="space-y-4 text-xs">
                 <div className="space-y-1.5">
-                  <label className="font-bold text-slate-700 dark:text-slate-300">
+                  <label className="font-bold text-[#9CA3AF]">
                     Alimentação & Rotina
                   </label>
                   <select
                     value={diningStyle}
                     onChange={e => setDiningStyle(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold"
                   >
                     <option value="Equilibrado com pedidos de delivery e jantares fora">🍽️ Equilibrado com pedidos de delivery e jantares fora</option>
                     <option value="Muitos pedidos de iFood e refeições rápidas nos plantões">🛵 Muitos pedidos de iFood e refeições rápidas nos plantões</option>
@@ -426,13 +425,13 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-bold text-slate-700 dark:text-slate-300">
+                  <label className="font-bold text-[#9CA3AF]">
                     Objetivo Principal do Momento
                   </label>
                   <select
                     value={mainGoal}
                     onChange={e => setMainGoal(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold"
                   >
                     <option value="Construir reserva rápida e investir sem abrir mão da qualidade de vida">🛡️ Construir reserva de emergência rápida (Proteção)</option>
                     <option value="Comprar móveis e eletrodomésticos sem fazer dívidas pesadas">🛋️ Comprar móveis e eletrodomésticos sem dívidas pesadas</option>
@@ -442,7 +441,7 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-bold text-slate-700 dark:text-slate-300">
+                  <label className="font-bold text-[#9CA3AF]">
                     Algum detalhe especial ou meta específica? (Opcional)
                   </label>
                   <textarea
@@ -450,7 +449,7 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                     placeholder="Ex: Queremos trocar de carro em 1 ano e fazer um congresso em setembro..."
                     value={specialNotes}
                     onChange={e => setSpecialNotes(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-medium"
+                    className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder:text-[#6B7280] text-xs font-medium"
                   />
                 </div>
               </div>
@@ -459,38 +458,35 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#9CA3AF] hover:text-[#F4F5F7] bg-[#2F333A] border border-[#383D47] cursor-pointer"
                 >
                   Voltar
                 </button>
                 <button
                   type="button"
                   onClick={handleRunAIAnalysis}
-                  className="btn-primary-accent flex items-center gap-2 px-6 py-3 rounded-2xl text-white font-extrabold text-xs shadow-lg active:scale-95 transition-all"
+                  className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold text-xs active:scale-95 transition-all cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <Sparkles className="w-4 h-4" />
                   <span>Gerar planejamento</span>
                 </button>
               </div>
             </div>
           )}
 
-          <p className="px-6 py-2 text-[11px] text-slate-500 leading-relaxed">Seu resumo pode ser processado pelo Gemini, serviço externo de IA. Notas livres não são enviadas ao provedor. Não inclua dados clínicos ou de pacientes.</p>
+          <p className="px-6 py-2 text-[11px] text-[#9CA3AF] leading-relaxed">Seu resumo pode ser processado pelo Gemini, serviço externo de IA. Notas livres não são enviadas ao provedor. Não inclua dados clínicos ou de pacientes.</p>
           {/* STEP 4: IA CARREGANDO */}
           {step === 4 && (
             <div className="py-12 text-center space-y-4">
-              <div className="relative w-16 h-16 mx-auto flex items-center justify-center">
-                <div className="absolute inset-0 rounded-full bg-emerald-500/20 animate-ping" />
-                <div className="w-14 h-14 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-2xl font-bold shadow-lg">
-                  ✨
-                </div>
+              <div className="mx-auto flex items-center justify-center">
+                <JuntoLogo size="xl" variant="mono-mint" animation="spin-slow" />
               </div>
 
               <div className="space-y-1">
-                <h4 className="text-base font-bold text-slate-900 dark:text-white font-display">
+                <h4 className="text-base font-bold text-[#F4F5F7] font-display">
                   A IA está interpretando o estilo financeiro do casal...
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                <p className="text-xs text-[#9CA3AF] max-w-sm mx-auto">
                   Calculando pisos inegociáveis, porcentagens ideais e calibrando a proteção do casal.
                 </p>
               </div>
@@ -500,98 +496,92 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
           {/* STEP 5: RESULTADO E DIAGNÓSTICO DA IA */}
           {step === 5 && aiResult && (
             <div className="space-y-5 animate-in fade-in">
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-transparent border border-emerald-300 dark:border-emerald-800/80 space-y-2">
-                <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-sm">
-                  <Sparkles className="w-4 h-4 text-emerald-600" />
+              <div className="p-4 rounded-2xl bg-[var(--accent-primary)]/10 border border-[var(--accent-primary)]/30 space-y-2">
+                <div className="flex items-center gap-2 text-[var(--accent-primary)] font-bold text-sm">
+                  <Sparkles className="w-4 h-4" />
                   <span>{aiResult.source === 'ai' ? 'Planejamento com apoio de IA' : 'Planejamento por regras locais'}</span>
                 </div>
-                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-[#F4F5F7] leading-relaxed">
                   {aiResult.diagnosisSummary}
-                  {aiResult.source === 'heuristic' && <span className="block mt-2 text-xs font-semibold">Esta proposta usa regras determinísticas. Não houve análise bem-sucedida de IA.</span>}
+                  {aiResult.source === 'heuristic' && <span className="block mt-2 text-xs font-semibold text-[#9CA3AF]">Esta proposta usa regras determinísticas. Não houve análise bem-sucedida de IA.</span>}
                 </p>
               </div>
 
               {/* Proposed Percentages & Floors Breakdown */}
               <div className="space-y-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#9CA3AF] block">
                   Divisão Recomendada das Porcentagens e Pisos:
                 </span>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-                  {/* Moradia */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  <div className="p-3 rounded-xl bg-[#1E2024] border border-[#383D47] space-y-1">
+                    <span className="text-[11px] font-bold text-[#F4F5F7] block">
                       🏠 Moradia
                     </span>
-                    <div className="text-base font-black text-emerald-600 dark:text-emerald-400">
+                    <div className="text-base font-black text-[var(--accent-primary)] tabular-nums">
                       {aiResult.recommendedPercentages.moradia}%
                     </div>
-                    <span className="text-[10px] text-slate-400 font-semibold block">
+                    <span className="text-[10px] text-[#9CA3AF] font-semibold block tabular-nums">
                       Piso: {formatCurrency(aiResult.recommendedFloors.moradia)}
                     </span>
                   </div>
 
-                  {/* Comida */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  <div className="p-3 rounded-xl bg-[#1E2024] border border-[#383D47] space-y-1">
+                    <span className="text-[11px] font-bold text-[#F4F5F7] block">
                       🍽️ Comida
                     </span>
-                    <div className="text-base font-black text-sky-600 dark:text-sky-400">
+                    <div className="text-base font-black text-[var(--accent-secondary)] tabular-nums">
                       {aiResult.recommendedPercentages.comida}%
                     </div>
-                    <span className="text-[10px] text-slate-400 font-semibold block">
+                    <span className="text-[10px] text-[#9CA3AF] font-semibold block tabular-nums">
                       Piso: {formatCurrency(aiResult.recommendedFloors.comida)}
                     </span>
                   </div>
 
-                  {/* Lazer */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  <div className="p-3 rounded-xl bg-[#1E2024] border border-[#383D47] space-y-1">
+                    <span className="text-[11px] font-bold text-[#F4F5F7] block">
                       🎮 Lazer
                     </span>
-                    <div className="text-base font-black text-purple-600 dark:text-purple-400">
+                    <div className="text-base font-black text-[#F4F5F7] tabular-nums">
                       {aiResult.recommendedPercentages.lazer}%
                     </div>
-                    <span className="text-[10px] text-slate-400 font-semibold block">
+                    <span className="text-[10px] text-[#9CA3AF] font-semibold block">
                       Sem piso (flexível)
                     </span>
                   </div>
 
-                  {/* Proteção */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  <div className="p-3 rounded-xl bg-[#1E2024] border border-[#383D47] space-y-1">
+                    <span className="text-[11px] font-bold text-[#F4F5F7] block">
                       🛡️ Proteção
                     </span>
-                    <div className="text-base font-black text-rose-600 dark:text-rose-400">
+                    <div className="text-base font-black text-rose-400 tabular-nums">
                       {aiResult.recommendedPercentages.protecao}%
                     </div>
-                    <span className="text-[10px] text-slate-400 font-semibold block">
+                    <span className="text-[10px] text-[#9CA3AF] font-semibold block tabular-nums">
                       Piso: {formatCurrency(aiResult.recommendedFloors.protecao)}
                     </span>
                   </div>
 
-                  {/* Profissional */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  <div className="p-3 rounded-xl bg-[#1E2024] border border-[#383D47] space-y-1">
+                    <span className="text-[11px] font-bold text-[#F4F5F7] block">
                       📚 Profissional
                     </span>
-                    <div className="text-base font-black text-amber-600 dark:text-amber-400">
+                    <div className="text-base font-black text-amber-400 tabular-nums">
                       {aiResult.recommendedPercentages.profissional}%
                     </div>
-                    <span className="text-[10px] text-slate-400 font-semibold block">
+                    <span className="text-[10px] text-[#9CA3AF] font-semibold block tabular-nums">
                       Piso: {formatCurrency(aiResult.recommendedFloors.profissional)}
                     </span>
                   </div>
 
-                  {/* Investimentos */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                  <div className="p-3 rounded-xl bg-[#1E2024] border border-[#383D47] space-y-1">
+                    <span className="text-[11px] font-bold text-[#F4F5F7] block">
                       🔓 Investimentos
                     </span>
-                    <div className="text-base font-black text-indigo-600 dark:text-indigo-400">
+                    <div className="text-base font-black text-[var(--accent-primary)] tabular-nums">
                       {aiResult.recommendedPercentages.investimentos}%
                     </div>
-                    <span className="text-[10px] text-slate-400 font-semibold block">
+                    <span className="text-[10px] text-[#9CA3AF] font-semibold block tabular-nums">
                       Piso: {aiResult.recommendedFloors.investimentos}% da renda
                     </span>
                   </div>
@@ -599,14 +589,14 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
               </div>
 
               {/* Custom Pointers */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-                <span className="font-bold text-slate-900 dark:text-white block">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-2 text-xs">
+                <span className="font-bold text-[#F4F5F7] block">
                   Pontos para revisar:
                 </span>
-                <ul className="space-y-1 text-slate-600 dark:text-slate-300">
+                <ul className="space-y-1 text-[#9CA3AF]">
                   {aiResult.customPointers.map((ptr, idx) => (
                     <li key={idx} className="flex items-start gap-2">
-                      <span className="text-emerald-500 font-bold">•</span>
+                      <span className="text-[var(--accent-primary)] font-bold">•</span>
                       <span>{ptr}</span>
                     </li>
                   ))}
@@ -617,14 +607,14 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
                 <button
                   type="button"
                   onClick={() => setStep(3)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#9CA3AF] hover:text-[#F4F5F7] bg-[#2F333A] border border-[#383D47] cursor-pointer"
                 >
                   Ajustar Respostas
                 </button>
                 <button
                   type="button"
                   onClick={handleApplyAISettings}
-                  className="btn-primary-accent flex items-center gap-2 px-6 py-3 rounded-2xl text-white font-extrabold text-xs shadow-lg active:scale-95 transition-all"
+                  className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] font-semibold text-xs active:scale-95 transition-all cursor-pointer"
                 >
                   <Check className="w-4 h-4 stroke-[3]" />
                   <span>Aplicar este planejamento</span>
