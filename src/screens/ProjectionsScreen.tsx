@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useMemo } from 'react';
-import { Sparkles, Shield, Activity, Layers } from 'lucide-react';
+import { Sparkles, Shield, Activity, Layers, Calculator, Clock } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { BigPurchaseSimulatorModal } from '../components/modals/BigPurchaseSimulatorModal';
 import { formatCurrency, formatCompactCurrency } from '../utils/formatters';
 import { selectAnnualYield, selectTotalProtectedAssets } from '../utils/domainSelectors';
 
@@ -17,6 +18,7 @@ export const ProjectionsScreen: React.FC = () => {
 
   const [extraMonthlyDeposit, setExtraMonthlyDeposit] = useState<number>(0);
   const [selectedHorizon, setSelectedHorizon] = useState<number>(10);
+  const [isBigPurchaseOpen, setIsBigPurchaseOpen] = useState<boolean>(false);
 
   const mandatoryDeposit = waterfallResult.mandatoryGoal.mandatoryGoalAmount;
   const baseMonthlyContribution =
@@ -219,8 +221,58 @@ export const ProjectionsScreen: React.FC = () => {
               {investmentRouting.goalAllocations.length} meta(s)
             </span>
           </div>
+
+          {(() => {
+            const shieldPace =
+              investmentRouting.byPillar.shield + shieldMetrics.estimatedMonthlyYield;
+            const monthsToFullTank = shieldMetrics.isTankFull
+              ? 0
+              : shieldPace > 0
+              ? Math.ceil(shieldMetrics.missingToTargetAmount / shieldPace)
+              : null;
+            return (
+              <div className="p-3 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="flex items-center gap-1.5 font-semibold text-[#9CA3AF]">
+                  <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  Previsão para Tanque Cheio ({shieldMetrics.shieldTargetMonths}m)
+                </span>
+                <strong className="font-bold text-[var(--accent-primary)] tabular-nums">
+                  {shieldMetrics.isTankFull
+                    ? '100% Completo Hoje'
+                    : monthsToFullTank !== null
+                    ? `${monthsToFullTank} ${monthsToFullTank === 1 ? 'mês' : 'meses'} (ritmo de ${formatCurrency(shieldPace)}/mês)`
+                    : 'Defina aporte mensal no Escudo'}
+                </strong>
+              </div>
+            );
+          })()}
         </section>
       </div>
+
+      {/* Big Purchase Simulator Shortcut Card */}
+      <section className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Calculator className="w-5 h-5 text-[var(--accent-secondary)]" />
+            <h3 className="font-bold text-[#F4F5F7] text-base font-display">
+              Simulador de Grandes Compras (Carro, Imóvel, Viagem)
+            </h3>
+          </div>
+          <p className="text-xs text-[#9CA3AF] tabular-nums">
+            Teste parcelas, custos invisíveis e entrada usando sua Gordura Aproveitável de{' '}
+            <strong className="text-[#F4F5F7]">{formatCurrency(shieldMetrics.usableFatAmount)}</strong> sem furar o Chão de {shieldMetrics.shieldFloorMonths}m.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsBigPurchaseOpen(true)}
+          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] text-[#1E2024] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90"
+        >
+          <Calculator className="w-4 h-4" />
+          <span>Abrir Simulador &ldquo;Posso Comprar?&rdquo;</span>
+        </button>
+      </section>
 
       {/* Horizon Selector */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -372,6 +424,11 @@ export const ProjectionsScreen: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <BigPurchaseSimulatorModal
+        isOpen={isBigPurchaseOpen}
+        onClose={() => setIsBigPurchaseOpen(false)}
+      />
     </div>
   );
 };

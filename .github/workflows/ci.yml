@@ -48,8 +48,8 @@ jobs:
       - name: Firestore rules (emulator only)
         run: npx firebase emulators:exec --only firestore --project demo-junto-rules "npx vitest run --config vitest.rules.config.ts"
 
-      - name: Build client and server
-        run: npm run build:all
+      - name: Build client
+        run: npm run build
 
       - name: Production smoke (no external services)
         run: node scripts/smoke-production.mjs

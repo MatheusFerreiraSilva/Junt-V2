@@ -10,7 +10,6 @@ import { FinanceProvider, useFinance } from '../../context/FinanceContext';
 import { GoalsScreen } from '../../screens/GoalsScreen';
 import { CoupleHubScreen } from '../../screens/CoupleHubScreen';
 import { TransactionHistoryScreen } from '../../screens/TransactionHistoryScreen';
-import { MonthlyDepositGuideModal } from '../../components/MonthlyDepositGuideModal';
 import {
   executeBlockTransferCommand,
   executeGoalAdjustmentCommand,
@@ -267,7 +266,6 @@ const Stage09ProductionHarness: React.FC = () => {
       <GoalsScreen />
       <CoupleHubScreen />
       <TransactionHistoryScreen onOpenExpenseModal={() => {}} />
-      <MonthlyDepositGuideModal isOpen={true} onClose={() => {}} />
     </div>
   );
 };

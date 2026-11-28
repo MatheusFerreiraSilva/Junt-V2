@@ -496,6 +496,7 @@ export function computeCycleInputsFromWorkspace(params: {
     currentShieldBalance: shieldGoalBalance,
     shieldFloorMonths: config.shieldFloorMonths,
     shieldTargetMonths: config.shieldTargetMonths,
+    monthlyNetYieldRate: config.monthlyNetYieldRate,
   });
 
   const investmentRouting = routeMonthlyInvestments({

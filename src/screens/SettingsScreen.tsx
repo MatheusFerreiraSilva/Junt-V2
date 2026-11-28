@@ -63,6 +63,7 @@ import {
   parseFinancialParametersBackup,
   type CoupleHeaderSyncKey,
 } from '../lib/coupleSnapshot';
+import { routeMonthlyInvestments } from '../domain/shieldEngine';
 
 class AvatarSettingsBoundary extends React.Component<
   { children: React.ReactNode },
@@ -121,6 +122,7 @@ export const SettingsScreen: React.FC = () => {
     updatePushSettings,
     householdConfig,
     v23Preferences,
+    v23Goals,
     shieldMetrics,
     waterfallResult,
     saveHouseholdConfig,
@@ -274,6 +276,16 @@ export const SettingsScreen: React.FC = () => {
   const [shieldTargetMonthsInput, setShieldTargetMonthsInput] = useState(
     String(householdConfig.shieldTargetMonths)
   );
+  const [monthlyNetYieldPctInput, setMonthlyNetYieldPctInput] = useState(
+    ((householdConfig.monthlyNetYieldRate ?? 0.0085) * 100).toFixed(2)
+  );
+  const [goalWeightsDraft, setGoalWeightsDraft] = useState<Record<string, number>>(() => {
+    const map: Record<string, number> = {};
+    for (const rule of householdConfig.goalAllocationRules || []) {
+      if (rule?.goalId) map[rule.goalId] = rule.weight;
+    }
+    return map;
+  });
   const [reserveMonths, setReserveMonths] = useState<string>(
     String(state.profile.emergencyReserveMonthsTarget ?? 6)
   );
@@ -659,9 +671,25 @@ export const SettingsScreen: React.FC = () => {
 
     const floorM = Math.max(1, Math.min(24, parseInt(shieldFloorMonthsInput, 10) || 4));
     const targetM = Math.max(floorM, Math.min(36, parseInt(shieldTargetMonthsInput, 10) || 10));
+    const netYieldRate = Math.max(
+      0,
+      Math.min(0.25, (parseFloat(monthlyNetYieldPctInput.replace(',', '.')) || 0) / 100)
+    );
+    const nextAllocationRules = v23Goals
+      .filter((g) => Boolean(g.id))
+      .map((g) => ({
+        goalId: g.id!,
+        weight: Math.max(
+          0,
+          Math.min(1000, goalWeightsDraft[g.id!] ?? g.autoAllocateWeight ?? 25)
+        ),
+      }));
+
     await saveHouseholdConfig({
       shieldFloorMonths: floorM,
       shieldTargetMonths: targetM,
+      monthlyNetYieldRate: netYieldRate,
+      goalAllocationRules: nextAllocationRules,
     });
 
     setSaveSuccessMsg(true);
@@ -2272,7 +2300,118 @@ export const SettingsScreen: React.FC = () => {
                   className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] focus:border-[var(--accent-primary)] focus:outline-none text-sm font-bold tabular-nums"
                 />
               </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <label
+                  htmlFor="settings-monthly-net-yield"
+                  className="text-xs font-bold text-[#9CA3AF] block"
+                >
+                  Rendimento Líquido do Escudo (% a.m.)
+                </label>
+                <input
+                  id="settings-monthly-net-yield"
+                  type="number"
+                  min="0"
+                  max="25"
+                  step="0.05"
+                  value={monthlyNetYieldPctInput}
+                  onChange={(e) => setMonthlyNetYieldPctInput(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] focus:border-[var(--accent-primary)] focus:outline-none text-sm font-bold tabular-nums"
+                />
+              </div>
             </div>
+
+            {/* Distribuidor Visual dos 10% Obrigatórios */}
+            {(() => {
+              const previewRules = v23Goals
+                .filter((g) => Boolean(g.id))
+                .map((g) => ({
+                  goalId: g.id!,
+                  weight: Math.max(0, goalWeightsDraft[g.id!] ?? g.autoAllocateWeight ?? 25),
+                }));
+              const sampleAmount = Math.max(
+                1000,
+                waterfallResult.mandatoryGoal.mandatoryGoalAmount || 0
+              );
+              const beforeFull = routeMonthlyInvestments({
+                mandatoryGoalAmount: sampleAmount,
+                goals: v23Goals,
+                shieldMetrics: { ...shieldMetrics, isTankFull: false, missingToTargetAmount: sampleAmount * 10 },
+                goalAllocationRules: previewRules,
+              });
+              const afterFull = routeMonthlyInvestments({
+                mandatoryGoalAmount: sampleAmount,
+                goals: v23Goals,
+                shieldMetrics: { ...shieldMetrics, isTankFull: true, missingToTargetAmount: 0 },
+                goalAllocationRules: previewRules,
+              });
+
+              return (
+                <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h5 className="font-bold text-[#F4F5F7]">
+                        Distribuidor Visual dos 10% Obrigatórios
+                      </h5>
+                      <p className="text-[#9CA3AF] mt-0.5">
+                        Ajuste os pesos entre Escudo, Sonhos e Patrimônio. Ao atingir {shieldTargetMonthsInput || 10}m, o sistema corta o Escudo automaticamente.
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
+                      Base: {formatCurrency(sampleAmount)}/mês
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {v23Goals.map((g) => {
+                      const gid = g.id || g.title;
+                      const weight = goalWeightsDraft[gid] ?? g.autoAllocateWeight ?? 25;
+                      const allocBefore = beforeFull.goalAllocations.find((a) => a.goalId === gid)?.amount ?? 0;
+                      const allocAfter = afterFull.goalAllocations.find((a) => a.goalId === gid)?.amount ?? 0;
+                      return (
+                        <div key={gid} className="p-3 rounded-xl bg-[#26292E] border border-[#383D47] space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-[#F4F5F7]">
+                              {g.title}{' '}
+                              <span className="text-[#9CA3AF] font-normal">
+                                ({g.pillar === 'shield' ? 'Escudo' : g.pillar === 'dreams' ? 'Sonhos' : 'Patrimônio'})
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-3 tabular-nums text-[11px]">
+                              <span className="text-[#9CA3AF]">
+                                Enchendo Escudo: <strong className="text-[#F4F5F7]">{formatCurrency(allocBefore)}</strong>
+                              </span>
+                              <span className="text-[var(--accent-primary)]">
+                                Tanque Cheio: <strong>{formatCurrency(allocAfter)}</strong>
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="range"
+                              min="0"
+                              max="100"
+                              value={Math.min(100, Math.max(0, weight))}
+                              onChange={(e) =>
+                                setGoalWeightsDraft((prev) => ({
+                                  ...prev,
+                                  [gid]: parseInt(e.target.value, 10) || 0,
+                                }))
+                              }
+                              aria-label={`Peso de ${g.title}`}
+                              className="flex-1 accent-[var(--accent-primary)]"
+                            />
+                            <span className="w-12 text-right font-bold tabular-nums text-[#F4F5F7]">
+                              Peso {weight}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Backup dos parâmetros patrimoniais */}
             <div className="p-4 rounded-2xl bg-[#2F333A] border border-[#383D47] space-y-3 text-xs text-[#F4F5F7]">

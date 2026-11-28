@@ -1,10 +1,4 @@
-import { BoostTransfer, CategoryKey, ExpenseItem, SurplusRouting } from '../types/finance';
-import {
-  calculateClosingLedgers,
-  roundMoney,
-  type ClosingLedgersResult,
-  type PartnerWalletInput,
-} from '../domain/waterfallEngine';
+import { CategoryKey, ExpenseItem } from '../types/finance';
 import { CATEGORY_PRESENTATION_META } from './occurrenceProjection';
 
 export interface DuplicateGroup {
@@ -14,46 +8,6 @@ export interface DuplicateGroup {
   reason: string;
   amount: number;
   date: string;
-}
-
-export interface SinglePoolReconciliationInput {
-  totalAvailableCash: number;
-  mandatoryGoalAmount: number;
-  actualStructureTotal: number;
-  unlockedAllowanceA: number;
-  unlockedAllowanceB: number;
-  previousMonthCarryOver?: number;
-  safeAllowancePool?: number;
-  allowanceFloor?: number;
-  sharedAllowanceExpensesTotal?: number;
-  boostTransfers?: BoostTransfer[];
-  partnerA?: PartnerWalletInput;
-  partnerB?: PartnerWalletInput;
-  surplusRouting?: SurplusRouting;
-}
-
-export interface SinglePoolReconciliationResult extends ClosingLedgersResult {
-  /**
-   * No modelo Caixa Único + Mesada Híbrida v2.3 não existe dívida nem acerto 50/50 entre parceiros.
-   */
-  partnerDebtBalance: 0;
-  settlementRequired: false;
-}
-
-/**
- * Reconciliação canônica v2.3 sob Caixa Único + Mesada Híbrida (`Só Minha` vs `Dos Dois`).
- * Substitui integralmente o antigo cálculo de rateio/dívida entre parceiros.
- */
-export function reconcileSinglePoolV23(
-  input: SinglePoolReconciliationInput
-): SinglePoolReconciliationResult {
-  const ledgers = calculateClosingLedgers(input);
-  return {
-    ...ledgers,
-    closingSurplus: roundMoney(ledgers.closingSurplus),
-    partnerDebtBalance: 0,
-    settlementRequired: false,
-  };
 }
 
 export interface PredictiveBurnAlert {

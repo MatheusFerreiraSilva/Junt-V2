@@ -62,7 +62,7 @@ service cloud.firestore {
           'id', 'memberUids', 'memberTaxIds', 'cycleStartDay', 'mandatoryGoalRate',
           'housingCapRate', 'structureCapRate', 'installmentCapMin', 'installmentCapMax',
           'installmentCapTarget', 'allowanceFloor', 'allowanceCap', 'shieldFloorMonths',
-          'shieldTargetMonths', 'defaultShiftTaxRate', 'goalAllocationRules'
+          'shieldTargetMonths', 'monthlyNetYieldRate', 'defaultShiftTaxRate', 'goalAllocationRules'
         ])
         && (!('id' in data) || isValidId(data.id))
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2
@@ -81,6 +81,7 @@ service cloud.firestore {
         && data.allowanceCap >= data.allowanceFloor
         && data.shieldFloorMonths is number && data.shieldFloorMonths >= 0 && data.shieldFloorMonths <= 120
         && data.shieldTargetMonths is number && data.shieldTargetMonths >= data.shieldFloorMonths && data.shieldTargetMonths <= 120
+        && (!('monthlyNetYieldRate' in data) || isRate(data.monthlyNetYieldRate))
         && isRate(data.defaultShiftTaxRate)
         && data.goalAllocationRules is list && data.goalAllocationRules.size() <= 50;
     }

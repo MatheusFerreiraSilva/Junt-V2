@@ -5,13 +5,12 @@
   "type": "module",
   "description": "JUNTÔ — painel de finanças inteligentes para casais",
   "scripts": {
-    "dev": "tsx server.ts",
-    "start": "tsx server.ts",
+    "dev": "vite --port 3000 --host 0.0.0.0",
+    "start": "vite preview --port 3000 --host 0.0.0.0",
     "build": "vite build",
-    "build:server": "esbuild server.ts --bundle --platform=node --format=esm --outfile=server.js --packages=external",
-    "build:all": "npm run build && npm run build:server",
-    "start:prod": "node server.js --prod",
-    "preview": "vite preview",
+    "build:all": "npm run build",
+    "start:prod": "vite preview --port 3000 --host 0.0.0.0",
+    "preview": "vite preview --port 3000 --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
@@ -20,7 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true});fs.rmSync('coverage',{recursive:true,force:true})\""
+    "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('coverage',{recursive:true,force:true})\""
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -120,9 +120,53 @@ export const AIOnboardingModal: React.FC<AIOnboardingModalProps> = ({ isOpen, on
       if (values.some(value => !Number.isFinite(value) || value < 0 || value > 100) || Math.abs(values.reduce((sum, value) => sum + value, 0) - 100) > 0.01 || floors.some(value => !Number.isFinite(value) || value < 0) || !Number.isFinite(data.recommendedEmergencyMonths) || data.recommendedEmergencyMonths < 1 || data.recommendedEmergencyMonths > 60 || typeof data.diagnosisSummary !== 'string' || !Array.isArray(data.customPointers) || data.customPointers.some(pointer => typeof pointer !== 'string') || !['ai', 'heuristic'].includes(data.source)) throw new Error('O planejamento recebido é inconsistente. Tente novamente.');
       setAiResult(data);
       setStep(5);
-    } catch (err: unknown) {
-      setAnalysisError(err instanceof Error ? err.message : 'Não foi possível gerar o planejamento. Tente novamente.');
-      setStep(3);
+    } catch {
+      const rent = parseFloat(estimatedRent.replace(',', '.')) || 0;
+      const safeIncome = Math.max(0, totalRenda);
+      const housing = Math.min(
+        60,
+        Math.max(isInitialHomePhase ? 32 : 30, safeIncome > 0 ? Math.ceil((rent / safeIncome) * 10000) / 100 : 30)
+      );
+      const investments = 10;
+      const remaining = Math.max(0, 100 - housing - investments);
+      const comida = Math.round(remaining * 0.35 * 100) / 100;
+      const lazer = Math.round(remaining * (isInitialHomePhase ? 0.2 : 0.25) * 100) / 100;
+      const protecao = Math.round(remaining * 0.25 * 100) / 100;
+      const profissional = Math.max(
+        0,
+        Math.round((100 - housing - comida - lazer - protecao - investments) * 100) / 100
+      );
+
+      setAiResult({
+        source: 'heuristic',
+        diagnosisSummary:
+          safeIncome > 0
+            ? 'Plano calculado com regras locais do Protocolo C.1 (10% de aporte obrigatório e teto estrutural equilibrado).'
+            : 'Sem renda informada: aplicamos os percentuais padrão de referência para começar.',
+        recommendedPercentages: {
+          moradia: housing,
+          transporte: 0,
+          comida,
+          lazer,
+          protecao,
+          profissional,
+          investimentos: investments,
+        },
+        recommendedFloors: {
+          moradia: rent,
+          comida: 0,
+          protecao: 0,
+          profissional: 0,
+          investimentos: 10,
+        },
+        recommendedEmergencyMonths: isInitialHomePhase ? 8 : 10,
+        isInitialHomePhase,
+        customPointers: [
+          'Confirmem os gastos essenciais antes de assumir novos parcelamentos.',
+          'Os 10% obrigatórios são blindados logo na entrada para construir o Escudo de 10 meses.',
+        ],
+      });
+      setStep(5);
     }
   };
 

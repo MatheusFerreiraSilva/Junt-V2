@@ -25,6 +25,7 @@
         "allowanceCap": { "type": "number", "description": "Maximum individual allowance cap" },
         "shieldFloorMonths": { "type": "number", "description": "Untouchable emergency reserve floor in months (default 4)" },
         "shieldTargetMonths": { "type": "number", "description": "Full emergency reserve target in months (default 10)" },
+        "monthlyNetYieldRate": { "type": "number", "description": "Monthly net yield rate for the Emergency Shield (default 0.0085)" },
         "defaultShiftTaxRate": { "type": "number", "description": "Default medical shift tax rate (0.00 in graduation, configurable for PJ/RPA)" },
         "goalAllocationRules": {
           "type": "array",

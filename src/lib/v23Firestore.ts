@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -119,6 +120,7 @@ function serializeHouseholdPayload(
     allowanceCap: roundMoney(resolved.allowanceCap),
     shieldFloorMonths,
     shieldTargetMonths,
+    monthlyNetYieldRate: resolved.monthlyNetYieldRate ?? 0.0085,
     defaultShiftTaxRate: resolved.defaultShiftTaxRate,
     goalAllocationRules: resolved.goalAllocationRules.slice(0, 50).map((rule) => ({
       goalId: rule.goalId,
@@ -591,6 +593,42 @@ export async function persistGoalRemote(
       currentAmount: roundMoney(goal.currentAmount),
       deadline: goal.deadline ?? null,
       autoAllocateWeight: Number.isFinite(goal.autoAllocateWeight) ? goal.autoAllocateWeight : 1,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+  return id;
+}
+
+export async function deleteGoalRemote(
+  firestore: Firestore,
+  householdId: string,
+  goalId: string
+): Promise<void> {
+  const path = `households/${householdId}/goals/${goalId}`;
+  try {
+    await deleteDoc(doc(firestore, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function persistGoalContributionRemote(
+  firestore: Firestore,
+  householdId: string,
+  contrib: Omit<GoalContribution, 'id'>,
+  contribId?: string
+): Promise<string> {
+  const id = contribId || safeDocId('contrib');
+  const path = `households/${householdId}/goal_contributions/${id}`;
+  try {
+    await setDoc(doc(firestore, path), {
+      goalId: contrib.goalId,
+      amount: roundMoney(contrib.amount),
+      source: contrib.source,
+      contributorUid: contrib.contributorUid ?? null,
+      date: contrib.date,
+      cycleId: contrib.cycleId,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

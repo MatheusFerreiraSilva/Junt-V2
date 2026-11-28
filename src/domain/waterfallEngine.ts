@@ -26,6 +26,7 @@ export const DEFAULT_HOUSEHOLD_CONFIG: HouseholdConfig = {
   allowanceCap: 3200,
   shieldFloorMonths: 4,
   shieldTargetMonths: 10,
+  monthlyNetYieldRate: 0.0085,
   defaultShiftTaxRate: 0,
   goalAllocationRules: [],
 };
@@ -95,6 +96,13 @@ export function resolveHouseholdConfig(
     allowanceCap,
     shieldFloorMonths,
     shieldTargetMonths,
+    monthlyNetYieldRate: clampRate(
+      partial?.monthlyNetYieldRate ??
+        DEFAULT_HOUSEHOLD_CONFIG.monthlyNetYieldRate ??
+        0.0085,
+      0,
+      0.25
+    ),
     defaultShiftTaxRate: clampRate(
       partial?.defaultShiftTaxRate ?? DEFAULT_HOUSEHOLD_CONFIG.defaultShiftTaxRate
     ),

@@ -23,6 +23,7 @@ export interface HouseholdConfig {
   allowanceCap: number;
   shieldFloorMonths: number;
   shieldTargetMonths: number;
+  monthlyNetYieldRate?: number;
   defaultShiftTaxRate: number;
   goalAllocationRules: GoalAllocationRule[];
 }

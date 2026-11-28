@@ -459,17 +459,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
           </div>
 
-          <div className="pt-2 border-t border-[#383D47] flex items-center justify-between">
-            <span className="text-xs text-[#9CA3AF] tabular-nums">
-              Escudo atual: {formatCurrency(shieldMetrics.currentShieldBalance)}
-            </span>
+          <div className="pt-2 border-t border-[#383D47] flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-[#9CA3AF] tabular-nums">
+              <span>
+                Escudo: {shieldMetrics.currentCoverageMonths.toFixed(1)}m/{shieldMetrics.shieldTargetMonths}m ({formatCurrency(shieldMetrics.currentShieldBalance)})
+              </span>
+              {shieldMetrics.isTankFull && (
+                <span className="block text-[11px] font-semibold text-[var(--accent-primary)]">
+                  Escudo 100% Cheio — 10% indo para Sonhos & Patrimônio
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => onNavigate('goals')}
               style={{ color: 'var(--accent-secondary)' }}
-              className="text-xs font-semibold inline-flex items-center gap-1 min-h-[36px] cursor-pointer"
+              className="text-xs font-semibold inline-flex items-center gap-1 min-h-[36px] whitespace-nowrap cursor-pointer"
             >
-              Ver Metas <ArrowUpRight className="w-3.5 h-3.5" />
+              Ver 3 Pilares <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
