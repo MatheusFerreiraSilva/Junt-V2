@@ -16,13 +16,14 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
+  runTransaction,
   setDoc,
   updateDoc,
+  where,
+  arrayUnion,
 } from 'firebase/firestore';
-import { DEFAULT_AVATAR } from '../src/avatars/avatarConfig';
-import { saveAvatarToCloud } from '../src/avatars/avatarStore';
 
-const sdk = (client: unknown) => client as Firestore;
 const enabled = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 
 const HOUSEHOLD_ID = 'household-ab';
@@ -390,41 +391,7 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
     await assertFails(getDoc(doc(dbA, 'couples/legacy-couple')));
   });
 
-  describe('avatars and private accountPreferences under v2.3 household binding', () => {
-    beforeEach(async () => {
-      await env.withSecurityRulesDisabled(async (context) => {
-        const db = context.firestore();
-        await setDoc(doc(db, `avatars/${UID_A}`), {
-          ownerUid: UID_A,
-          revision: 1,
-          config: DEFAULT_AVATAR,
-        });
-        await setDoc(doc(db, `avatars/${UID_B}`), {
-          ownerUid: UID_B,
-          revision: 1,
-          config: { ...DEFAULT_AVATAR, skin: 'cocoa' },
-        });
-      });
-    });
-
-    it('lets household members read and update each other avatars and denies intruders/anonymous', async () => {
-      const dbA = env.authenticatedContext(UID_A).firestore();
-      const dbB = env.authenticatedContext(UID_B).firestore();
-      const intruderDb = env.authenticatedContext(UID_INTRUDER).firestore();
-      const anonA = env
-        .authenticatedContext(UID_A, { firebase: { sign_in_provider: 'anonymous' } })
-        .firestore();
-
-      await assertSucceeds(getDoc(doc(dbA, `avatars/${UID_B}`)));
-      await assertSucceeds(getDoc(doc(dbB, `avatars/${UID_A}`)));
-      await assertFails(getDoc(doc(intruderDb, `avatars/${UID_A}`)));
-      await assertFails(getDoc(doc(anonA, `avatars/${UID_A}`)));
-
-      const customized = { ...DEFAULT_AVATAR, hair: 'fade' as const, outfit: 'labcoat' as const };
-      const saved = await saveAvatarToCloud(UID_A, customized, 1, () => true, sdk(dbA));
-      expect(saved.revision).toBe(2);
-    });
-
+  describe('private accountPreferences and Protocolo D.0 /couple_invites atomic merge', () => {
     it('keeps accountPreferences strictly owner-only with monotonic revisions', async () => {
       const ownerDb = env.authenticatedContext(UID_A).firestore();
       const partnerDb = env.authenticatedContext(UID_B).firestore();
@@ -448,6 +415,84 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
       await assertFails(setDoc(ref, { ...record, revision: 1 }));
       await assertFails(getDoc(doc(partnerDb, `accountPreferences/${UID_A}`)));
       await assertFails(deleteDoc(ref));
+    });
+
+    it('enforces /couple_invites read/list/create/revoke and atomic 1->2 household merge with zero-surveillance allowance isolation', async () => {
+      const soloHid = 'household-solo-a';
+      await env.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await setDoc(doc(db, `households/${soloHid}`), {
+          ...validHouseholdPayload,
+          id: soloHid,
+          ownerUid: UID_A,
+          memberUids: [UID_A],
+          activeInviteCode: null,
+        });
+        await setDoc(doc(db, `users/${UID_A}/allowance_expenses/priv-a-1`), validAllowanceExpensePayload);
+      });
+
+      const dbA = env.authenticatedContext(UID_A).firestore() as unknown as Firestore;
+      const dbB = env.authenticatedContext(UID_B).firestore() as unknown as Firestore;
+      const anonDb = env.unauthenticatedContext().firestore() as unknown as Firestore;
+      const intruderDb = env.authenticatedContext(UID_INTRUDER).firestore() as unknown as Firestore;
+
+      const code = 'JNT-8K4P';
+      const inviteRefA = doc(dbA, `couple_invites/${code}`);
+      const invitePayload = {
+        code,
+        householdId: soloHid,
+        inviterUid: UID_A,
+        inviterName: 'Parceiro A',
+        inviterEmail: 'a@junto.app',
+        status: 'pending',
+        expiresAt: Date.now() + 48 * 60 * 60 * 1000,
+        createdAt: new Date().toISOString(),
+      };
+
+      // A cria o convite e vincula activeInviteCode no household solo
+      await assertSucceeds(setDoc(inviteRefA, invitePayload));
+      await assertSucceeds(updateDoc(doc(dbA, `households/${soloHid}`), { activeInviteCode: code }));
+
+      // Usuário autenticado pode consultar convite por código exato; anônimo não; list só para o inviter
+      await assertSucceeds(getDoc(doc(dbB, `couple_invites/${code}`)));
+      await assertFails(getDoc(doc(anonDb, `couple_invites/${code}`)));
+      await assertSucceeds(
+        getDocs(query(collection(dbA, 'couple_invites'), where('inviterUid', '==', UID_A)))
+      );
+      await assertFails(
+        getDocs(query(collection(intruderDb, 'couple_invites'), where('inviterUid', '==', UID_A)))
+      );
+
+      // Intruso não pode entrar no household sem atualizar o convite atomicamente
+      await assertFails(
+        updateDoc(doc(intruderDb, `households/${soloHid}`), {
+          memberUids: arrayUnion(UID_INTRUDER),
+          activeInviteCode: null,
+        })
+      );
+
+      // Parceiro B executa a fusão atômica (1 -> 2 membros) via runTransaction
+      await assertSucceeds(
+        runTransaction(dbB, async (tx) => {
+          const snap = await tx.get(doc(dbB, `couple_invites/${code}`));
+          expect(snap.exists()).toBe(true);
+          tx.update(doc(dbB, `couple_invites/${code}`), {
+            status: 'accepted',
+            acceptedByUid: UID_B,
+            acceptedAt: new Date().toISOString(),
+          });
+          tx.update(doc(dbB, `households/${soloHid}`), {
+            memberUids: arrayUnion(UID_B),
+            activeInviteCode: null,
+          });
+        })
+      );
+
+      // Pós-fusão: B acessa dados compartilhados de soloHid, mas mesadas privadas seguem isoladas!
+      await assertSucceeds(getDoc(doc(dbB, `households/${soloHid}`)));
+      await assertSucceeds(getDocs(collection(dbB, `households/${soloHid}/transactions`)));
+      await assertFails(getDocs(collection(dbB, `users/${UID_A}/allowance_expenses`)));
+      await assertFails(getDocs(collection(dbA, `users/${UID_B}/allowance_expenses`)));
     });
   });
 });

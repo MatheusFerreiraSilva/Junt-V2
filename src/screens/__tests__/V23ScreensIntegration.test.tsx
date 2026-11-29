@@ -5,10 +5,6 @@ import { HomeScreen } from '../HomeScreen';
 import { CoupleHubScreen } from '../CoupleHubScreen';
 import { InstallmentsScreen } from '../InstallmentsScreen';
 
-vi.mock('../../avatars/AvatarUI', () => ({
-  AvatarHero: () => <div data-testid="avatar-hero" />,
-}));
-
 vi.mock('../../components/MonthSelector', () => ({
   MonthSelector: () => <div data-testid="month-selector">Novembro 2026</div>,
 }));

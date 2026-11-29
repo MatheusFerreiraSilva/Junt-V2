@@ -15,7 +15,7 @@ import {
   Upload,
   Wallet,
 } from 'lucide-react';
-import { AvatarHero } from '../avatars/AvatarUI';
+import { CoupleMonogramPair } from '../components/PartnerMonogram';
 import { ActiveIncomeConfirmationModal } from '../components/ActiveIncomeConfirmationModal';
 import { CollegeModeView } from '../components/CollegeModeView';
 import { MonthSelector } from '../components/MonthSelector';
@@ -220,7 +220,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Top Bar */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3.5">
-          <AvatarHero />
+          <CoupleMonogramPair
+            primaryName={state.profile.partner1Name || firstName}
+            partnerName={state.profile.partner2Name}
+            size="lg"
+          />
           <div>
             <p className="text-xs font-medium text-[#9CA3AF]">
               Caixa Único · {formatMonthYear(state.currentMonth)}

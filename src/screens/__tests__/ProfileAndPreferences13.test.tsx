@@ -9,7 +9,6 @@ vi.mock('canvas-confetti', () => ({
 import {
   COUPLE_HEADER_SYNC_KEYS,
   PRIVATE_APPEARANCE_KEYS,
-  isAvatarOnlySnapshot,
   parseExplicitYieldInput,
   parseReserveMonthsInput,
   validateCoupleProfilePatch,
@@ -172,11 +171,10 @@ describe('13 — Perfil, preferências privadas e edição parcial', () => {
 
   });
 
-  it('2. Partial header diff sends ONLY changed fields, never sends avatarProfiles or private themes, merges concurrent disjoint edits, and flags conflicts on the same parameter', async () => {
+  it('2. Partial header diff sends ONLY changed fields, never sends private themes, merges concurrent disjoint edits, and flags conflicts on the same parameter', async () => {
     for (const privKey of PRIVATE_APPEARANCE_KEYS) {
       expect(COUPLE_HEADER_SYNC_KEYS).not.toContain(privKey as any);
     }
-    expect(COUPLE_HEADER_SYNC_KEYS).not.toContain('avatarProfiles' as any);
 
     const baseState = makeBaseState();
     const baseSnap = extractCoupleHeaderSnapshot(baseState);
@@ -189,7 +187,6 @@ describe('13 — Perfil, preferências privadas e edição parcial', () => {
     expect('partner1Income' in patchA).toBe(false);
     expect('expectedYieldAnnual' in patchA).toBe(false);
     expect('categoryPercentages' in patchA).toBe(false);
-    expect('avatarProfiles' in patchA).toBe(false);
 
     // Fake Firestore in-memory store for two-session transaction test
     let cloudDoc: Record<string, unknown> = {
@@ -197,7 +194,6 @@ describe('13 — Perfil, preferências privadas e edição parcial', () => {
       partner1Uid: 'uid-ana',
       partner2Uid: 'uid-bruno',
       ...baseSnap,
-      avatarProfiles: { partner1: { ownerUid: 'uid-ana', revision: 3 } },
     };
     const updateCalls: Array<Record<string, unknown>> = [];
 
@@ -242,13 +238,12 @@ describe('13 — Perfil, preferências privadas e edição parcial', () => {
 
     expect(outcomeA.status).toBe('success');
     expect(updateCalls).toHaveLength(1);
-    // Sent ONLY partner1Name + audit metadata — did NOT resend stale expectedYieldAnnual (6.5) or protectionCurrentAmount (45000) or avatarProfiles!
+    // Sent ONLY partner1Name + audit metadata — did NOT resend stale expectedYieldAnnual (6.5) or protectionCurrentAmount (45000)!
     expect(Object.keys(updateCalls[0]).sort()).toEqual(['lastUpdatedBy', 'partner1Name', 'updatedAt']);
     expect(updateCalls[0].lastUpdatedBy).toBe('uid-ana');
     expect(cloudDoc.partner1Name).toBe('Dra. Ana');
     expect(cloudDoc.protectionCurrentAmount).toBe(52000);
     expect(cloudDoc.expectedYieldAnnual).toBe(0);
-    expect((cloudDoc.avatarProfiles as any).partner1.revision).toBe(3);
 
     // Now Session A (still on old baseSnap where expectedYieldAnnual was 6.5) tries to edit expectedYieldAnnual to 4.5,
     // conflicting with Session B's concurrent update to 0 on the SAME field!
@@ -318,7 +313,7 @@ describe('13 — Perfil, preferências privadas e edição parcial', () => {
     expect(analysis.effectiveMonthlyIncome).toBe(36000);
   });
 
-  it('4. SettingsScreen: explicit 0% yield survives reload across two sessions; isolated name or career change preserves approved plans, category reinforcement, and direct goal purchase; avatar update does not discard draft', async () => {
+  it('4. SettingsScreen: explicit 0% yield survives reload across two sessions; isolated name or career change preserves approved plans, category reinforcement, and direct goal purchase', async () => {
     const ProfileHarness: React.FC = () => {
       const {
         state,
@@ -456,14 +451,6 @@ describe('13 — Perfil, preferências privadas e edição parcial', () => {
     // 2. Edit ONLY partner1Name via Perfil section (while leaving stale/other inputs untouched)
     const p1NameInput = screen.getByLabelText(/Nome de Exibição \(Pessoa 1\)/i) as HTMLInputElement;
     fireEvent.change(p1NameInput, { target: { value: 'Dra. Ana Clara' } });
-
-    // Verify avatar-only snapshot detection remains true for avatar updates while draft is open
-    expect(
-      isAvatarOnlySnapshot(
-        { partner1Name: 'Ana', avatarProfiles: { partner1: { revision: 1 } } },
-        { partner1Name: 'Ana', avatarProfiles: { partner1: { revision: 2 } } }
-      )
-    ).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: /Salvar Perfil/i }));
     expect(screen.getByTestId('p1-name')).toHaveTextContent('Dra. Ana Clara');

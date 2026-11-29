@@ -6,6 +6,8 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "activeInviteCode": { "type": "string", "maxLength": 32 },
         "memberUids": {
           "type": "array",
           "description": "Array of 2 member UIDs [uidA, uidB]"
@@ -311,16 +313,23 @@
       },
       "required": ["title", "amount", "date", "cycleId"]
     },
-    "Avatar": {
-      "title": "Avatar",
-      "description": "Owner-bound avatar configuration",
+    "HouseholdInvite": {
+      "title": "HouseholdInvite",
+      "description": "Readable single-use client-side invite code linking a second partner to a shared household",
       "type": "object",
       "properties": {
-        "ownerUid": { "type": "string", "maxLength": 128 },
-        "revision": { "type": "number" },
-        "config": { "type": "object" }
+        "code": { "type": "string", "maxLength": 32 },
+        "householdId": { "type": "string", "maxLength": 128 },
+        "inviterUid": { "type": "string", "maxLength": 128 },
+        "inviterName": { "type": "string", "maxLength": 80 },
+        "inviterEmail": { "type": "string", "maxLength": 320 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "expiresAt": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "acceptedByUid": { "type": "string", "maxLength": 128 },
+        "acceptedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["ownerUid", "revision", "config"]
+      "required": ["code", "householdId", "inviterUid", "inviterName", "inviterEmail", "status", "expiresAt", "createdAt"]
     },
     "AccountPreferences": {
       "title": "AccountPreferences",
@@ -380,13 +389,13 @@
       "schema": "AllowanceExpense",
       "description": "Private solo allowance expenses (zero surveillance — strictly owner-only)"
     },
-    "/avatars/{uid}": {
-      "schema": "Avatar",
-      "description": "User avatar recipe"
-    },
     "/accountPreferences/{uid}": {
       "schema": "AccountPreferences",
       "description": "Private visual theme preferences"
+    },
+    "/couple_invites/{inviteCode}": {
+      "schema": "HouseholdInvite",
+      "description": "Readable client-side invite tokens with 48h TTL linking a partner to /households/{householdId}"
     },
     "/couples/{coupleId}": {
       "schema": "CoupleSpace",
@@ -398,7 +407,7 @@
     },
     "/coupleInvites/{codeHash}": {
       "schema": "CoupleInvite",
-      "description": "SHA-256 hashed couple invite records for secure client-side joining"
+      "description": "Legacy hashed couple invite records for backward compatibility"
     }
   }
 }

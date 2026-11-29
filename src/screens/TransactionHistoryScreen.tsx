@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { DuplicateReconciliationCard } from '../components/DuplicateReconciliationCard';
+import { PartnerMonogram } from '../components/PartnerMonogram';
 import { StatementAuditModal } from '../components/modals/StatementAuditModal';
 import { TransactionTriageBottomSheet } from '../components/modals/TransactionTriageBottomSheet';
 import { useFinance } from '../context/FinanceContext';
@@ -54,6 +55,8 @@ interface UnifiedHistoryRow {
   v23TxId?: string;
   subtitle: string;
   badgeLabel: string;
+  actorName?: string;
+  actorRole?: 'primary' | 'partner';
   rawStatementItem?: StatementItem;
 }
 
@@ -62,6 +65,9 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
 }) => {
   const {
     state,
+    currentUser,
+    coupleAccount,
+    householdConfig,
     v23Transactions,
     v23SharedAllowanceExpenses,
     myAllowanceExpenses,
@@ -88,10 +94,37 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
   const rows = useMemo<UnifiedHistoryRow[]>(() => {
     const out: UnifiedHistoryRow[] = [];
     const seenHashes = new Set<string>();
+    const p1Uid = coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid;
+    const p2Uid =
+      coupleAccount?.partner2Uid ||
+      householdConfig.memberUids.find((id) => id && id !== p1Uid);
+    const p1Name = state.profile.partner1Name || coupleAccount?.partner1Name || 'Pessoa 1';
+    const p2Name =
+      state.profile.partner2Name && state.profile.partner2Name !== 'Aguardando Par...'
+        ? state.profile.partner2Name
+        : coupleAccount?.partner2Name && coupleAccount.partner2Name !== 'Aguardando Par...'
+        ? coupleAccount.partner2Name
+        : 'Pessoa 2';
+
+    const resolveActor = (
+      actorUid?: string
+    ): { actorName: string; actorRole: 'primary' | 'partner' } | undefined => {
+      if (!actorUid) return undefined;
+      if (p1Uid && actorUid === p1Uid) return { actorName: p1Name, actorRole: 'primary' };
+      if (p2Uid && actorUid === p2Uid) return { actorName: p2Name, actorRole: 'partner' };
+      if (currentUser?.uid && actorUid === currentUser.uid) {
+        return {
+          actorName: currentUser.displayName || p1Name,
+          actorRole: 'primary',
+        };
+      }
+      return undefined;
+    };
 
     // 1. Casa & Rotina (v2.3)
     for (const tx of v23Transactions) {
       if (tx.importHash) seenHashes.add(tx.importHash);
+      const actor = resolveActor(tx.paidByUid);
       out.push({
         id: `v23-tx-${tx.id}`,
         v23TxId: tx.id,
@@ -102,12 +135,14 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
         bucket: tx.bucket,
         subtitle: TRANSACTION_BUCKET_META[tx.bucket]?.label || tx.bucket,
         badgeLabel: 'Casa & Rotina',
+        ...actor,
       });
     }
 
     // 2. Mesada — Dos Dois (50/50)
     for (const shared of v23SharedAllowanceExpenses) {
       if (shared.importHash) seenHashes.add(shared.importHash);
+      const actor = resolveActor(shared.paidByUid);
       out.push({
         id: `v23-shared-${shared.id}`,
         date: shared.date,
@@ -116,12 +151,17 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
         kind: 'shared_allowance',
         subtitle: `Mesada 50/50 · ${formatCurrency(shared.splitPerPartner)} cada`,
         badgeLabel: 'Dos Dois',
+        ...actor,
       });
     }
 
     // 3. Mesada — Só Minha (estritamente privada do usuário autenticado)
     for (const solo of myAllowanceExpenses) {
       if (solo.importHash) seenHashes.add(solo.importHash);
+      const actor = resolveActor(currentUser?.uid) || {
+        actorName: p1Name,
+        actorRole: 'primary' as const,
+      };
       out.push({
         id: `v23-solo-${solo.id}`,
         date: solo.date,
@@ -132,6 +172,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
           ? `Parcela ${solo.installmentInfo.currentInstallment}/${solo.installmentInfo.totalInstallments} da sua mesada`
           : 'Gasto livre privado da sua mesada',
         badgeLabel: 'Só Minha',
+        ...actor,
       });
     }
 
@@ -146,6 +187,13 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
       if (opHash && seenHashes.has(opHash)) continue;
       if (item.rawExpense?.fundingSource === 'personal_allowance') continue;
 
+      const legacyActor =
+        item.paidBy === 'partner1'
+          ? { actorName: p1Name, actorRole: 'primary' as const }
+          : item.paidBy === 'partner2'
+          ? { actorName: p2Name, actorRole: 'partner' as const }
+          : undefined;
+
       if (item.direction === 'inflow') {
         out.push({
           id: `legacy-${item.id}`,
@@ -156,6 +204,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
           subtitle: item.categoryName,
           badgeLabel: 'Entrada',
           rawStatementItem: item,
+          ...legacyActor,
         });
       } else if (item.direction === 'internal') {
         out.push({
@@ -167,6 +216,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
           subtitle: 'Transferência interna (impacto zero)',
           badgeLabel: 'Interno',
           rawStatementItem: item,
+          ...legacyActor,
         });
       } else {
         out.push({
@@ -179,12 +229,25 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
           subtitle: item.categoryName,
           badgeLabel: 'Casa & Rotina',
           rawStatementItem: item,
+          ...legacyActor,
         });
       }
     }
 
     return out;
-  }, [v23Transactions, v23SharedAllowanceExpenses, myAllowanceExpenses, state]);
+  }, [
+    v23Transactions,
+    v23SharedAllowanceExpenses,
+    myAllowanceExpenses,
+    state,
+    coupleAccount?.partner1Uid,
+    coupleAccount?.partner2Uid,
+    coupleAccount?.partner1Name,
+    coupleAccount?.partner2Name,
+    householdConfig.memberUids,
+    currentUser?.uid,
+    currentUser?.displayName,
+  ]);
 
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
@@ -503,6 +566,13 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
+                      {row.actorName && (
+                        <PartnerMonogram
+                          name={row.actorName}
+                          role={row.actorRole || 'primary'}
+                          size="xs"
+                        />
+                      )}
                       <span className="font-bold text-[#F4F5F7] text-sm truncate">
                         {row.title}
                       </span>

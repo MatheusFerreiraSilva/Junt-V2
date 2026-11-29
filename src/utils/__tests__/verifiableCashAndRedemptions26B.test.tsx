@@ -18,7 +18,6 @@ import {
 } from '../financialCommands';
 import { detectInternalTransferPairs, findReconciliationCandidates } from '../statementImport';
 import { FinanceProvider, useFinance } from '../../context/FinanceContext';
-import { AvatarProvider } from '../../avatars/AvatarProvider';
 import { DepositPiggyModal } from '../../components/modals/DepositPiggyModal';
 import { BankSyncModal } from '../../components/BankSyncModal';
 import { HomeScreen } from '../../screens/HomeScreen';
@@ -874,9 +873,7 @@ describe('Stage 26B — UI Consumers (HomeScreen, DepositPiggyModal, BankSyncMod
   it('HomeScreen separates unverified cash from explicit R$ 0,00 confirmed cash', () => {
     render(
       <FinanceProvider>
-        <AvatarProvider>
-          <UIHarness mode="home" />
-        </AvatarProvider>
+        <UIHarness mode="home" />
       </FinanceProvider>
     );
 

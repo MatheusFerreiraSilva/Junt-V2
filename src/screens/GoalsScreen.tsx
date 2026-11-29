@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { DonutChart } from '../components/DonutChart';
+import { PartnerMonogram } from '../components/PartnerMonogram';
 import { BigPurchaseSimulatorModal } from '../components/modals/BigPurchaseSimulatorModal';
 import { roundMoney } from '../domain/waterfallEngine';
 import type { BigPurchaseAssetType } from '../domain/shieldEngine';
@@ -63,6 +64,9 @@ function formatContributionSource(source: GoalContribution['source']): string {
 export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
   const {
     state,
+    currentUser,
+    coupleAccount,
+    householdConfig,
     v23Goals,
     v23GoalContributions,
     shieldMetrics,
@@ -889,24 +893,45 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
           </p>
         ) : (
           <div className="space-y-2">
-            {v23GoalContributions.slice(0, 12).map((contrib, idx) => (
-              <div
-                key={contrib.id || `${contrib.goalId}-${idx}`}
-                className="p-3 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="font-bold text-[#F4F5F7] truncate">
-                    {goalTitleById.get(contrib.goalId) || 'Objetivo do Casal'}
-                  </p>
-                  <p className="text-[11px] text-[#9CA3AF] tabular-nums">
-                    {formatContributionSource(contrib.source)} · {contrib.date}
-                  </p>
+            {v23GoalContributions.slice(0, 12).map((contrib, idx) => {
+              const p1Uid =
+                coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid;
+              const p2Uid =
+                coupleAccount?.partner2Uid ||
+                householdConfig.memberUids.find((id) => id && id !== p1Uid);
+              const isPartner2 = Boolean(p2Uid && contrib.contributorUid === p2Uid);
+              const contributorName = isPartner2
+                ? state.profile.partner2Name !== 'Aguardando Par...'
+                  ? state.profile.partner2Name
+                  : coupleAccount?.partner2Name || 'Pessoa 2'
+                : state.profile.partner1Name || currentUser?.displayName || 'Você';
+
+              return (
+                <div
+                  key={contrib.id || `${contrib.goalId}-${idx}`}
+                  className="p-3 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <PartnerMonogram
+                      name={contributorName}
+                      role={isPartner2 ? 'partner' : 'primary'}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#F4F5F7] truncate">
+                        {goalTitleById.get(contrib.goalId) || 'Objetivo do Casal'}
+                      </p>
+                      <p className="text-[11px] text-[#9CA3AF] tabular-nums">
+                        {formatContributionSource(contrib.source)} · {contributorName} · {contrib.date}
+                      </p>
+                    </div>
+                  </div>
+                  <strong className="text-sm font-extrabold text-[var(--accent-primary)] tabular-nums shrink-0">
+                    +{formatCurrency(contrib.amount)}
+                  </strong>
                 </div>
-                <strong className="text-sm font-extrabold text-[var(--accent-primary)] tabular-nums shrink-0">
-                  +{formatCurrency(contrib.amount)}
-                </strong>
-              </div>
-            ))}
+              );
+            })}
 
             {recentFinancialOps.map((op) => (
               <div

@@ -16,6 +16,7 @@ import { useFinance } from '../context/FinanceContext';
 import { formatCurrency, formatMonthYear } from '../utils/formatters';
 import { MonthSelector } from '../components/MonthSelector';
 import { JuntoLogo } from '../components/JuntoLogo';
+import { PartnerMonogram } from '../components/PartnerMonogram';
 
 type MesadaTab = 'shared' | 'solo';
 
@@ -275,13 +276,7 @@ export const CoupleHubScreen: React.FC = () => {
         <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#383D47] bg-[#2F333A] text-[10px] font-bold"
-                style={{ color: 'var(--partner-a-color)' }}
-              >
-                {(myName.trim()[0] || 'A').toUpperCase()}
-              </span>
+              <PartnerMonogram name={myName} role="primary" size="xs" />
               <span className="font-bold" style={{ color: 'var(--partner-a-color)' }}>
                 {myName} · 50%
               </span>
@@ -293,13 +288,7 @@ export const CoupleHubScreen: React.FC = () => {
               <span className="font-bold" style={{ color: 'var(--partner-b-color)' }}>
                 {partnerName} · 50%
               </span>
-              <span
-                aria-hidden="true"
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#383D47] bg-[#2F333A] text-[10px] font-bold"
-                style={{ color: 'var(--partner-b-color)' }}
-              >
-                {(partnerName.trim()[0] || 'B').toUpperCase()}
-              </span>
+              <PartnerMonogram name={partnerName} role="partner" size="xs" />
             </div>
           </div>
           <div className="h-2.5 w-full rounded-full bg-[#26292E] border border-[#383D47] overflow-hidden flex">
@@ -389,8 +378,11 @@ export const CoupleHubScreen: React.FC = () => {
           }}
           className="animate-bento-in rounded-3xl bg-[#26292E] border border-[#383D47] hover:border-[#4A515E] p-5 text-left flex flex-col justify-between gap-3 cursor-pointer transition-colors"
         >
-          <div className="w-10 h-10 rounded-2xl bg-[#1E2024] border border-[#383D47] flex items-center justify-center">
-            <Gift className="w-5 h-5" style={{ color: 'var(--partner-b-color)' }} />
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-10 h-10 rounded-2xl bg-[#1E2024] border border-[#383D47] flex items-center justify-center">
+              <Gift className="w-5 h-5" style={{ color: 'var(--partner-b-color)' }} />
+            </div>
+            <PartnerMonogram name={partnerName} role="partner" size="sm" />
           </div>
           <div>
             <h2 className="text-sm font-bold text-[#F4F5F7]">
@@ -645,9 +637,12 @@ export const CoupleHubScreen: React.FC = () => {
             className="w-full max-w-md rounded-3xl border border-[#383D47] bg-[#26292E] text-[#F4F5F7] p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h2 id="boost-modal-title" className="text-base font-bold text-[#F4F5F7]">
-                Enviar Turbo para {partnerName}
-              </h2>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <PartnerMonogram name={partnerName} role="partner" size="sm" />
+                <h2 id="boost-modal-title" className="text-base font-bold text-[#F4F5F7] truncate">
+                  Enviar Turbo para {partnerName}
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowBoostModal(false)}

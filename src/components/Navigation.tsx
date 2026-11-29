@@ -1,5 +1,5 @@
-import { MemberAvatar, CoupleFaces } from '../avatars/AvatarUI';
 import React, { useState } from 'react';
+import { CoupleMonogramPair, PartnerMonogram } from './PartnerMonogram';
 import {
   Home,
   Stethoscope,
@@ -155,7 +155,11 @@ export const Navigation: React.FC<NavigationProps> = ({
               }`}
               title="Visão Integrada do Casal"
             >
-              <CoupleFaces size={20} />
+              <CoupleMonogramPair
+                primaryName={p1Short}
+                partnerName={state.profile.partner2Name}
+                size="xs"
+              />
               <span className="truncate">Casal</span>
             </button>
 
@@ -169,7 +173,7 @@ export const Navigation: React.FC<NavigationProps> = ({
               }`}
               title={`Ver apenas ${state.profile.partner1Name}`}
             >
-              <MemberAvatar member="partner1" size={20} />
+              <PartnerMonogram name={p1Short} role="primary" size="xs" />
               <span className="truncate">{p1Short}</span>
             </button>
 
@@ -183,7 +187,7 @@ export const Navigation: React.FC<NavigationProps> = ({
               }`}
               title={`Ver apenas ${state.profile.partner2Name}`}
             >
-              <MemberAvatar member="partner2" size={20} />
+              <PartnerMonogram name={p2Short} role="partner" size="xs" />
               <span className="truncate">{p2Short}</span>
             </button>
           </div>

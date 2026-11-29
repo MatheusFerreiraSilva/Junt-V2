@@ -9,13 +9,13 @@ beforeEach(() => {
   fake.auth.currentUser = { uid: 'a', getIdToken: async () => 'token' };
 });
 describe('authenticatedApi error metadata and session integrity', () => {
-  it('preserves currentAvatar metadata and the existing error message on conflict', async () => {
-    const details = { error: 'Versão alterada.', currentAvatar: { revision: 2 } };
+  it('preserves conflict metadata and the existing error message on conflict', async () => {
+    const details = { error: 'Versão alterada.', currentState: { revision: 2 } };
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({ ok: false, status: 409, json: async () => details })
     );
-    await expect(authenticatedApi('/api/avatars/save')).rejects.toMatchObject({
+    await expect(authenticatedApi('/api/profile/save')).rejects.toMatchObject({
       name: 'ApiError',
       status: 409,
       details,
@@ -30,11 +30,11 @@ describe('authenticatedApi error metadata and session integrity', () => {
         return {
           ok: false,
           status: 409,
-          json: async () => ({ error: 'Private response', currentAvatar: { revision: 2 } }),
+          json: async () => ({ error: 'Private response', currentState: { revision: 2 } }),
         };
       })
     );
-    await expect(authenticatedApi('/api/avatars/save')).rejects.toThrow('A sessão mudou.');
+    await expect(authenticatedApi('/api/profile/save')).rejects.toThrow('A sessão mudou.');
   });
   it('retains successful response behavior and rejects before fetch without a session', async () => {
     const request = vi

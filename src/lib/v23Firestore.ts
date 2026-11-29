@@ -107,6 +107,12 @@ function serializeHouseholdPayload(
   const shieldTargetMonths = Math.min(120, Math.max(shieldFloorMonths, resolved.shieldTargetMonths));
   return {
     id: householdId,
+    ...(typeof resolved.ownerUid === 'string' && resolved.ownerUid.trim()
+      ? { ownerUid: resolved.ownerUid.trim() }
+      : {}),
+    ...(resolved.activeInviteCode !== undefined
+      ? { activeInviteCode: resolved.activeInviteCode || null }
+      : {}),
     memberUids: resolved.memberUids.filter((v) => typeof v === 'string' && v.trim().length > 0).slice(0, 2),
     memberTaxIds: resolved.memberTaxIds.filter((v) => typeof v === 'string' && v.trim().length > 0).slice(0, 4),
     cycleStartDay: Math.max(1, Math.min(28, Math.trunc(resolved.cycleStartDay))),

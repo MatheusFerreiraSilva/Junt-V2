@@ -4,7 +4,7 @@
  *
  * Separação rigorosa de responsabilidades:
  * 1. Finanças do Casal (compartilhadas entre os parceiros, sob /couples/{coupleId} -> v2.3 /households/{householdId})
- * 2. Dados Pessoais / Conta (privados ao UID, sob /avatars/{uid}, /accountPreferences/{uid}, /users/{uid})
+ * 2. Dados Pessoais / Conta (privados ao UID, sob /accountPreferences/{uid}, /users/{uid})
  * 3. Rascunhos e Simulações (estritamente locais até confirmação expressa)
  * 4. Cache Local (localStorage; fallback resiliente offline, JAMAIS confirmação de nuvem)
  */
@@ -179,16 +179,6 @@ export const CLOUD_PERSISTENCE_MATRIX: readonly PersistenceMatrixEntry[] = [
   },
 
   // --- Dados Pessoais / Conta Individual ---
-  {
-    field: 'avatars',
-    owner: 'personal',
-    competency: 'setting',
-    source: 'Editor de Avatar (salvo pelo próprio dono ou parceiro vinculado)',
-    readPath: 'avatars/{uid}',
-    writePath: 'avatars/{uid}',
-    rule: 'validAvatar com revisão sequencial monotônica',
-    test: 'src/avatars/avatarStore.test.ts',
-  },
   {
     field: 'accountPreferences',
     owner: 'personal',

@@ -77,6 +77,12 @@ export function resolveHouseholdConfig(
 
   return {
     id: partial?.id,
+    ...(typeof partial?.ownerUid === 'string' && partial.ownerUid.trim()
+      ? { ownerUid: partial.ownerUid.trim() }
+      : {}),
+    ...(partial?.activeInviteCode !== undefined
+      ? { activeInviteCode: partial.activeInviteCode }
+      : {}),
     memberUids: partial?.memberUids ? [...partial.memberUids] : [],
     memberTaxIds: partial?.memberTaxIds ? [...partial.memberTaxIds] : [],
     cycleStartDay: partial?.cycleStartDay ?? DEFAULT_HOUSEHOLD_CONFIG.cycleStartDay,

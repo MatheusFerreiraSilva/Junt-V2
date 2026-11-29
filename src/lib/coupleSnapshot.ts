@@ -115,14 +115,6 @@ export function equalValue(a: unknown, b: unknown): boolean {
   );
 }
 
-/** Only avatar metadata changed: do not rehydrate a pending local financial edit. */
-export function isAvatarOnlySnapshot(previous: SnapshotData | null, next: SnapshotData): boolean {
-  if (!previous || equalValue(previous.avatarProfiles, next.avatarProfiles)) return false;
-  const { avatarProfiles: _previousAvatar, ...previousMetadata } = previous;
-  const { avatarProfiles: _nextAvatar, ...nextMetadata } = next;
-  return equalValue(previousMetadata, nextMetadata);
-}
-
 function hasAtMostDecimals(rawStr: string, maxDecimals: number): boolean {
   const normalized = rawStr.trim().replace(',', '.');
   if (!/^-?\d+(\.\d+)?$/.test(normalized)) return false;
@@ -455,7 +447,7 @@ export function validateCoupleProfilePatch(
     sanitized.partner2Fiscal = rawPatch.partner2Fiscal;
   }
 
-  // Strictly ignore PRIVATE_APPEARANCE_KEYS, avatarProfiles, pluggyCredentials if passed accidentally
+  // Strictly ignore PRIVATE_APPEARANCE_KEYS and pluggyCredentials if passed accidentally
   return {
     valid: errors.length === 0,
     errors,
@@ -465,7 +457,7 @@ export function validateCoupleProfilePatch(
 
 /**
  * Extracts the canonical shared couple header snapshot from AppState.
- * Never includes private appearance keys, avatarProfiles, or credentials.
+ * Never includes private appearance keys or credentials.
  */
 export function extractCoupleHeaderSnapshot(state: AppState): CoupleHeaderSnapshot {
   const snap: CoupleHeaderSnapshot = {
@@ -651,7 +643,7 @@ export interface CommitCoupleHeaderPatchOutcome {
  * - Verifies expected baseline values ONLY for the keys being patched.
  * - Independent concurrent updates by the partner on other keys survive untouched.
  * - Concurrent conflicting updates on any patched key abort and return status = 'conflict'.
- * - Never writes avatarProfiles, credentials, or private appearance keys.
+ * - Never writes credentials or private appearance keys.
  */
 export async function commitCoupleHeaderPatchTransaction(
   db: Firestore,

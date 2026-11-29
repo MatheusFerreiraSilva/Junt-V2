@@ -59,12 +59,14 @@ service cloud.firestore {
           'shieldTargetMonths', 'defaultShiftTaxRate', 'goalAllocationRules'
         ])
         && data.keys().hasOnly([
-          'id', 'memberUids', 'memberTaxIds', 'cycleStartDay', 'mandatoryGoalRate',
+          'id', 'ownerUid', 'activeInviteCode', 'memberUids', 'memberTaxIds', 'cycleStartDay', 'mandatoryGoalRate',
           'housingCapRate', 'structureCapRate', 'installmentCapMin', 'installmentCapMax',
           'installmentCapTarget', 'allowanceFloor', 'allowanceCap', 'shieldFloorMonths',
           'shieldTargetMonths', 'monthlyNetYieldRate', 'defaultShiftTaxRate', 'goalAllocationRules'
         ])
         && (!('id' in data) || isValidId(data.id))
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && (!('activeInviteCode' in data) || data.activeInviteCode == null || isValidId(data.activeInviteCode))
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2
         && data.memberUids[0] is string && data.memberUids[0].size() > 0 && data.memberUids[0].size() <= 128
         && (data.memberUids.size() == 1 || (data.memberUids[1] is string && data.memberUids[1].size() > 0 && data.memberUids[1].size() <= 128))
@@ -315,6 +317,28 @@ service cloud.firestore {
         && (!('revoked' in data) || data.revoked is bool);
     }
 
+    function isValidHouseholdInvite(data) {
+      return hasNoSecrets(data)
+        && data.keys().hasAll([
+          'code', 'householdId', 'inviterUid', 'inviterName', 'inviterEmail',
+          'status', 'expiresAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'householdId', 'inviterUid', 'inviterName', 'inviterEmail',
+          'status', 'expiresAt', 'createdAt', 'acceptedByUid', 'acceptedAt'
+        ])
+        && isValidId(data.code)
+        && isValidId(data.householdId)
+        && isValidId(data.inviterUid)
+        && data.inviterName is string && data.inviterName.size() <= 80
+        && data.inviterEmail is string && data.inviterEmail.size() <= 320
+        && data.status in ['pending', 'accepted', 'revoked']
+        && data.expiresAt is number && data.expiresAt > 0
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && (!('acceptedByUid' in data) || data.acceptedByUid == null || isValidId(data.acceptedByUid))
+        && (!('acceptedAt' in data) || data.acceptedAt == null || (data.acceptedAt is string && data.acceptedAt.size() <= 64));
+    }
+
     // =========================================================================
     // HOUSEHOLD SHARED WORKSPACE (CAIXA UNICO v2.3)
     // =========================================================================
@@ -328,12 +352,40 @@ service cloud.firestore {
         && (!exists(/databases/$(database)/documents/couples/$(hid)) || isCoupleMemberById(hid));
       allow update: if isSignedIn() && resource != null
         && isValidHousehold(request.resource.data)
-        && request.auth.uid in request.resource.data.memberUids
         && (
-          request.auth.uid in resource.data.memberUids
+          (
+            request.auth.uid in resource.data.memberUids
+            && (
+              request.auth.uid in request.resource.data.memberUids
+              || (
+                resource.data.memberUids.size() == 2
+                && request.resource.data.memberUids.size() == 1
+                && resource.data.memberUids.hasAll(request.resource.data.memberUids)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'activeInviteCode'])
+              )
+            )
+          )
           || (
             isCoupleMemberById(hid)
+            && request.auth.uid in request.resource.data.memberUids
             && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+          )
+          || (
+            resource.data.memberUids.size() == 1
+            && request.resource.data.memberUids.size() == 2
+            && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+            && request.auth.uid in request.resource.data.memberUids
+            && !(request.auth.uid in resource.data.memberUids)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'activeInviteCode'])
+            && 'activeInviteCode' in resource.data
+            && resource.data.activeInviteCode is string
+            && resource.data.activeInviteCode.size() > 0
+            && exists(/databases/$(database)/documents/couple_invites/$(resource.data.activeInviteCode))
+            && get(/databases/$(database)/documents/couple_invites/$(resource.data.activeInviteCode)).data.householdId == hid
+            && get(/databases/$(database)/documents/couple_invites/$(resource.data.activeInviteCode)).data.status == 'pending'
+            && get(/databases/$(database)/documents/couple_invites/$(resource.data.activeInviteCode)).data.expiresAt > request.time.toMillis()
+            && getAfter(/databases/$(database)/documents/couple_invites/$(resource.data.activeInviteCode)).data.status == 'accepted'
+            && getAfter(/databases/$(database)/documents/couple_invites/$(resource.data.activeInviteCode)).data.acceptedByUid == request.auth.uid
           )
         );
       allow delete: if false;
@@ -389,10 +441,51 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // CLIENT-SIDE HOUSEHOLD INVITES (/couple_invites/{inviteCode})
+    // =========================================================================
+    match /couple_invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if isSignedIn() && resource != null && resource.data.inviterUid == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(inviteCode) && isValidHouseholdInvite(request.resource.data)
+        && request.resource.data.code == inviteCode
+        && request.resource.data.inviterUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && (
+          isHouseholdMember(request.resource.data.householdId)
+          || (
+            existsAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId))
+            && request.auth.uid in getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.memberUids
+          )
+        );
+      allow update: if isSignedIn() && isValidId(inviteCode) && resource != null && isValidHouseholdInvite(request.resource.data)
+        && request.resource.data.code == resource.data.code
+        && request.resource.data.householdId == resource.data.householdId
+        && request.resource.data.inviterUid == resource.data.inviterUid
+        && (
+          (
+            isHouseholdMember(resource.data.householdId)
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'revoked'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          )
+          || (
+            resource.data.inviterUid != request.auth.uid
+            && resource.data.status == 'pending'
+            && resource.data.expiresAt > request.time.toMillis()
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.acceptedByUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedByUid', 'acceptedAt'])
+            && request.auth.uid in getAfter(/databases/$(database)/documents/households/$(resource.data.householdId)).data.memberUids
+          )
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
     // LEGACY & CLIENT-SIDE COUPLE SYNC WORKSPACE
     // =========================================================================
     match /couples/{coupleId} {
-      allow get: if isValidId(coupleId) && resource != null && isActiveCoupleMember(resource.data);
+      allow get: if isValidId(coupleId) && resource != null && (isActiveCoupleMember(resource.data) || isHouseholdMember(coupleId));
       allow list: if false;
       allow create: if isValidId(coupleId) && isSignedIn() && isValidCoupleCreate(request.resource.data, coupleId);
       allow update: if isValidId(coupleId)
@@ -400,9 +493,9 @@ service cloud.firestore {
         && resource != null
         && isValidCoupleCoreFields(request.resource.data)
         && (
-          // Action 1: Active couple member updates shared header/settings/invite/departure
+          // Action 1: Active couple/household member updates shared header/settings/invite/departure
           (
-            isActiveCoupleMember(resource.data)
+            (isActiveCoupleMember(resource.data) || isHouseholdMember(coupleId))
             && request.resource.data.partner1Uid == resource.data.partner1Uid
             && (!('partner2Uid' in resource.data) || resource.data.partner2Uid == '' || request.resource.data.partner2Uid == resource.data.partner2Uid)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -414,7 +507,7 @@ service cloud.firestore {
               'protectionCurrentAmount', 'protectionTotalInvested', 'protectionYieldAccumulated', 'isProtectionComplete',
               'freedomTotalInvested', 'freedomYieldAccumulated',
               'monthlyDepositGuides', 'completedMonthDeposits', 'surplusTransfers', 'dismissedSurplusMonths',
-              'inviteCode', 'updatedAt', 'lastUpdatedBy', 'departedMembers'
+              'partner2Uid', 'inviteCode', 'updatedAt', 'lastUpdatedBy', 'departedMembers'
             ])
             && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['departedMembers'])
                 || (request.resource.data.departedMembers is map
@@ -435,12 +528,12 @@ service cloud.firestore {
       allow delete: if false;
 
       match /entities/{entityId} {
-        allow get: if isValidId(coupleId) && entityId is string && entityId.size() > 0 && entityId.size() <= 256 && isCoupleMemberById(coupleId);
-        allow list: if isValidId(coupleId) && isCoupleMemberById(coupleId);
+        allow get: if isValidId(coupleId) && entityId is string && entityId.size() > 0 && entityId.size() <= 256 && (isCoupleMemberById(coupleId) || isHouseholdMember(coupleId));
+        allow list: if isValidId(coupleId) && (isCoupleMemberById(coupleId) || isHouseholdMember(coupleId));
         allow create, update: if isValidId(coupleId) && entityId is string && entityId.size() > 0 && entityId.size() <= 256
-          && isCoupleMemberById(coupleId) && isValidCoupleEntity(request.resource.data);
+          && (isCoupleMemberById(coupleId) || isHouseholdMember(coupleId)) && isValidCoupleEntity(request.resource.data);
         allow delete: if isValidId(coupleId) && entityId is string && entityId.size() > 0 && entityId.size() <= 256
-          && isCoupleMemberById(coupleId);
+          && (isCoupleMemberById(coupleId) || isHouseholdMember(coupleId));
       }
     }
 
@@ -493,67 +586,10 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // OWNER-BOUND AVATARS & APPEARANCE PREFERENCES
+    // OWNER-BOUND APPEARANCE PREFERENCES
     // =========================================================================
     function nonAnonymousSignedIn() {
       return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
-    }
-
-    function avatarSharedInHousehold(targetUid) {
-      let readerPath = /databases/$(database)/documents/users/$(request.auth.uid);
-      let targetPath = /databases/$(database)/documents/users/$(targetUid);
-      return exists(readerPath) && exists(targetPath)
-        && 'householdId' in get(readerPath).data
-        && 'householdId' in get(targetPath).data
-        && get(readerPath).data.householdId is string
-        && get(readerPath).data.householdId.size() > 0
-        && get(targetPath).data.householdId == get(readerPath).data.householdId
-        && isHouseholdMember(get(readerPath).data.householdId);
-    }
-
-    function avatarSharedInCouple(targetUid) {
-      let readerPath = /databases/$(database)/documents/users/$(request.auth.uid);
-      let targetPath = /databases/$(database)/documents/users/$(targetUid);
-      return exists(readerPath) && exists(targetPath)
-        && 'coupleId' in get(readerPath).data
-        && 'coupleId' in get(targetPath).data
-        && get(readerPath).data.coupleId is string
-        && get(readerPath).data.coupleId.size() > 0
-        && get(targetPath).data.coupleId == get(readerPath).data.coupleId
-        && isCoupleMemberById(get(readerPath).data.coupleId);
-    }
-
-    function validAvatar(data, uid) {
-      return data.keys().hasAll(['ownerUid', 'revision', 'config'])
-        && data.keys().hasOnly(['ownerUid', 'revision', 'config'])
-        && data.ownerUid == uid && data.revision is int && data.revision > 0 && data.revision <= 9007199254740991
-        && data.config is map
-        && data.config.keys().hasAll(["version","gender","skin","hairColor","hair","eyeColor","eyes","mouth","outfit","outfitColor","accessory"])
-        && data.config.keys().hasOnly(["version","gender","skin","hairColor","hair","eyeColor","eyes","mouth","outfit","outfitColor","accessory"])
-        && data.config.version == 1
-        && data.config.gender in ["feminine","masculine"]
-        && data.config.skin in ["porcelain","peach","honey","caramel","cocoa","umber","espresso"]
-        && data.config.hairColor in ["ink","brown","chestnut","copper","gold","silver","rose","violet"]
-        && data.config.hair in ["crop","fade","quiff","sweep","waves","curls","coils","bob","long","ponytail","bun","braids","bald"]
-        && data.config.eyeColor in ["brown","dark","hazel","green","blue"]
-        && data.config.eyes in ["soft","almond","bright","happy"]
-        && data.config.mouth in ["smile","grin","calm","joy"]
-        && data.config.outfit in ["scrub","labcoat","tee","shirt","hoodie","cardigan","jacket"]
-        && data.config.outfitColor in ["surgicalGreen","navy","burgundy","white","teal","sage","blue","lilac","rose","clay","ochre","charcoal","cream"]
-        && data.config.accessory in ["none","stethoscope","headphones","backpack","bag","soccer","round","square","sunglasses","earrings","freckles","beard"];
-    }
-
-    function avatarAccess(uid) {
-      return nonAnonymousSignedIn() && (request.auth.uid == uid || avatarSharedInHousehold(uid) || avatarSharedInCouple(uid));
-    }
-
-    match /avatars/{uid} {
-      allow get: if avatarAccess(uid);
-      allow create: if avatarAccess(uid) && validAvatar(request.resource.data, uid) && request.resource.data.revision == 1;
-      allow update: if avatarAccess(uid) && validAvatar(request.resource.data, uid)
-        && resource.data.ownerUid == uid && resource.data.revision is int
-        && request.resource.data.revision == resource.data.revision + 1;
-      allow list, delete: if false;
     }
 
     function validPreferenceColors(p) {

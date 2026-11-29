@@ -1,4 +1,3 @@
-import { AvatarSettings, MemberAvatar } from '../avatars/AvatarUI';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Users,
@@ -6,6 +5,7 @@ import {
   RefreshCw,
   Save,
   Check,
+  CheckCircle2,
   X,
   RotateCcw,
   Trash2,
@@ -13,6 +13,8 @@ import {
   Tag,
   Bell,
   Copy,
+  Share2,
+  UserMinus,
   UploadCloud,
   Lock,
   Unlock,
@@ -28,6 +30,8 @@ import {
 import { useFinance, CATEGORIES_BASE } from '../context/FinanceContext';
 import { CategoryKey, DestinationKey } from '../types/finance';
 import { JuntoLogo } from '../components/JuntoLogo';
+import { PartnerMonogram } from '../components/PartnerMonogram';
+import type { CoupleInviteRecord } from '../lib/clientCouples';
 import {
   THEME_PRESETS,
   COUPLE_COLOR_SWATCHES,
@@ -65,23 +69,6 @@ import {
 } from '../lib/coupleSnapshot';
 import { routeMonthlyInvestments } from '../domain/shieldEngine';
 
-class AvatarSettingsBoundary extends React.Component<
-  { children: React.ReactNode },
-  { hasError: boolean }
-> {
-  constructor(props: { children: React.ReactNode }) {
-    super(props);
-    this.state = { hasError: false };
-  }
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-  render() {
-    if (this.state.hasError) return null;
-    return this.props.children;
-  }
-}
-
 type SettingsBlock = 'all' | 'casal' | 'cascata' | 'escudo' | 'medico';
 
 export const SettingsScreen: React.FC = () => {
@@ -116,8 +103,11 @@ export const SettingsScreen: React.FC = () => {
     dismissSubscription,
     confirmSubscriptionAsExpense,
     coupleAccount,
+    activeInvite,
     generateNewInviteCode,
+    previewCoupleInviteCode,
     joinCoupleWithInviteCode,
+    unlinkCouple,
     pushSettings,
     updatePushSettings,
     householdConfig,
@@ -159,9 +149,22 @@ export const SettingsScreen: React.FC = () => {
   const [taxIdsInput, setTaxIdsInput] = useState(() =>
     (householdConfig.memberTaxIds || []).join(', ')
   );
-  const [inputInviteCode, setInputInviteCode] = useState('');
-  const [inviteFeedback, setInviteFeedback] = useState<string | null>(null);
+  const [inputInviteCode, setInputInviteCode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return (params.get('invite') || params.get('convite') || '').toUpperCase();
+    }
+    return '';
+  });
+  const [inviteFeedback, setInviteFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [inviteBusy, setInviteBusy] = useState<'generate' | 'preview' | 'merge' | 'unlink' | null>(null);
+  const [invitePreview, setInvitePreview] = useState<CoupleInviteRecord | null>(null);
+  const [confirmUnlinkOpen, setConfirmUnlinkOpen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [sharedInvite, setSharedInvite] = useState(false);
 
   // ==========================================
   // BLOCO 2 — PARÂMETROS DA CASCATA 60/30/10
@@ -1114,97 +1117,448 @@ export const SettingsScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Convite e Fusão */}
-          <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-4">
-            <h4 className="text-base font-bold text-[#F4F5F7]">
-              Fusão & Convite de Casal
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
-                <span className="font-bold text-xs text-[#9CA3AF] block">
-                  Seu convite de uso único:
-                </span>
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 py-2.5 px-3 rounded-xl bg-[#2F333A] border border-[var(--accent-primary)]/50 text-center font-mono font-semibold text-xs break-all text-[var(--accent-primary)]">
-                    {coupleAccount?.inviteCode || 'Gere um convite abaixo'}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!coupleAccount?.inviteCode}
-                    onClick={() => {
-                      navigator.clipboard.writeText(coupleAccount?.inviteCode || '');
-                      setCopiedInvite(true);
-                      setTimeout(() => setCopiedInvite(false), 2500);
-                    }}
-                    className="p-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#F4F5F7] cursor-pointer"
-                    title="Copiar código"
-                  >
-                    {copiedInvite ? <Check className="w-4 h-4 text-[var(--accent-primary)]" /> : <Copy className="w-4 h-4" />}
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#F4F5F7] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  onClick={async () => {
-                    try {
-                      await generateNewInviteCode();
-                      setInviteFeedback('Convite gerado. Compartilhe apenas com seu par.');
-                    } catch (cause) {
-                      setInviteFeedback(
-                        cause instanceof Error ? cause.message : 'Não foi possível gerar o convite.'
-                      );
-                    }
-                  }}
-                >
-                  <RefreshCw size={14} /> Gerar novo convite
-                </button>
-              </div>
+          {/* Pareamento do Casal (Protocolo D.0) */}
+          {(() => {
+            const distinctUids = Array.from(
+              new Set(
+                [
+                  ...(householdConfig.memberUids || []),
+                  coupleAccount?.partner1Uid,
+                  coupleAccount?.partner2Uid,
+                ].filter((id): id is string => Boolean(id && id !== 'local-user'))
+              )
+            );
+            const isCoupleConnected =
+              distinctUids.length >= 2 ||
+              Boolean(
+                coupleAccount?.partner1Uid &&
+                  coupleAccount?.partner2Uid &&
+                  coupleAccount.partner1Uid !== coupleAccount.partner2Uid
+              );
 
-              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
-                <span className="font-bold text-xs text-[#9CA3AF] block">
-                  Conectar com Código do Parceiro:
-                </span>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    maxLength={128}
-                    value={inputInviteCode}
-                    onChange={(e) => setInputInviteCode(e.target.value)}
-                    placeholder="Cole o convite recebido"
-                    aria-label="Código de convite do seu par"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-[#2F333A] border border-[#383D47] font-mono font-bold text-xs text-center text-[#F4F5F7] placeholder:text-[#6B7280]"
-                  />
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await joinCoupleWithInviteCode(inputInviteCode);
-                        setInviteFeedback('Casal conectado com sucesso!');
-                        triggerCelebration();
-                      } catch (e: unknown) {
-                        setInviteFeedback(e instanceof Error ? e.message : 'Erro ao conectar código.');
-                      }
-                    }}
-                    className="min-h-[40px] px-4 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] font-semibold text-xs cursor-pointer"
-                  >
-                    Conectar
-                  </button>
-                </div>
+            const activeCode =
+              activeInvite?.code ||
+              (coupleAccount?.inviteCode && /^JNT-[A-Z0-9]{4,8}$/i.test(coupleAccount.inviteCode)
+                ? coupleAccount.inviteCode.toUpperCase()
+                : householdConfig.activeInviteCode || '');
+
+            const hoursRemaining = activeInvite?.expiresAt
+              ? Math.max(1, Math.ceil((activeInvite.expiresAt - Date.now()) / (60 * 60 * 1000)))
+              : 48;
+
+            const p1Display =
+              partner1Name.trim() ||
+              state.profile.partner1Name ||
+              coupleAccount?.partner1Name ||
+              'Você';
+            const p2Display =
+              partner2Name.trim() && partner2Name.trim() !== 'Aguardando Par...'
+                ? partner2Name.trim()
+                : coupleAccount?.partner2Name && coupleAccount.partner2Name !== 'Aguardando Par...'
+                ? coupleAccount.partner2Name
+                : 'Parceiro(a)';
+
+            const handleGenerateInvite = async () => {
+              setInviteBusy('generate');
+              setInviteFeedback(null);
+              try {
+                const code = await generateNewInviteCode();
+                setInviteFeedback({
+                  type: 'success',
+                  message: `Código ${code} gerado e pronto para compartilhar com seu par.`,
+                });
+              } catch (cause) {
+                setInviteFeedback({
+                  type: 'error',
+                  message:
+                    cause instanceof Error
+                      ? cause.message
+                      : 'Não foi possível gerar o código de convite.',
+                });
+              } finally {
+                setInviteBusy(null);
+              }
+            };
+
+            const handleCopyCode = async () => {
+              if (!activeCode) return;
+              try {
+                await navigator.clipboard.writeText(activeCode);
+                setCopiedInvite(true);
+                setTimeout(() => setCopiedInvite(false), 2500);
+              } catch {
+                setInviteFeedback({
+                  type: 'error',
+                  message: 'Não foi possível copiar automaticamente. Copie o código manualmente.',
+                });
+              }
+            };
+
+            const handleShareInvite = async () => {
+              if (!activeCode) return;
+              const shareUrl =
+                typeof window !== 'undefined'
+                  ? `${window.location.origin}/?invite=${encodeURIComponent(activeCode)}`
+                  : activeCode;
+              const shareText = `Entre no nosso Caixa Único no Juntô com o código ${activeCode}: ${shareUrl}`;
+
+              if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                try {
+                  await navigator.share({
+                    title: 'Convite Juntô — Caixa Único',
+                    text: `Use o código ${activeCode} para conectar nossas finanças no Juntô.`,
+                    url: shareUrl,
+                  });
+                  setSharedInvite(true);
+                  setTimeout(() => setSharedInvite(false), 2500);
+                  return;
+                } catch {
+                  // Fallback to clipboard copy if user cancels share sheet or share fails
+                }
+              }
+
+              try {
+                await navigator.clipboard.writeText(shareText);
+                setSharedInvite(true);
+                setInviteFeedback({
+                  type: 'success',
+                  message: 'Link de convite copiado para a área de transferência.',
+                });
+                setTimeout(() => setSharedInvite(false), 2500);
+              } catch {
+                setInviteFeedback({
+                  type: 'error',
+                  message: 'Não foi possível compartilhar o link automaticamente.',
+                });
+              }
+            };
+
+            const handlePreviewInvite = async () => {
+              setInviteBusy('preview');
+              setInviteFeedback(null);
+              try {
+                const preview = await previewCoupleInviteCode(inputInviteCode);
+                setInvitePreview(preview);
+              } catch (cause) {
+                setInvitePreview(null);
+                setInviteFeedback({
+                  type: 'error',
+                  message:
+                    cause instanceof Error
+                      ? cause.message
+                      : 'Código inválido ou expirado.',
+                });
+              } finally {
+                setInviteBusy(null);
+              }
+            };
+
+            const handleConfirmMerge = async () => {
+              if (!invitePreview) return;
+              setInviteBusy('merge');
+              setInviteFeedback(null);
+              try {
+                const res = await joinCoupleWithInviteCode(invitePreview.code, {
+                  taxId: taxIdsInput.split(',')[0]?.trim() || undefined,
+                });
+                setInvitePreview(null);
+                setInputInviteCode('');
+                triggerCelebration();
+                setInviteFeedback({
+                  type: 'success',
+                  message:
+                    res.migratedCount > 0
+                      ? `Casal unificado com ${invitePreview.inviterName}! ${res.migratedCount} registro(s) migrado(s) sem duplicatas.`
+                      : `Casal sincronizado em tempo real com ${invitePreview.inviterName}!`,
+                });
+              } catch (cause) {
+                setInviteFeedback({
+                  type: 'error',
+                  message:
+                    cause instanceof Error
+                      ? cause.message
+                      : 'Não foi possível unificar o casal.',
+                });
+              } finally {
+                setInviteBusy(null);
+              }
+            };
+
+            const handleConfirmUnlink = async () => {
+              setInviteBusy('unlink');
+              setInviteFeedback(null);
+              try {
+                await unlinkCouple();
+                setConfirmUnlinkOpen(false);
+                setInviteFeedback({
+                  type: 'success',
+                  message: 'Você saiu do Caixa Único anterior e iniciou um novo espaço individual.',
+                });
+              } catch (cause) {
+                setInviteFeedback({
+                  type: 'error',
+                  message:
+                    cause instanceof Error
+                      ? cause.message
+                      : 'Não foi possível desvincular este casal.',
+                });
+              } finally {
+                setInviteBusy(null);
+              }
+            };
+
+            return (
+              <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-5">
+                {!isCoupleConnected ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <h4 className="text-base font-bold text-[#F4F5F7]">
+                        Convidar Parceiro(a) para o Caixa Único
+                      </h4>
+                      <p className="text-xs text-[#9CA3AF]">
+                        Vocês compartilham a Cascata 60/30/10 e as metas, mantendo cada mesada individual 100% privada.
+                      </p>
+                    </div>
+
+                    {!activeCode ? (
+                      <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-semibold text-[#F4F5F7]">
+                            Nenhum convite ativo neste Caixa Único
+                          </p>
+                          <p className="text-[11px] text-[#9CA3AF]">
+                            Gere um código curto válido por 48 horas para conectar seu par.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={inviteBusy !== null}
+                          onClick={() => void handleGenerateInvite()}
+                          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-4 h-4 ${inviteBusy === 'generate' ? 'animate-spin' : ''}`} />
+                          <span>Gerar Código de Convite</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="p-4 sm:p-5 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#9CA3AF]">
+                            Código de Convite Ativo
+                          </span>
+                          <span className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">
+                            Expira em {hoursRemaining}h
+                          </span>
+                        </div>
+
+                        <div className="py-3.5 px-4 rounded-2xl bg-[#2F333A] border border-[var(--accent-primary)]/40 text-center">
+                          <span
+                            data-testid="active-invite-code"
+                            className="font-mono font-bold text-xl sm:text-2xl tracking-[0.18em] text-[var(--accent-primary)] tabular-nums select-all"
+                          >
+                            {activeCode}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyCode()}
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#F4F5F7] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            {copiedInvite ? (
+                              <Check className="w-4 h-4 text-[var(--accent-primary)]" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                            <span>{copiedInvite ? 'Copiado!' : 'Copiar Código'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleShareInvite()}
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            {sharedInvite ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+                            <span>{sharedInvite ? 'Link Copiado' : 'Compartilhar Link'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={inviteBusy !== null}
+                            onClick={() => void handleGenerateInvite()}
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#F4F5F7] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                          >
+                            <RefreshCw className={`w-4 h-4 ${inviteBusy === 'generate' ? 'animate-spin' : ''}`} />
+                            <span>Gerar Novo Código</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Aceitar código recebido */}
+                    <div className="p-4 sm:p-5 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
+                      <div className="space-y-0.5">
+                        <h5 className="text-sm font-bold text-[#F4F5F7]">
+                          Já recebeu um código?
+                        </h5>
+                        <p className="text-[11px] text-[#9CA3AF]">
+                          Cole o código JNT-XXXX enviado pelo seu par para unificar os lançamentos compartilhados sem perder suas mesadas privadas.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                        <input
+                          type="text"
+                          maxLength={24}
+                          value={inputInviteCode}
+                          onChange={(e) => {
+                            setInputInviteCode(e.target.value.toUpperCase());
+                            setInvitePreview(null);
+                            setInviteFeedback(null);
+                          }}
+                          placeholder="Ex: JNT-8K4P"
+                          aria-label="Código de convite do seu par"
+                          autoCapitalize="characters"
+                          autoCorrect="off"
+                          className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#2F333A] border border-[#383D47] font-mono font-bold text-sm tracking-wider text-center sm:text-left text-[#F4F5F7] placeholder:text-[#6B7280] tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          disabled={inviteBusy !== null || !inputInviteCode.trim()}
+                          onClick={() => void handlePreviewInvite()}
+                          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {inviteBusy === 'preview' ? 'Validando...' : 'Conectar e Unificar Casal'}
+                        </button>
+                      </div>
+
+                      {invitePreview && (
+                        <div className="p-4 rounded-2xl bg-[#26292E] border border-[var(--accent-primary)]/40 space-y-3">
+                          <div className="flex items-center gap-3">
+                            <PartnerMonogram
+                              name={invitePreview.inviterName}
+                              role="primary"
+                              size="md"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#F4F5F7]">
+                                Convite de {invitePreview.inviterName}
+                              </p>
+                              <p className="text-[11px] text-[#9CA3AF] truncate">
+                                {invitePreview.inviterEmail || `Código ${invitePreview.code}`}
+                              </p>
+                            </div>
+                          </div>
+                          <p className="text-xs text-[#9CA3AF]">
+                            Ao confirmar, suas transações, plantões, parcelas e metas compartilhadas serão unificados ao Caixa Único de <strong className="text-[#F4F5F7]">{invitePreview.inviterName}</strong>. Suas carteiras de mesada individual continuam 100% privadas.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={inviteBusy !== null}
+                              onClick={() => void handleConfirmMerge()}
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                            >
+                              {inviteBusy === 'merge' ? 'Unificando...' : 'Confirmar e Unificar Casal'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={inviteBusy !== null}
+                              onClick={() => setInvitePreview(null)}
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-4 flex-wrap">
+                        <div className="flex items-center gap-2.5">
+                          <PartnerMonogram name={p1Display} role="primary" size="md" />
+                          <span className="text-sm font-bold text-[#F4F5F7]">{p1Display}</span>
+                        </div>
+                        <span className="text-xs font-semibold text-[#9CA3AF]" aria-hidden="true">
+                          +
+                        </span>
+                        <div className="flex items-center gap-2.5">
+                          <PartnerMonogram name={p2Display} role="partner" size="md" />
+                          <span className="text-sm font-bold text-[#F4F5F7]">{p2Display}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#56F09A]">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>Casal Sincronizado em Tempo Real</span>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-[#9CA3AF]">
+                      Vocês compartilham o mesmo Caixa Único, Cascata 60/30/10, Escudo e Metas. Cada carteira de mesada individual permanece isolada por UID.
+                    </p>
+
+                    <div className="pt-3 border-t border-[#383D47] flex flex-wrap items-center justify-between gap-3">
+                      {!confirmUnlinkOpen ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmUnlinkOpen(true)}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1E2024] border border-rose-500/40 text-rose-300 hover:bg-rose-500/10 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <UserMinus className="w-4 h-4" />
+                          <span>Desvincular Parceiro</span>
+                        </button>
+                      ) : (
+                        <div className="w-full p-4 rounded-2xl bg-[#1E2024] border border-rose-500/40 space-y-3">
+                          <p className="text-xs font-bold text-[#F4F5F7]">
+                            Tem certeza que deseja desvincular sua conta deste Caixa Único?
+                          </p>
+                          <p className="text-[11px] text-[#9CA3AF]">
+                            Você iniciará um novo espaço individual preservando sua carteira privada de mesada.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={inviteBusy !== null}
+                              onClick={() => void handleConfirmUnlink()}
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                            >
+                              {inviteBusy === 'unlink' ? 'Desvinculando...' : 'Confirmar Desvinculação'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={inviteBusy !== null}
+                              onClick={() => setConfirmUnlinkOpen(false)}
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {inviteFeedback && (
-                  <p className="text-xs font-bold text-[var(--accent-primary)]">
-                    {inviteFeedback}
-                  </p>
+                  <div
+                    role={inviteFeedback.type === 'error' ? 'alert' : 'status'}
+                    className={`p-3 rounded-xl border text-xs font-semibold ${
+                      inviteFeedback.type === 'error'
+                        ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                        : 'bg-[#56F09A]/10 border-[#56F09A]/40 text-[#56F09A]'
+                    }`}
+                  >
+                    {inviteFeedback.message}
+                  </div>
                 )}
               </div>
-            </div>
-          </div>
-
-          {/* Avatares e Cores */}
-          <AvatarSettingsBoundary>
-            <AvatarSettings />
-          </AvatarSettingsBoundary>
+            );
+          })()}
 
           {(() => {
             const currentPresetId: ThemePresetId =
@@ -1474,9 +1828,11 @@ export const SettingsScreen: React.FC = () => {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <AvatarSettingsBoundary>
-                              <MemberAvatar member={partner.member} size={24} />
-                            </AvatarSettingsBoundary>
+                            <PartnerMonogram
+                              name={partner.label}
+                              role={partner.key === 'partnerA' ? 'primary' : 'partner'}
+                              size="sm"
+                            />
                             <span className="text-xs font-bold text-[#F4F5F7] truncate">
                               {partner.label}
                             </span>

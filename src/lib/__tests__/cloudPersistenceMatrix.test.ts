@@ -33,9 +33,6 @@ describe('cloud persistence matrix verification', () => {
       expect(entry.writePath).not.toContain('couples/');
     }
 
-    const avatarEntry = personalEntries.find(e => e.field === 'avatars');
-    expect(avatarEntry?.readPath).toBe('avatars/{uid}');
-
     const prefEntry = personalEntries.find(e => e.field === 'accountPreferences');
     expect(prefEntry?.readPath).toBe('accountPreferences/{uid}');
   });

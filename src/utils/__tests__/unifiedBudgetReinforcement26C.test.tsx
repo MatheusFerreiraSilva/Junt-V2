@@ -28,7 +28,6 @@ import {
 } from '../financialCommands';
 import { buildUnifiedLedger } from '../unifiedLedger';
 import { FinanceProvider, useFinance } from '../../context/FinanceContext';
-import { AvatarProvider } from '../../avatars/AvatarProvider';
 import { ReinforcementProvenanceBar } from '../../components/ReinforcementProvenanceBar';
 import { CategoryReinforcementModal } from '../../components/modals/CategoryReinforcementModal';
 import { HomeScreen } from '../../screens/HomeScreen';
@@ -761,9 +760,7 @@ describe('Stage 26C — Blue Origin UI, Read-Only Provenance & Non-Mutating Prev
   it('CategoryReinforcementModal shows pending_settlement blocked source, live preview with unchanged income, residue warning at 33.33%*3, and commits canonical reinforcement', () => {
     render(
       <FinanceProvider>
-        <AvatarProvider>
-          <ModalTestHarness />
-        </AvatarProvider>
+        <ModalTestHarness />
       </FinanceProvider>
     );
 
@@ -858,15 +855,13 @@ describe('Stage 26C — Blue Origin UI, Read-Only Provenance & Non-Mutating Prev
     );
     render(
       <FinanceProvider>
-        <AvatarProvider>
-          <HomeScreen
-            onNavigate={() => {}}
-            onOpenExpenseModal={() => {}}
-            onOpenIncomeModal={() => {}}
-            onOpenInstallmentModal={() => {}}
-            onOpenDepositModal={() => {}}
-          />
-        </AvatarProvider>
+        <HomeScreen
+          onNavigate={() => {}}
+          onOpenExpenseModal={() => {}}
+          onOpenIncomeModal={() => {}}
+          onOpenInstallmentModal={() => {}}
+          onOpenDepositModal={() => {}}
+        />
       </FinanceProvider>
     );
 

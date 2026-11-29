@@ -10,6 +10,8 @@ export interface GoalAllocationRule {
 
 export interface HouseholdConfig {
   id?: string;
+  ownerUid?: string;
+  activeInviteCode?: string | null;
   memberUids: string[];
   memberTaxIds: string[];
   cycleStartDay: number;
@@ -1421,6 +1423,7 @@ export interface UserAuthProfile {
   email: string;
   displayName: string;
   coupleId: string;
+  householdId?: string;
   partnerRole: 'partner1' | 'partner2';
 }
 

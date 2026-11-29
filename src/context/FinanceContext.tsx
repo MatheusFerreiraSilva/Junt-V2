@@ -11,12 +11,15 @@ import confetti from 'canvas-confetti';
 import { applyShiftAllocation, undoShiftAllocations, migrateLegacyShiftAllocations } from '../utils/shiftReconciliation';
 import {
   ensureUserAndCoupleClientSide,
-  createInviteCodeClientSide,
-  joinCoupleClientSide,
+  generateCoupleInvite,
+  getActivePendingInviteForHousehold,
+  previewCoupleInvite,
+  acceptCoupleInviteAndMerge,
   leaveCoupleClientSide,
   getDocWithRetry,
   isPermissionError,
   isTransientOfflineError,
+  type CoupleInviteRecord,
   type ProvisionCoupleNames,
 } from '../lib/clientCouples';
 import { JuntoLogo } from '../components/JuntoLogo';
@@ -34,7 +37,6 @@ import {
 import { normalizeV23VisualPreferences } from '../lib/v23Persistence';
 import { firebasePreferenceStore } from '../lib/firebasePreferences';
 import {
-  isAvatarOnlySnapshot,
   equalValue,
   validateCoupleProfilePatch,
   extractCoupleHeaderSnapshot,
@@ -1033,6 +1035,7 @@ export interface FinanceContextType {
   currentUser: User | null;
   userProfile: UserAuthProfile | null;
   coupleAccount: CoupleAccountData | null;
+  activeInvite: CoupleInviteRecord | null;
   isCloudSynced: boolean;
   financeSyncStatus: FinanceSyncStatus;
   syncConflict: string | null;
@@ -1042,7 +1045,11 @@ export interface FinanceContextType {
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signInAsGuest: () => Promise<void>;
-  joinCoupleWithInviteCode: (inviteCode: string) => Promise<void>;
+  previewCoupleInviteCode: (inviteCode: string) => Promise<CoupleInviteRecord>;
+  joinCoupleWithInviteCode: (
+    inviteCode: string,
+    options?: { taxId?: string }
+  ) => Promise<{ migratedCount: number }>;
   generateNewInviteCode: () => Promise<string>;
   unlinkCouple: () => Promise<void>;
   signOutUser: () => Promise<void>;
@@ -1107,6 +1114,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   });
   const [userProfile, setUserProfile] = useState<UserAuthProfile | null>(null);
   const [coupleAccount, setCoupleAccount] = useState<CoupleAccountData | null>(null);
+  const [activeInvite, setActiveInvite] = useState<CoupleInviteRecord | null>(null);
   const [isHeaderSaving, setIsHeaderSaving] = useState(false);
   const [isHeaderConfirmed, setIsHeaderConfirmed] = useState(false);
   const [isEntitySaving, setIsEntitySaving] = useState(false);
@@ -1350,37 +1358,54 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
           const userSnap = await getDocWithRetry(userDocRef);
           if (disposed || generation !== sessionGeneration.current) return;
 
-          let profileData: UserAuthProfile | null = userSnap.exists()
-            ? (userSnap.data() as UserAuthProfile)
+          let profileData: (UserAuthProfile & { householdId?: string }) | null = userSnap.exists()
+            ? (userSnap.data() as UserAuthProfile & { householdId?: string })
             : null;
 
-          if (!profileData || !profileData.coupleId) {
+          let activeSpaceId = profileData?.householdId || profileData?.coupleId || '';
+          if (!profileData || !activeSpaceId) {
             const provisioned = await ensureSessionForUser(user);
             if (disposed || generation !== sessionGeneration.current) return;
             profileData = provisioned.profile;
+            activeSpaceId = profileData?.householdId || profileData?.coupleId || '';
           }
 
           if (profileData) {
             setUserProfile(profileData);
-            setState(loadCache(user.uid, profileData.coupleId));
-            setCacheCoupleId(profileData.coupleId || null);
+            setState(loadCache(user.uid, activeSpaceId || undefined));
+            setCacheCoupleId(activeSpaceId || null);
             setCacheOwner(user.uid);
 
-            if (profileData.coupleId) {
-              const coupleRef = doc(db, 'couples', profileData.coupleId);
-              let previousCoupleSnapshot: Record<string, unknown> | null = null;
+            if (activeSpaceId) {
+              const coupleRef = doc(db, 'couples', activeSpaceId);
               coupleListener.current = onSnapshot(coupleRef, { includeMetadataChanges: true }, (cSnap) => {
                 if (disposed || generation !== sessionGeneration.current) return;
                 if (cSnap.exists()) {
                   const cData = cSnap.data();
 
-                  // Membership is assigned by the authenticated backend only.
-                  if ((cData.partner1Uid !== user.uid && cData.partner2Uid !== user.uid) || cData.departedMembers?.[user.uid]) { setCloudLoadError('O vínculo desta conta precisa ser validado pelo responsável do sistema.'); return; }
-                  // Avatars share this document, but must not replace a pending financial edit.
-                  // Membership is always validated above; initial and other metadata updates hydrate normally.
-                  const avatarOnly = isAvatarOnlySnapshot(previousCoupleSnapshot, cData);
-                  previousCoupleSnapshot = cData;
-                  if (avatarOnly) return;
+                  // Membership is verified against couple doc (or departed flag).
+                  if (cData.departedMembers?.[user.uid]) {
+                    setCloudLoadError('O vínculo desta conta precisa ser validado pelo responsável do sistema.');
+                    return;
+                  }
+                  if (cData.partner1Uid !== user.uid && cData.partner2Uid !== user.uid) {
+                    void getDocWithRetry(doc(db, 'households', activeSpaceId))
+                      .then((hhSnap) => {
+                        if (disposed || generation !== sessionGeneration.current) return;
+                        const hhMembers = hhSnap.exists()
+                          ? ((hhSnap.data()?.memberUids as string[] | undefined) || [])
+                          : [];
+                        if (!hhMembers.includes(user.uid)) {
+                          setCloudLoadError('O vínculo desta conta precisa ser validado pelo responsável do sistema.');
+                        }
+                      })
+                      .catch(() => {
+                        if (!disposed && generation === sessionGeneration.current) {
+                          setCloudLoadError('O vínculo desta conta precisa ser validado pelo responsável do sistema.');
+                        }
+                      });
+                    return;
+                  }
                   if (!entityListener.current) {
                     const legacy = Object.fromEntries(ENTITY_FIELDS.map(field => {
                       if (field === 'monthlyBudgetPlans') {
@@ -1392,9 +1417,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
                     })) as EntityState;
                     // Mark listener creation immediately to avoid duplicate migrations.
                     entityListener.current = () => {};
-                    void migrateEntities(db, profileData.coupleId, legacy, () => !disposed && generation === sessionGeneration.current && auth.currentUser?.uid === user.uid).then(() => {
+                    void migrateEntities(db, activeSpaceId, legacy, () => !disposed && generation === sessionGeneration.current && auth.currentUser?.uid === user.uid).then(() => {
                       if (disposed || generation !== sessionGeneration.current) return;
-                      entityListener.current = subscribeEntities(db, profileData.coupleId, (remote, confirmed) => {
+                      entityListener.current = subscribeEntities(db, activeSpaceId, (remote, confirmed) => {
                         if (generation !== sessionGeneration.current) return;
                         const previous = entityBaseline.current;
                         const nextBaseline: EntityState = {};
@@ -1443,7 +1468,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
                   }
 
                   setCoupleAccount({
-                    id: cData.id || profileData.coupleId,
+                    id: cData.id || activeSpaceId,
                     inviteCode: cData.inviteCode,
                     partner1Name: cData.partner1Name,
                     partner2Name: cData.partner2Name,
@@ -1597,7 +1622,37 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
                       headerConfirmed && Object.keys(pendingLocalDiffAfterRebase).length === 0 && Object.keys(headerConflictsRef.current).length === 0
                     );
                   }
-                } else { setCloudLoadError('O espaço financeiro desta conta não foi encontrado.'); }
+                } else {
+                  void getDocWithRetry(doc(db, 'households', activeSpaceId))
+                    .then((hhSnap) => {
+                      if (disposed || generation !== sessionGeneration.current) return;
+                      if (hhSnap.exists()) {
+                        const hhData = hhSnap.data() as HouseholdConfig;
+                        const members = Array.isArray(hhData.memberUids) ? hhData.memberUids : [];
+                        if (members.includes(user.uid)) {
+                          setCoupleAccount({
+                            id: activeSpaceId,
+                            inviteCode: hhData.activeInviteCode || '',
+                            partner1Name: stateRef.current.profile.partner1Name || user.displayName || 'Você',
+                            partner2Name: members.length >= 2 ? (stateRef.current.profile.partner2Name || 'Parceiro(a)') : 'Aguardando Par...',
+                            partner1Uid: members[0],
+                            partner2Uid: members[1],
+                            partner1Income: 0,
+                            partner2Income: 0,
+                            createdAt: new Date().toISOString(),
+                          });
+                          setIsHydratingCloud(false);
+                          return;
+                        }
+                      }
+                      setCloudLoadError('O espaço financeiro desta conta não foi encontrado.');
+                    })
+                    .catch(() => {
+                      if (!disposed && generation === sessionGeneration.current) {
+                        setCloudLoadError('O espaço financeiro desta conta não foi encontrado.');
+                      }
+                    });
+                }
               }, (snapErr) => {
                 setIsHeaderConfirmed(false);
                 setCloudLoadError(
@@ -1874,11 +1929,69 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const generateNewInviteCode = async (): Promise<string> => {
-    const uid = auth.currentUser?.uid;
-    if (!uid || !coupleAccount?.id) throw new Error('Vínculo do casal não encontrado.');
-    const result = await createInviteCodeClientSide(db, uid, coupleAccount.id);
-    setCoupleAccount(prev => prev ? { ...prev, inviteCode: result.inviteCode } : null);
-    return result.inviteCode;
+    const user = auth.currentUser;
+    if (!user?.uid) {
+      throw new Error('Faça login para gerar um código de convite.');
+    }
+    const currentHid =
+      coupleAccount?.id ||
+      (userProfile as (UserAuthProfile & { householdId?: string }) | null)?.householdId ||
+      userProfile?.coupleId ||
+      null;
+
+    const invite = await generateCoupleInvite(db, {
+      uid: user.uid,
+      inviterName: stateRef.current.profile.partner1Name || user.displayName || 'Você',
+      inviterEmail: user.email || '',
+      currentHouseholdId: currentHid,
+      fallbackConfig: householdConfigRef.current || undefined,
+    });
+
+    setActiveInvite(invite);
+    setV23LocalStore((prev) => ({
+      ...prev,
+      householdConfigPatch: {
+        ...(prev.householdConfigPatch || {}),
+        id: invite.householdId,
+        activeInviteCode: invite.code,
+      },
+    }));
+
+    setCoupleAccount((prev) =>
+      prev
+        ? { ...prev, id: invite.householdId, inviteCode: invite.code }
+        : {
+            id: invite.householdId,
+            inviteCode: invite.code,
+            partner1Name: invite.inviterName,
+            partner2Name: 'Aguardando Par...',
+            partner1Uid: user.uid,
+            partner1Income: 0,
+            partner2Income: 0,
+            createdAt: invite.createdAt,
+          }
+    );
+
+    if (!currentHid || currentHid !== invite.householdId) {
+      setUserProfile((prev) =>
+        prev
+          ? { ...prev, coupleId: invite.householdId, householdId: invite.householdId }
+          : {
+              uid: user.uid,
+              email: user.email || '',
+              displayName: invite.inviterName,
+              coupleId: invite.householdId,
+              partnerRole: 'partner1',
+            }
+      );
+      window.dispatchEvent(new Event('junto-membership-changed'));
+    }
+
+    return invite.code;
+  };
+
+  const previewCoupleInviteCode = async (rawCode: string): Promise<CoupleInviteRecord> => {
+    return previewCoupleInvite(db, rawCode, auth.currentUser?.uid || null);
   };
 
   const signUpWithEmail = async (emailVal: string, passVal: string, displayNameVal: string, partner1NameVal: string, partner2NameVal: string) => {
@@ -1919,17 +2032,42 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   };
 
-  const joinCoupleWithInviteCode = async (codeVal: string) => {
+  const joinCoupleWithInviteCode = async (
+    codeVal: string,
+    options?: { taxId?: string }
+  ): Promise<{ migratedCount: number }> => {
     const user = auth.currentUser;
     if (!user) throw new Error('Faça login para aceitar o convite.');
-    const session = await joinCoupleClientSide(
-      db,
-      user.uid,
-      user.email,
-      user.displayName,
-      codeVal.trim()
-    );
-    installCoupleSession(session);
+
+    const currentHid =
+      coupleAccount?.id ||
+      (userProfile as (UserAuthProfile & { householdId?: string }) | null)?.householdId ||
+      userProfile?.coupleId ||
+      null;
+
+    const result = await acceptCoupleInviteAndMerge(db, {
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName || stateRef.current.profile.partner1Name,
+      taxId: options?.taxId,
+      currentHouseholdId: currentHid,
+      inviteCode: codeVal.trim(),
+    });
+
+    setActiveInvite(null);
+    setV23LocalStore((prev) => ({
+      preferences: prev.preferences,
+      myAllowanceWallets: prev.myAllowanceWallets,
+      myAllowanceExpenses: prev.myAllowanceExpenses,
+      householdConfigPatch: result.householdConfig,
+    }));
+
+    installCoupleSession({
+      couple: result.couple,
+      profile: result.profile,
+    });
+
+    return { migratedCount: result.migratedCount };
   };
 
   const signInAsGuest = async () => {
@@ -1948,7 +2086,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const unlinkCouple = async () => {
-    const uid = auth.currentUser?.uid;
+    const user = auth.currentUser;
+    const uid = user?.uid;
     if (!uid || !coupleAccount?.id) throw new Error('Vínculo não encontrado.');
     await leaveCoupleClientSide(db, uid, coupleAccount.id);
     ++sessionGeneration.current;
@@ -1964,7 +2103,37 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     setIsEntityConfirmed(false);
     setSyncConflict(null);
     setSaveProgress(null);
-    setUserProfile(prev => prev ? { ...prev, coupleId: '' } : null);
+    setActiveInvite(null);
+    setV23RemoteHousehold(null);
+    setV23RemoteCycles({});
+    setV23RemoteTransactions([]);
+    setV23RemoteSharedAllowance([]);
+    setV23RemoteInstallments([]);
+    setV23RemoteShifts([]);
+    setV23RemoteGoals([]);
+    setV23RemoteGoalContributions([]);
+    setV23LocalStore((prev) => ({
+      preferences: prev.preferences,
+      myAllowanceWallets: prev.myAllowanceWallets,
+      myAllowanceExpenses: prev.myAllowanceExpenses,
+    }));
+
+    // Provision a clean solo household so the user immediately lands in Estado 1 (Aguardando Parceiro)
+    if (user && !user.isAnonymous) {
+      try {
+        const soloSession = await ensureDirectSession(user, {
+          displayName: user.displayName || stateRef.current.profile.partner1Name || 'Você',
+          partner1Name: stateRef.current.profile.partner1Name || user.displayName || 'Você',
+          partner2Name: 'Aguardando Par...',
+        });
+        installCoupleSession(soloSession);
+        return;
+      } catch {
+        // Fallback if offline
+      }
+    }
+
+    setUserProfile((prev) => (prev ? { ...prev, coupleId: '' } : null));
     setCoupleAccount(null);
     setState({ ...INITIAL_STATE });
   };
@@ -4957,6 +5126,36 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   ]);
 
   householdConfigRef.current = householdConfig;
+
+  useEffect(() => {
+    if (!isV23CloudActive || !currentUser?.uid || !coupleAccount?.id) {
+      setActiveInvite(null);
+      return;
+    }
+    if (householdConfig.memberUids.length >= 2) {
+      setActiveInvite(null);
+      return;
+    }
+    let cancelled = false;
+    void getActivePendingInviteForHousehold(
+      db,
+      currentUser.uid,
+      coupleAccount.id,
+      householdConfig.activeInviteCode || coupleAccount.inviteCode || null
+    ).then((inv) => {
+      if (!cancelled) setActiveInvite(inv);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isV23CloudActive,
+    currentUser?.uid,
+    coupleAccount?.id,
+    coupleAccount?.inviteCode,
+    householdConfig.activeInviteCode,
+    householdConfig.memberUids.length,
+  ]);
 
   const v23MedicalShifts = useMemo<MedicalShiftRecord[]>(() => {
     if (isV23CloudActive && v23RemoteShifts.length > 0) return v23RemoteShifts;
@@ -8901,6 +9100,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         currentUser,
         userProfile,
         coupleAccount,
+        activeInvite,
         isCloudSynced,
         financeSyncStatus,
         syncConflict,
@@ -8910,6 +9110,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         signInWithEmail,
         signInWithGoogle,
         signInAsGuest,
+        previewCoupleInviteCode,
         joinCoupleWithInviteCode,
         generateNewInviteCode,
         unlinkCouple,
