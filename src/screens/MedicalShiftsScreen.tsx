@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Stethoscope,
   Plus,
@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Lock,
   Sparkles,
   Link,
   Edit2,
@@ -27,7 +28,7 @@ import {
   isPerformedShift,
   getShiftBalance,
 } from '../utils/shiftsEngine';
-import { formatCurrency, formatMonthYear } from '../utils/formatters';
+import { formatCurrency, formatMonthYear, getNextMonth, getPreviousMonth } from '../utils/formatters';
 import { MedicalShiftModal } from '../components/modals/MedicalShiftModal';
 import { ReconcileShiftPaymentModal } from '../components/modals/ReconcileShiftPaymentModal';
 
@@ -35,19 +36,35 @@ export const MedicalShiftsScreen: React.FC = () => {
   const {
     medicalShifts,
     state,
+    currentUser,
+    coupleAccount,
+    householdConfig,
+    viewLens = 'couple',
+    setViewLens,
+    setCurrentMonth,
     totalActiveInstallmentsAmountMonth,
     deleteMedicalShift,
     undoShiftReconciliation,
     monthlyFixedExpensesAvg,
   } = useFinance();
 
-  // State
-  const [partnerFilter, setPartnerFilter] = useState<'both' | 'partner1' | 'partner2'>('both');
+  const myUid = currentUser?.uid || 'local-user';
+  const myPartnerRole: 'partner1' | 'partner2' =
+    (coupleAccount?.partner2Uid && coupleAccount.partner2Uid === myUid) ||
+    (householdConfig.memberUids.length >= 2 && householdConfig.memberUids[1] === myUid)
+      ? 'partner2'
+      : 'partner1';
+
+  // State synced with global month and global executive lens
+  const [partnerFilter, setPartnerFilter] = useState<'both' | 'partner1' | 'partner2'>(() =>
+    viewLens === 'individual' ? myPartnerRole : 'both'
+  );
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'received' | 'overdue'>('all');
-  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const selectedMonth = state.currentMonth;
+
+  useEffect(() => {
+    setPartnerFilter(viewLens === 'individual' ? myPartnerRole : 'both');
+  }, [viewLens, myPartnerRole]);
 
   // Modal states
   const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
@@ -139,17 +156,13 @@ export const MedicalShiftsScreen: React.FC = () => {
     }).sort((a, b) => new Date(b.dateWorked).getTime() - new Date(a.dateWorked).getTime());
   }, [partnerShifts, selectedMonth, statusFilter]);
 
-  // Month navigation helpers
+  // Month navigation helpers (synced globally)
   const handlePrevMonth = () => {
-    const [year, month] = selectedMonth.split('-').map(Number);
-    const d = new Date(year, month - 2, 1);
-    setSelectedMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    setCurrentMonth(getPreviousMonth(selectedMonth));
   };
 
   const handleNextMonth = () => {
-    const [year, month] = selectedMonth.split('-').map(Number);
-    const d = new Date(year, month, 1);
-    setSelectedMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    setCurrentMonth(getNextMonth(selectedMonth));
   };
 
   const formattedMonthLabel = useMemo(() => {
@@ -186,13 +199,32 @@ export const MedicalShiftsScreen: React.FC = () => {
         <div className="flex items-center gap-2 self-start sm:self-center">
           <button
             onClick={handleOpenNewShift}
-            className="px-4 py-2.5 rounded-2xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] font-semibold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2.5 rounded-2xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] font-semibold text-xs transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            + Novo Plantão
+            Novo Plantão
           </button>
         </div>
       </div>
+
+      {viewLens === 'individual' && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#26292E] border border-[#383D47] px-4 py-3 text-xs"
+        >
+          <div className="flex items-center gap-2 text-[#F4F5F7]">
+            <Lock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-secondary)' }} />
+            <span>Filtro ativo: Meu Espaço (mostrando apenas seus registros)</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setViewLens?.('couple')}
+            className="min-h-[36px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] font-semibold text-[#F4F5F7] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Voltar para Nós (Casal)
+          </button>
+        </div>
+      )}
 
       {/* Control Bar: Partner Toggle & Month Picker */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#26292E] p-3.5 rounded-2xl border border-[#383D47]">
@@ -453,7 +485,7 @@ export const MedicalShiftsScreen: React.FC = () => {
               return (
                 <div
                   key={item.monthKey}
-                  onClick={() => setSelectedMonth(item.monthKey)}
+                  onClick={() => setCurrentMonth(item.monthKey)}
                   className={`p-3 rounded-2xl border cursor-pointer transition-all flex flex-col justify-between ${
                     isSelected
                       ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10'

@@ -137,6 +137,8 @@ import {
   V23CascadeDestination,
   V23WorkspacePreferences,
   V23DualLedgerHistoryPoint,
+  ViewLens,
+  IndividualCycleSummary,
 } from '../types/finance';
 import {
   addCyclesToCycleId,
@@ -829,7 +831,10 @@ export interface FinanceContextType {
   activeModeThemeKey: AccentTheme;
   isDarkMode: boolean;
 
-  // View Mode: Couple (Joint) vs Partner 1 Only vs Partner 2 Only
+  // View Mode & Executive Lens: Nós (Casal) vs Meu Espaço (Individual)
+  viewLens: ViewLens;
+  setViewLens: (lens: ViewLens) => void;
+  individualCycleSummary: IndividualCycleSummary;
   viewMode: 'couple' | 'partner1' | 'partner2';
   setViewMode: (mode: 'couple' | 'partner1' | 'partner2') => void;
   displayedIncome: number;
@@ -1127,7 +1132,16 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [saveProgress, setSaveProgress] = useState<{ saved: number; total: number } | null>(null);
   const [isHydratingCloud, setIsHydratingCloud] = useState(Boolean(auth.currentUser));
   const [cloudLoadError, setCloudLoadError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'couple' | 'partner1' | 'partner2'>('couple');
+  const [viewMode, setViewModeState] = useState<'couple' | 'partner1' | 'partner2'>('couple');
+  const [viewLens, setViewLensState] = useState<ViewLens>(() => {
+    try {
+      const uid = auth.currentUser?.uid || 'guest';
+      const saved = localStorage.getItem(`junto_view_lens:${uid}`);
+      return saved === 'individual' ? 'individual' : 'couple';
+    } catch {
+      return 'couple';
+    }
+  });
 
   const financeSyncStatus: FinanceSyncStatus = useMemo(() => {
     if (!currentUser || !coupleAccount?.id || currentUser.isAnonymous) return 'local';
@@ -5386,6 +5400,173 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     partnerUidForLedger,
   ]);
 
+  const myUidForLens = currentUser?.uid || 'local-user';
+  const myPartnerRoleForLens: 'partner1' | 'partner2' = useMemo(() => {
+    if (coupleAccount?.partner2Uid && coupleAccount.partner2Uid === myUidForLens) {
+      return 'partner2';
+    }
+    if (
+      householdConfig.memberUids.length >= 2 &&
+      householdConfig.memberUids[1] === myUidForLens
+    ) {
+      return 'partner2';
+    }
+    return 'partner1';
+  }, [coupleAccount?.partner2Uid, householdConfig.memberUids, myUidForLens]);
+
+  useEffect(() => {
+    const storageUid = currentUser?.uid || 'guest';
+    let restored: ViewLens = 'couple';
+    try {
+      const saved = localStorage.getItem(`junto_view_lens:${storageUid}`);
+      restored = saved === 'individual' ? 'individual' : 'couple';
+    } catch {
+      restored = 'couple';
+    }
+    setViewLensState(restored);
+    setViewModeState(restored === 'individual' ? myPartnerRoleForLens : 'couple');
+  }, [currentUser?.uid, myPartnerRoleForLens]);
+
+  const setViewLens = useCallback(
+    (lens: ViewLens) => {
+      setViewLensState(lens);
+      setViewModeState(lens === 'individual' ? myPartnerRoleForLens : 'couple');
+      try {
+        const storageUid = currentUser?.uid || 'guest';
+        localStorage.setItem(`junto_view_lens:${storageUid}`, lens);
+      } catch {
+        // Ignore storage write restrictions
+      }
+    },
+    [currentUser?.uid, myPartnerRoleForLens]
+  );
+
+  const setViewMode = useCallback(
+    (mode: 'couple' | 'partner1' | 'partner2') => {
+      setViewModeState(mode);
+      const nextLens: ViewLens = mode === 'couple' ? 'couple' : 'individual';
+      setViewLensState(nextLens);
+      try {
+        const storageUid = currentUser?.uid || 'guest';
+        localStorage.setItem(`junto_view_lens:${storageUid}`, nextLens);
+      } catch {
+        // Ignore storage write restrictions
+      }
+    },
+    [currentUser?.uid]
+  );
+
+  const individualCycleSummary = useMemo<IndividualCycleSummary>(() => {
+    const legacyRoleById = new Map<string, 'partner1' | 'partner2'>();
+    for (const s of state.medicalShifts || []) {
+      if (s.id) legacyRoleById.set(s.id, s.partner);
+    }
+
+    const myShiftsInCycle = v23MedicalShifts.filter((s) => {
+      const paidCycle = s.paidAt ? monthKeyToCycleId(s.paidAt.slice(0, 7)) : null;
+      const shiftCycle = monthKeyToCycleId(
+        (s.shiftDate || s.expectedPayDate || '').slice(0, 7)
+      );
+      const inCycle =
+        s.status === 'paid'
+          ? (paidCycle || shiftCycle) === activeCycleId
+          : shiftCycle === activeCycleId;
+      if (!inCycle) return false;
+
+      if (s.id && legacyRoleById.has(s.id) && !isV23CloudActive) {
+        return legacyRoleById.get(s.id) === myPartnerRoleForLens;
+      }
+      return s.doctorUid === myUidForLens;
+    });
+
+    const myPaidShiftsTotal = roundMoney(
+      myShiftsInCycle
+        .filter((s) => s.status === 'paid')
+        .reduce((sum, s) => sum + (s.netAmount || s.grossAmount || 0), 0)
+    );
+
+    const receivableShifts = myShiftsInCycle.filter(
+      (s) => s.status === 'scheduled' || s.status === 'pending_payment'
+    );
+    const myReceivableShiftsTotal = roundMoney(
+      receivableShifts.reduce((sum, s) => sum + (s.netAmount || s.grossAmount || 0), 0)
+    );
+
+    const myShiftHoursTotal = roundMoney(
+      myShiftsInCycle.reduce((sum, s) => sum + Math.max(0, s.hours || 0), 0)
+    );
+
+    const settledIncomesInMonth = (state.incomes || []).filter((inc) => {
+      if (!inc) return false;
+      if ((inc.date || '').slice(0, 7) !== state.currentMonth) return false;
+      if (inc.status === 'internal_transfer' || inc.status === 'pending' || inc.status === 'projected') {
+        return false;
+      }
+      if (inc.classification === 'internal_transfer' || inc.classification === 'forecast') {
+        return false;
+      }
+      if (inc.linkedShiftId) return false;
+      return true;
+    });
+
+    let myBaseIncomeTotal = 0;
+    for (const inc of settledIncomesInMonth) {
+      const amt = Math.max(0, inc.amount || 0);
+      if (inc.recipient === myPartnerRoleForLens) {
+        myBaseIncomeTotal += amt;
+      } else if (!inc.recipient || inc.recipient === 'both') {
+        myBaseIncomeTotal += amt * 0.5;
+      }
+    }
+
+    if (
+      settledIncomesInMonth.length === 0 &&
+      myPaidShiftsTotal === 0 &&
+      activeWorkspaceEval.waterfall.liquidity.settledBaseIncomesTotal > 0
+    ) {
+      const declaredOwn =
+        myPartnerRoleForLens === 'partner2'
+          ? state.profile.partner2Income || 0
+          : state.profile.partner1Income || 0;
+      const declaredTotal = (state.profile.partner1Income || 0) + (state.profile.partner2Income || 0);
+      if (declaredOwn > 0) {
+        myBaseIncomeTotal = declaredOwn;
+      } else if (declaredTotal === 0) {
+        myBaseIncomeTotal = activeWorkspaceEval.waterfall.liquidity.settledBaseIncomesTotal * 0.5;
+      }
+    }
+
+    const myPaidIncomeTotal = roundMoney(myBaseIncomeTotal + myPaidShiftsTotal);
+    const myAllowanceWalletRecord = activeWorkspaceEval.waterfall.closingLedgers.walletA;
+    const myAllowanceBalance = myAllowanceWalletRecord.walletRecord.closingBalance;
+    const myAllowanceAllocation = myAllowanceWalletRecord.monthlyAllocation;
+    const myCommonContributionShare = roundMoney(Math.max(0, myPaidIncomeTotal - myAllowanceAllocation));
+
+    return {
+      myPaidIncomeTotal,
+      myReceivableShiftsTotal,
+      myShiftHoursTotal,
+      myShiftCount: myShiftsInCycle.length,
+      myReceivableShiftCount: receivableShifts.length,
+      myAllowanceBalance,
+      myAllowanceAllocation,
+      myCommonContributionShare,
+    };
+  }, [
+    state.medicalShifts,
+    state.incomes,
+    state.currentMonth,
+    state.profile.partner1Income,
+    state.profile.partner2Income,
+    v23MedicalShifts,
+    activeCycleId,
+    isV23CloudActive,
+    myPartnerRoleForLens,
+    myUidForLens,
+    activeWorkspaceEval.waterfall.liquidity.settledBaseIncomesTotal,
+    activeWorkspaceEval.waterfall.closingLedgers.walletA,
+  ]);
+
   const v23ExistingHashes = useMemo<string[]>(() => {
     const hashes = new Set<string>(v23ConfirmedHashes);
     for (const tx of v23Transactions) {
@@ -9012,6 +9193,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         currentAccent,
         activeModeThemeKey,
         isDarkMode: state.profile.themeMode === 'dark',
+        viewLens,
+        setViewLens,
+        individualCycleSummary,
         viewMode,
         setViewMode,
         displayedIncome,

@@ -177,6 +177,19 @@ export interface AllowanceExpense {
   importHash?: string | null;
 }
 
+export type ViewLens = 'couple' | 'individual';
+
+export interface IndividualCycleSummary {
+  myPaidIncomeTotal: number;
+  myReceivableShiftsTotal: number;
+  myShiftHoursTotal: number;
+  myShiftCount: number;
+  myReceivableShiftCount: number;
+  myAllowanceBalance: number;
+  myAllowanceAllocation: number;
+  myCommonContributionShare: number;
+}
+
 // =============================================================================
 // TIPOS DE TRANSIÇÃO LEGADOS (Etapa 2/4: migração progressiva de motores e UI)
 // =============================================================================

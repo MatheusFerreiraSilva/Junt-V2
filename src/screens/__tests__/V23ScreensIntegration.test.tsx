@@ -265,7 +265,8 @@ describe('v2.3 Screens Integration (Cascata 60/30/10, Mesada Híbrida & Trava de
     );
 
     expect(screen.getByText('Cascata Financeira do Casal')).toBeInTheDocument();
-    expect(screen.getByText(/Dinheiro Disponível no Mês/i)).toBeInTheDocument();
+    expect(screen.getByText(/DISPONIBILIDADE TOTAL DO MÊS/i)).toBeInTheDocument();
+    expect(screen.getByText(/Minha Mesada Livre/i)).toBeInTheDocument();
     expect(screen.getByText(/Bloco 1 · Meta Obrigatória \(10%\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Bloco 2 · Estrutura de Vida \(Teto 60%\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Bloco 3 · Trava de Parcelas/i)).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
   Info,
@@ -55,6 +55,7 @@ interface UnifiedHistoryRow {
   v23TxId?: string;
   subtitle: string;
   badgeLabel: string;
+  actorUid?: string;
   actorName?: string;
   actorRole?: 'primary' | 'partner';
   rawStatementItem?: StatementItem;
@@ -68,6 +69,9 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
     currentUser,
     coupleAccount,
     householdConfig,
+    viewLens = 'couple',
+    setViewLens,
+    setCurrentMonth,
     v23Transactions,
     v23SharedAllowanceExpenses,
     myAllowanceExpenses,
@@ -90,6 +94,19 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
     'date-desc'
   );
 
+  useEffect(() => {
+    if (state.currentMonth) {
+      setSelectedMonth(state.currentMonth);
+    }
+  }, [state.currentMonth]);
+
+  const myUid = currentUser?.uid || 'local-user';
+  const myActorRole: 'primary' | 'partner' =
+    (coupleAccount?.partner2Uid && coupleAccount.partner2Uid === myUid) ||
+    (householdConfig.memberUids.length >= 2 && householdConfig.memberUids[1] === myUid)
+      ? 'partner'
+      : 'primary';
+
   // Merge v2.3 streams + non-duplicated legacy inflows/expenses (excluding partner private data)
   const rows = useMemo<UnifiedHistoryRow[]>(() => {
     const out: UnifiedHistoryRow[] = [];
@@ -108,17 +125,18 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
 
     const resolveActor = (
       actorUid?: string
-    ): { actorName: string; actorRole: 'primary' | 'partner' } | undefined => {
+    ): { actorUid: string; actorName: string; actorRole: 'primary' | 'partner' } | undefined => {
       if (!actorUid) return undefined;
-      if (p1Uid && actorUid === p1Uid) return { actorName: p1Name, actorRole: 'primary' };
-      if (p2Uid && actorUid === p2Uid) return { actorName: p2Name, actorRole: 'partner' };
+      if (p1Uid && actorUid === p1Uid) return { actorUid, actorName: p1Name, actorRole: 'primary' };
+      if (p2Uid && actorUid === p2Uid) return { actorUid, actorName: p2Name, actorRole: 'partner' };
       if (currentUser?.uid && actorUid === currentUser.uid) {
         return {
+          actorUid,
           actorName: currentUser.displayName || p1Name,
           actorRole: 'primary',
         };
       }
-      return undefined;
+      return { actorUid, actorName: p1Name, actorRole: 'primary' };
     };
 
     // 1. Casa & Rotina (v2.3)
@@ -263,6 +281,13 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
 
     return rows
       .filter((row) => {
+        if (viewLens === 'individual') {
+          const matchesMe =
+            row.kind === 'solo_allowance' ||
+            row.actorUid === myUid ||
+            row.actorRole === myActorRole;
+          if (!matchesMe) return false;
+        }
         if (selectedMonth !== 'all' && !row.date.startsWith(selectedMonth)) return false;
         if (originTab !== 'all' && row.kind !== originTab) return false;
         if (selectedBucket !== 'all') {
@@ -286,7 +311,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
         if (sortBy === 'amount-desc') return b.amount - a.amount;
         return a.amount - b.amount;
       });
-  }, [rows, selectedMonth, originTab, selectedBucket, searchTerm, sortBy]);
+  }, [rows, viewLens, myUid, myActorRole, selectedMonth, originTab, selectedBucket, searchTerm, sortBy]);
 
   const totals = useMemo(() => {
     let inflows = 0;
@@ -357,6 +382,25 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
           <span>Novo Lançamento</span>
         </button>
       </div>
+
+      {viewLens === 'individual' && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#26292E] border border-[#383D47] px-4 py-3 text-xs"
+        >
+          <div className="flex items-center gap-2 text-[#F4F5F7]">
+            <Lock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-secondary)' }} />
+            <span>Filtro ativo: Meu Espaço (mostrando apenas seus registros)</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setViewLens?.('couple')}
+            className="min-h-[36px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] font-semibold text-[#F4F5F7] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Voltar para Nós (Casal)
+          </button>
+        </div>
+      )}
 
       {detectedDuplicates.length > 0 && <DuplicateReconciliationCard />}
 
@@ -447,7 +491,11 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
 
           <select
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setSelectedMonth(next);
+              if (next !== 'all') setCurrentMonth(next);
+            }}
             aria-label="Filtrar por ciclo"
             className="px-3 py-2.5 rounded-2xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] text-xs font-bold"
           >
