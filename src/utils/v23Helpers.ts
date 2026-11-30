@@ -264,6 +264,7 @@ export function computeCycleInputsFromWorkspace(params: {
   myAllowanceExpenses: AllowanceExpense[];
   myAllowanceWallet?: AllowanceWallet;
   goals: Goal[];
+  goalContributions?: GoalContribution[];
   uid: string;
   partnerUid: string;
   historicalCycles: Array<{ cycleId: string; newNetIncome: number; cycle?: BudgetCycle }>;
@@ -407,13 +408,13 @@ export function computeCycleInputsFromWorkspace(params: {
       .reduce((sum, e) => sum + Math.max(0, e.amount || 0), 0)
   );
 
-  const groceriesAmount = roundMoney(
+  const groceriesBudget = roundMoney(
     Math.max(
       bucketBreakdown.groceries,
       params.storedCycle?.groceriesBudget ?? params.preferences.defaultGroceriesBudget
     )
   );
-  const routineAmount = roundMoney(
+  const routineBudget = roundMoney(
     Math.max(
       bucketBreakdown.routine,
       params.storedCycle?.routineBudget ?? params.preferences.defaultRoutineBudget
@@ -422,7 +423,20 @@ export function computeCycleInputsFromWorkspace(params: {
   const bufferLimit = roundMoney(
     params.storedCycle?.unexpectedBufferLimit ?? params.preferences.defaultBufferLimit
   );
-  const bufferAmount = roundMoney(Math.max(bucketBreakdown.buffer, bufferLimit));
+
+  const executedGoalContributionsTotal = roundMoney(
+    (params.goalContributions ?? [])
+      .filter((c) => {
+        if (!c || !Number.isFinite(c.amount) || c.amount <= 0) return false;
+        const contribCycle = c.cycleId
+          ? monthKeyToCycleId(c.cycleId)
+          : c.date
+          ? monthKeyToCycleId(c.date.slice(0, 7))
+          : '';
+        return contribCycle === params.cycleId;
+      })
+      .reduce((sum, c) => sum + c.amount, 0)
+  );
 
   const historicalNetIncomes = params.historicalCycles
     .filter((c) => c.cycleId < params.cycleId)
@@ -442,11 +456,12 @@ export function computeCycleInputsFromWorkspace(params: {
     essentialFixedTotal: bucketBreakdown.fixed_essential,
     cancelableFixedTotal: bucketBreakdown.fixed_cancelable,
     installmentsTotal,
-    groceriesAmount,
-    routineAmount,
-    bufferAmount,
+    groceriesAmount: bucketBreakdown.groceries,
+    routineAmount: bucketBreakdown.routine,
+    bufferAmount: bucketBreakdown.buffer,
     wave: activeWave,
     goals: params.goals,
+    executedGoalContributionsTotal,
     sharedAllowanceExpensesTotal,
     boostTransfers: params.storedCycle?.boostTransfers ?? [],
     partnerA: {
@@ -475,8 +490,8 @@ export function computeCycleInputsFromWorkspace(params: {
     essentialFixedTotal: waterfall.guards.structure.essentialFixedTotal,
     cancelableFixedTotal: waterfall.guards.structure.cancelableFixedTotal,
     installmentsTotal: waterfall.guards.structure.installmentsTotal,
-    groceriesBudget: groceriesAmount,
-    routineBudget: routineAmount,
+    groceriesBudget,
+    routineBudget,
     unexpectedBufferLimit: bufferLimit,
     unexpectedBufferSpent: bucketBreakdown.buffer,
     unlockedAllowanceA: waterfall.allowance.unlockedAllowanceA,
@@ -543,6 +558,7 @@ export function buildDualLedgerHistory6M(params: {
   myAllowanceExpenses: AllowanceExpense[];
   myAllowanceWallets: Record<string, AllowanceWallet>;
   goals: Goal[];
+  goalContributions?: GoalContribution[];
   uid: string;
   partnerUid: string;
 }): V23DualLedgerHistoryPoint[] {
@@ -568,6 +584,7 @@ export function buildDualLedgerHistory6M(params: {
       myAllowanceExpenses: params.myAllowanceExpenses,
       myAllowanceWallet: params.myAllowanceWallets[cid],
       goals: params.goals,
+      goalContributions: params.goalContributions,
       uid: params.uid,
       partnerUid: params.partnerUid,
       historicalCycles,

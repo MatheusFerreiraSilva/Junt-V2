@@ -15,6 +15,7 @@ import type {
 export type GuardStatus = 'ok' | 'warning' | 'exceeded';
 export type InstallmentGuardStatus = 'ok' | 'warning' | 'blocked';
 export type InstallmentSimulationVerdict = 'approved' | 'caution' | 'blocked';
+export type MandatoryGoalsStatus = 'pending' | 'partial' | 'completed';
 
 export const DEFAULT_HOUSEHOLD_CONFIG: HouseholdConfig = {
   memberUids: [],
@@ -969,6 +970,7 @@ export interface WaterfallEvaluationInput {
   bufferAmount: number;
   wave?: 1 | 2;
   goals?: Goal[];
+  executedGoalContributionsTotal?: number;
   sharedAllowanceExpensesTotal?: number;
   boostTransfers?: BoostTransfer[];
   partnerA?: PartnerWalletInput;
@@ -987,7 +989,18 @@ export interface WaterfallEvaluationResult {
   };
   allowance: AllowanceWaveResult;
   closingLedgers: ClosingLedgersResult;
+  totalMonthPool: number;
+  mandatoryGoalsTarget: number;
+  mandatoryGoalsAllocated: number;
+  mandatoryGoalsRemaining: number;
+  mandatoryGoalsStatus: MandatoryGoalsStatus;
+  allowancesAllocatedTotal: number;
+  totalAllocatedOrSpent: number;
+  freeCashInAccountNow: number;
+  cashOvercommittedAmount: number;
 }
+
+export type WaterfallResult = WaterfallEvaluationResult;
 
 /**
  * Executa a cascata completa dos 5 degraus do Juntô v2.3.
@@ -1061,6 +1074,43 @@ export function evaluateWaterfall(
     surplusRouting: input.surplusRouting,
   });
 
+  const totalMonthPool = roundMoney(
+    liquidity.newNetIncome + liquidity.previousMonthCarryOver
+  );
+  const mandatoryGoalsTarget = roundMoney(mandatoryGoal.mandatoryGoalAmount);
+  const mandatoryGoalsAllocated = roundMoney(
+    Math.max(
+      0,
+      Number.isFinite(input.executedGoalContributionsTotal ?? 0)
+        ? (input.executedGoalContributionsTotal ?? 0)
+        : 0
+    )
+  );
+  const mandatoryGoalsRemaining = roundMoney(
+    Math.max(0, mandatoryGoalsTarget - mandatoryGoalsAllocated)
+  );
+  const mandatoryGoalsStatus: MandatoryGoalsStatus =
+    mandatoryGoalsTarget > 0 && mandatoryGoalsAllocated >= mandatoryGoalsTarget - 0.01
+      ? 'completed'
+      : mandatoryGoalsAllocated > 0
+      ? 'partial'
+      : 'pending';
+  const allowancesAllocatedTotal = roundMoney(
+    Math.max(0, allowance.unlockedAllowanceA) + Math.max(0, allowance.unlockedAllowanceB)
+  );
+  const totalAllocatedOrSpent = roundMoney(
+    mandatoryGoalsAllocated +
+      structure.actualStructureTotal +
+      allowancesAllocatedTotal +
+      liquidity.taxVaultLockedTotal
+  );
+  const freeCashInAccountNow = roundMoney(
+    Math.max(0, totalMonthPool - totalAllocatedOrSpent)
+  );
+  const cashOvercommittedAmount = roundMoney(
+    Math.max(0, totalAllocatedOrSpent - totalMonthPool)
+  );
+
   return {
     config,
     liquidity,
@@ -1072,6 +1122,15 @@ export function evaluateWaterfall(
     },
     allowance,
     closingLedgers,
+    totalMonthPool,
+    mandatoryGoalsTarget,
+    mandatoryGoalsAllocated,
+    mandatoryGoalsRemaining,
+    mandatoryGoalsStatus,
+    allowancesAllocatedTotal,
+    totalAllocatedOrSpent,
+    freeCashInAccountNow,
+    cashOvercommittedAmount,
   };
 }
 

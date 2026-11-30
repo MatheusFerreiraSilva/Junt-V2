@@ -4289,6 +4289,38 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
     );
 
+    if (direction === 'deposit' && absAmount > 0) {
+      const contribDate = options?.date || new Date().toISOString().slice(0, 10);
+      const contribCycleId = monthKeyToCycleId(
+        (options?.date || stateRef.current.currentMonth).slice(0, 7)
+      );
+      const contribId = options?.operationId
+        ? `contrib_${options.operationId}`
+        : `contrib_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const contribPayload: Omit<GoalContribution, 'id'> = {
+        goalId: id,
+        amount: roundMoney(absAmount),
+        source: 'mandatory_10_percent',
+        contributorUid: currentUser?.uid || 'local-user',
+        date: contribDate,
+        cycleId: contribCycleId,
+      };
+      setV23LocalStore((prev) => ({
+        ...prev,
+        goals: (prev.goals || []).some((g) => g.id === id)
+          ? (prev.goals || []).map((g) =>
+              g.id === id
+                ? { ...g, currentAmount: roundMoney((g.currentAmount || 0) + absAmount) }
+                : g
+            )
+          : prev.goals,
+        goalContributions: [{ id: contribId, ...contribPayload }, ...(prev.goalContributions || [])],
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        void persistGoalContributionRemote(db, coupleAccount.id, contribPayload, contribId);
+      }
+    }
+
     if (achievedNow) {
       triggerCelebration();
     }
@@ -5363,6 +5395,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         myAllowanceExpenses,
         myAllowanceWallets,
         goals: v23Goals,
+        goalContributions: v23GoalContributions,
         uid: currentUser?.uid || 'local-user',
         partnerUid: partnerUidForLedger,
       }),
@@ -5383,6 +5416,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       myAllowanceExpenses,
       myAllowanceWallets,
       v23Goals,
+      v23GoalContributions,
       currentUser?.uid,
       partnerUidForLedger,
     ]
@@ -5413,6 +5447,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       myAllowanceExpenses,
       myAllowanceWallet: myAllowanceWallets[activeCycleId],
       goals: v23Goals,
+      goalContributions: v23GoalContributions,
       uid: currentUser?.uid || 'local-user',
       partnerUid: partnerUidForLedger,
       historicalCycles,
@@ -5435,6 +5470,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     myAllowanceExpenses,
     myAllowanceWallets,
     v23Goals,
+    v23GoalContributions,
     currentUser?.uid,
     partnerUidForLedger,
   ]);
@@ -6930,6 +6966,36 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         return undefined;
       }
     );
+    const contribDate = options?.date || new Date().toISOString().slice(0, 10);
+    const contribCycleId = monthKeyToCycleId(
+      (options?.date || stateRef.current.currentMonth).slice(0, 7)
+    );
+    const contribId = options?.operationId
+      ? `contrib_${options.operationId}`
+      : `contrib_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const contribPayload: Omit<GoalContribution, 'id'> = {
+      goalId: 'goal_escudo_principal',
+      amount: roundMoney(amount),
+      source: 'mandatory_10_percent',
+      contributorUid: currentUser?.uid || 'local-user',
+      date: contribDate,
+      cycleId: contribCycleId,
+    };
+    setV23LocalStore((prev) => ({
+      ...prev,
+      goals: (prev.goals || []).some((g) => g.id === 'goal_escudo_principal')
+        ? (prev.goals || []).map((g) =>
+            g.id === 'goal_escudo_principal'
+              ? { ...g, currentAmount: roundMoney((g.currentAmount || 0) + amount) }
+              : g
+          )
+        : prev.goals,
+      goalContributions: [{ id: contribId, ...contribPayload }, ...(prev.goalContributions || [])],
+    }));
+    if (isV23CloudActive && coupleAccount?.id) {
+      void persistGoalContributionRemote(db, coupleAccount.id, contribPayload, contribId);
+    }
+
     if (completedNow) {
       triggerCelebration();
     }

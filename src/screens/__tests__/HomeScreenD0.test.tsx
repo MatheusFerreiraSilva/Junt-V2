@@ -195,9 +195,11 @@ describe('Protocolo D.0 + D.6 — Novo Topo Executivo & Seletor de Lente (Nós v
     );
 
     expect(screen.getByText(/Olá, Matheus/i)).toBeInTheDocument();
-    expect(screen.getByText(/DISPONIBILIDADE TOTAL DO MÊS/i)).toBeInTheDocument();
-    expect(screen.getByText(/de renda líquida \+/i)).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: /Barra segmentada da Cascata 60 30 10/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Livre na Conta Agora/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Bolo Total do Mês/i)).toBeInTheDocument();
+    expect(screen.getByText(/Já Alocado \/ Gasto/i)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Barra segmentada da execução do Bolo do Mês/i })).toBeInTheDocument();
+    expect(screen.getByText(/Roteiro da Cascata 60 \/ 30 \/ 10/i)).toBeInTheDocument();
     expect(screen.getByText(/Plantões a Receber/i)).toBeInTheDocument();
     expect(screen.getByText(/Minha Mesada Livre/i)).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Monograma de Matheus' })).toBeInTheDocument();
@@ -253,7 +255,8 @@ describe('Protocolo D.0 + D.6 — Novo Topo Executivo & Seletor de Lente (Nós v
     fireEvent.click(resetButtons[0]);
 
     expect(screen.getByTestId('active-lens')).toHaveTextContent('couple');
-    expect(screen.getByText(/DISPONIBILIDADE TOTAL DO MÊS/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Livre na Conta Agora/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Bolo Total do Mês/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Hospital Sírio-Libanês/i).length).toBeGreaterThan(0);
   });
 

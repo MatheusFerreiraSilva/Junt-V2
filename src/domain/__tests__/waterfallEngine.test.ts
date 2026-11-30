@@ -367,4 +367,156 @@ describe('waterfallEngine (Protocolos B.1 a B.4)', () => {
     expect(blocked.verdict).toBe('blocked');
     expect(blocked.projectedInstallmentRatio).toBeCloseTo(0.25, 4);
   });
+
+  it('Etapa 5 — Liquidez Real-Time (Cenário R$ 3.500): reflete aportes nas metas e gastos de estrutura em Livre na Conta Agora', () => {
+    // Passo A: Mês acabou de abrir com R$ 3.500 líquidos, sem aportes nem gastos ainda (floor=0 para isolar caixa)
+    const initial = evaluateWaterfall({
+      householdConfig: { allowanceFloor: 0, allowanceCap: 0, mandatoryGoalRate: 0.1 },
+      liquidity: { settledIncomesTotal: 3500, previousMonthCarryOver: 0 },
+      housingTotal: 0,
+      essentialFixedTotal: 0,
+      cancelableFixedTotal: 0,
+      installmentsTotal: 0,
+      groceriesAmount: 0,
+      routineAmount: 0,
+      bufferAmount: 0,
+      executedGoalContributionsTotal: 0,
+      wave: 1,
+    });
+
+    expect(initial.totalMonthPool).toBe(3500);
+    expect(initial.mandatoryGoalsTarget).toBe(350);
+    expect(initial.mandatoryGoalsAllocated).toBe(0);
+    expect(initial.mandatoryGoalsRemaining).toBe(350);
+    expect(initial.mandatoryGoalsStatus).toBe('pending');
+    expect(initial.totalAllocatedOrSpent).toBe(0);
+    expect(initial.freeCashInAccountNow).toBe(3500);
+    expect(initial.cashOvercommittedAmount).toBe(0);
+    expect(initial.totalMonthPool - initial.totalAllocatedOrSpent).toBe(
+      initial.freeCashInAccountNow - initial.cashOvercommittedAmount
+    );
+
+    // Passo B: Usuário investiu os R$ 350 (10%) no Escudo
+    const afterGoalDeposit = evaluateWaterfall({
+      householdConfig: { allowanceFloor: 0, allowanceCap: 0, mandatoryGoalRate: 0.1 },
+      liquidity: { settledIncomesTotal: 3500, previousMonthCarryOver: 0 },
+      housingTotal: 0,
+      essentialFixedTotal: 0,
+      cancelableFixedTotal: 0,
+      installmentsTotal: 0,
+      groceriesAmount: 0,
+      routineAmount: 0,
+      bufferAmount: 0,
+      executedGoalContributionsTotal: 350,
+      wave: 1,
+    });
+
+    expect(afterGoalDeposit.totalMonthPool).toBe(3500);
+    expect(afterGoalDeposit.mandatoryGoalsAllocated).toBe(350);
+    expect(afterGoalDeposit.mandatoryGoalsRemaining).toBe(0);
+    expect(afterGoalDeposit.mandatoryGoalsStatus).toBe('completed');
+    expect(afterGoalDeposit.totalAllocatedOrSpent).toBe(350);
+    expect(afterGoalDeposit.freeCashInAccountNow).toBe(3150);
+
+    // Passo C: Usuário lançou R$ 1.500 de supermercado na Estrutura
+    const afterGroceries = evaluateWaterfall({
+      householdConfig: { allowanceFloor: 0, allowanceCap: 0, mandatoryGoalRate: 0.1 },
+      liquidity: { settledIncomesTotal: 3500, previousMonthCarryOver: 0 },
+      housingTotal: 0,
+      essentialFixedTotal: 0,
+      cancelableFixedTotal: 0,
+      installmentsTotal: 0,
+      groceriesAmount: 1500,
+      routineAmount: 0,
+      bufferAmount: 0,
+      executedGoalContributionsTotal: 350,
+      wave: 1,
+    });
+
+    expect(afterGroceries.totalMonthPool).toBe(3500);
+    expect(afterGroceries.totalAllocatedOrSpent).toBe(1850);
+    expect(afterGroceries.freeCashInAccountNow).toBe(1650);
+    expect(afterGroceries.cashOvercommittedAmount).toBe(0);
+    expect(afterGroceries.totalMonthPool - afterGroceries.totalAllocatedOrSpent).toBe(
+      afterGroceries.freeCashInAccountNow - afterGroceries.cashOvercommittedAmount
+    );
+  });
+
+  it('Etapa 5 — Cobre aporte parcial, aporte acima da meta (>10%), cofre fiscal e caixa sobrecomprometido', () => {
+    const partial = evaluateWaterfall({
+      householdConfig: { allowanceFloor: 600, allowanceCap: 3200, mandatoryGoalRate: 0.1 },
+      liquidity: { settledIncomesTotal: 4000, previousMonthCarryOver: 500 },
+      housingTotal: 1000,
+      essentialFixedTotal: 400,
+      cancelableFixedTotal: 100,
+      installmentsTotal: 200,
+      groceriesAmount: 500,
+      routineAmount: 200,
+      bufferAmount: 0,
+      executedGoalContributionsTotal: 150,
+      wave: 1,
+    });
+
+    // Bolo = 4500; Alocado = 150 (metas) + 2400 (estrutura) + 1200 (mesadas Onda 1) = 3750 -> Livre = 750
+    expect(partial.totalMonthPool).toBe(4500);
+    expect(partial.mandatoryGoalsStatus).toBe('partial');
+    expect(partial.mandatoryGoalsRemaining).toBe(250);
+    expect(partial.allowancesAllocatedTotal).toBe(1200);
+    expect(partial.totalAllocatedOrSpent).toBe(3750);
+    expect(partial.freeCashInAccountNow).toBe(750);
+    expect(partial.cashOvercommittedAmount).toBe(0);
+
+    // Aporte acima de 10% + sobrecomprometimento de caixa com Cofre Fiscal
+    const overcommitted = evaluateWaterfall({
+      householdConfig: { allowanceFloor: 600, allowanceCap: 3200, mandatoryGoalRate: 0.1 },
+      liquidity: {
+        settledIncomesTotal: 2000,
+        previousMonthCarryOver: 0,
+        shifts: [
+          {
+            id: 'shift-vault',
+            doctorUid: 'uid-a',
+            institution: 'Clínica PJ',
+            shiftDate: '2026-11-10',
+            hours: 12,
+            grossAmount: 2000,
+            netAmount: 1700,
+            paidAmount: 2000,
+            status: 'paid',
+            expectedPayDate: '2026-11-15',
+            paidAt: '2026-11-15',
+            taxBreakdown: {
+              regime: 'pj_simples_anexo3',
+              grossAmount: 2000,
+              inssAmount: 0,
+              irrfAmount: 0,
+              issAmount: 0,
+              simplesOrPresumidoAmount: 300,
+              retainedAtSource: false,
+              netAmount: 1700,
+              taxVaultProvision: 300,
+            },
+          },
+        ],
+      },
+      housingTotal: 1800,
+      essentialFixedTotal: 600,
+      cancelableFixedTotal: 0,
+      installmentsTotal: 400,
+      groceriesAmount: 600,
+      routineAmount: 300,
+      bufferAmount: 0,
+      executedGoalContributionsTotal: 500, // Meta era 370 (10% de 3700)
+      wave: 1,
+    });
+
+    // Bolo = 2000 + 1700 = 3700; Estrutura = 3700; Metas = 500; Mesadas = 1200; Cofre Fiscal = 300 => 5700
+    expect(overcommitted.mandatoryGoalsStatus).toBe('completed');
+    expect(overcommitted.mandatoryGoalsRemaining).toBe(0);
+    expect(overcommitted.freeCashInAccountNow).toBe(0);
+    expect(overcommitted.cashOvercommittedAmount).toBe(2000);
+    expect(overcommitted.totalMonthPool - overcommitted.totalAllocatedOrSpent).toBe(
+      overcommitted.freeCashInAccountNow - overcommitted.cashOvercommittedAmount
+    );
+  });
 });

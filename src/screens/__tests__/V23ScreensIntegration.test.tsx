@@ -265,12 +265,16 @@ describe('v2.3 Screens Integration (Cascata 60/30/10, Mesada Híbrida & Trava de
     );
 
     expect(screen.getByText('Cascata Financeira do Casal')).toBeInTheDocument();
-    expect(screen.getByText(/DISPONIBILIDADE TOTAL DO MÊS/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Livre na Conta Agora/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Bolo Total do Mês/i)).toBeInTheDocument();
+    expect(screen.getByText(/Já Alocado \/ Gasto/i)).toBeInTheDocument();
     expect(screen.getByText(/Minha Mesada Livre/i)).toBeInTheDocument();
-    expect(screen.getByText(/Bloco 1 · Meta Obrigatória \(10%\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Bloco 2 · Estrutura de Vida \(Teto 60%\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Bloco 3 · Trava de Parcelas/i)).toBeInTheDocument();
-    expect(screen.getByText(/Moradia/i)).toBeInTheDocument();
+    expect(screen.getByText(/Roteiro da Cascata 60 \/ 30 \/ 10/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pagar-se Primeiro \(10% Obrigatório\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Estrutura de Vida \(Teto Máximo 60%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Mesadas Híbridas Sem Vigilância/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sobra Livre & Fechamento do Ciclo/i)).toBeInTheDocument();
+    expect(screen.getByText(/Moradia \(30%\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Fixos Canceláveis/i)).toBeInTheDocument();
     expect(screen.getByText(/Fora da Reserva/i)).toBeInTheDocument();
     expect(
