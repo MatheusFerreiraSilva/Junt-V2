@@ -178,7 +178,39 @@ export const CLOUD_PERSISTENCE_MATRIX: readonly PersistenceMatrixEntry[] = [
     test: 'tests/firestore.rules.test.ts',
   },
 
-  // --- Dados Pessoais / Conta Individual ---
+  // --- Finanças Compartilhadas do Casal v2.4 (/households/{householdId}) ---
+  {
+    field: 'career_costs',
+    owner: 'couple',
+    competency: 'continuous',
+    source: 'Engenharia de Custos da Carreira Médica (CRM, RC, contabilidade PJ, congressos)',
+    readPath: 'households/{householdId}/career_costs/{costId}',
+    writePath: 'households/{householdId}/career_costs/{costId}',
+    rule: 'isHouseholdMember && ownerUid in household.memberUids && amount > 0',
+    test: 'tests/firestore.rules.test.ts',
+  },
+  {
+    field: 'rule_proposals',
+    owner: 'couple',
+    competency: 'event',
+    source: 'Co-assinatura bilateral de regras compartilhadas do casal (D.5)',
+    readPath: 'households/{householdId}/rule_proposals/{proposalId}',
+    writePath: 'households/{householdId}/rule_proposals/{proposalId}',
+    rule: 'isHouseholdMember && update exige request.auth.uid != resource.data.proposedByUid',
+    test: 'tests/firestore.rules.test.ts',
+  },
+  {
+    field: 'householdConfigV24',
+    owner: 'couple',
+    competency: 'setting',
+    source: 'Cartões (D.2), hospitais (D.1), perfis de carreira (D.5) e equalizações (D.6)',
+    readPath: 'households/{householdId}',
+    writePath: 'households/{householdId}',
+    rule: 'isValidHousehold (creditCards, hospitals, partnerCareerProfiles, equalizationTransfers sem inflar renda)',
+    test: 'src/lib/__tests__/v24SchemaHydration.test.ts',
+  },
+
+  // --- Dados Pessoais / Conta Individual (Sigilo Absoluto Zero-Surveillance) ---
   {
     field: 'accountPreferences',
     owner: 'personal',
@@ -188,6 +220,26 @@ export const CLOUD_PERSISTENCE_MATRIX: readonly PersistenceMatrixEntry[] = [
     writePath: 'accountPreferences/{uid}',
     rule: 'validPreferences exclusivo ao request.auth.uid',
     test: 'src/lib/accountPreferences.test.ts',
+  },
+  {
+    field: 'allowance_wallets',
+    owner: 'personal',
+    competency: 'monthly',
+    source: 'Carteira privada mensal de mesada individual (Zero-Surveillance)',
+    readPath: 'users/{uid}/allowance_wallets/{cycleId}',
+    writePath: 'users/{uid}/allowance_wallets/{cycleId}',
+    rule: 'isOwner(uid) estrito (request.auth.uid == uid); inacessível ao parceiro',
+    test: 'tests/firestore.rules.test.ts',
+  },
+  {
+    field: 'allowance_expenses',
+    owner: 'personal',
+    competency: 'monthly',
+    source: 'Gastos privados Só Minha (Zero-Surveillance)',
+    readPath: 'users/{uid}/allowance_expenses/{txId}',
+    writePath: 'users/{uid}/allowance_expenses/{txId}',
+    rule: 'isOwner(uid) estrito (request.auth.uid == uid); inacessível ao parceiro',
+    test: 'tests/firestore.rules.test.ts',
   },
 
   // --- Rascunhos / Simulações Locais ---

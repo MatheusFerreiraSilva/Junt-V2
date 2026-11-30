@@ -33,6 +33,8 @@ export const ENTITY_FIELDS = [
   'strategicIntents',
   'financialOperations',
   'pluggyAccounts',
+  'careerCosts',
+  'ruleProposals',
 ] as const;
 
 export type EntityField = typeof ENTITY_FIELDS[number];

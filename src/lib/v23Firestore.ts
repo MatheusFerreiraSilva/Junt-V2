@@ -22,12 +22,22 @@ import type {
   HouseholdConfig,
   HouseholdTransaction,
   InstallmentPlan,
+  MedicalCareerCostItem,
   MedicalShiftRecord,
   SharedAllowanceExpense,
+  SharedRuleProposal,
   SurplusRouting,
   TransactionBucket,
 } from '../types/finance';
 import { resolveHouseholdConfig, roundMoney } from '../domain/waterfallEngine';
+import {
+  normalizeCareerCostItem,
+  normalizeHouseholdConfigV24,
+  normalizeHouseholdTransactionV24,
+  normalizeInstallmentPlanV24,
+  normalizeMedicalShiftV24,
+  normalizeRuleProposal,
+} from './v23Persistence';
 
 export enum OperationType {
   CREATE = 'create',
@@ -133,6 +143,14 @@ function serializeHouseholdPayload(
       weight: rule.weight,
       ...(rule.fixedAmount !== undefined ? { fixedAmount: roundMoney(rule.fixedAmount) } : {}),
     })),
+    ...(resolved.creditCards !== undefined ? { creditCards: resolved.creditCards.slice(0, 30) } : {}),
+    ...(resolved.hospitals !== undefined ? { hospitals: resolved.hospitals.slice(0, 50) } : {}),
+    ...(resolved.partnerCareerProfiles !== undefined
+      ? { partnerCareerProfiles: resolved.partnerCareerProfiles }
+      : {}),
+    ...(resolved.equalizationTransfers !== undefined
+      ? { equalizationTransfers: resolved.equalizationTransfers.slice(0, 200) }
+      : {}),
   };
 }
 
@@ -197,6 +215,8 @@ export interface HouseholdWorkspaceSnapshotCallbacks {
   onMedicalShifts?: (shifts: MedicalShiftRecord[]) => void;
   onGoals?: (goals: Goal[]) => void;
   onGoalContributions?: (contributions: GoalContribution[]) => void;
+  onCareerCosts?: (costs: MedicalCareerCostItem[]) => void;
+  onRuleProposals?: (proposals: SharedRuleProposal[]) => void;
   onMyAllowanceWallets?: (wallets: Record<string, AllowanceWallet>) => void;
   onMyAllowanceExpenses?: (expenses: AllowanceExpense[]) => void;
   onError?: (error: Error) => void;
@@ -231,7 +251,9 @@ export function subscribeHouseholdWorkspace(
             callbacks.onHousehold?.(null);
             return;
           }
-          callbacks.onHousehold?.(resolveHouseholdConfig({ ...(snap.data() as HouseholdConfig), id: snap.id }));
+          callbacks.onHousehold?.(
+            normalizeHouseholdConfigV24({ ...(snap.data() as Record<string, unknown>), id: snap.id }, snap.id)
+          );
         },
         (err) => reportError(err, OperationType.GET, householdPath)
       )
@@ -257,10 +279,9 @@ export function subscribeHouseholdWorkspace(
       onSnapshot(
         collection(firestore, txPath),
         (snap) => {
-          const items: HouseholdTransaction[] = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<HouseholdTransaction, 'id'>),
-          }));
+          const items: HouseholdTransaction[] = snap.docs.map((d) =>
+            normalizeHouseholdTransactionV24(d.data(), d.id)
+          );
           items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
           callbacks.onTransactions?.(items);
         },
@@ -289,10 +310,9 @@ export function subscribeHouseholdWorkspace(
       onSnapshot(
         collection(firestore, plansPath),
         (snap) => {
-          const items: InstallmentPlan[] = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<InstallmentPlan, 'id'>),
-          }));
+          const items: InstallmentPlan[] = snap.docs.map((d) =>
+            normalizeInstallmentPlanV24(d.data(), d.id)
+          );
           callbacks.onInstallmentPlans?.(items);
         },
         (err) => reportError(err, OperationType.LIST, plansPath)
@@ -304,10 +324,9 @@ export function subscribeHouseholdWorkspace(
       onSnapshot(
         collection(firestore, shiftsPath),
         (snap) => {
-          const items: MedicalShiftRecord[] = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<MedicalShiftRecord, 'id'>),
-          }));
+          const items: MedicalShiftRecord[] = snap.docs.map((d) =>
+            normalizeMedicalShiftV24(d.data(), d.id)
+          );
           items.sort((a, b) => (b.shiftDate || '').localeCompare(a.shiftDate || ''));
           callbacks.onMedicalShifts?.(items);
         },
@@ -345,6 +364,39 @@ export function subscribeHouseholdWorkspace(
         (err) => reportError(err, OperationType.LIST, contribPath)
       )
     );
+
+    if (callbacks.onCareerCosts) {
+      const careerCostsPath = `households/${householdId}/career_costs`;
+      unsubscribers.push(
+        onSnapshot(
+          collection(firestore, careerCostsPath),
+          (snap) => {
+            const items: MedicalCareerCostItem[] = snap.docs.map((d) =>
+              normalizeCareerCostItem(d.data(), d.id)
+            );
+            callbacks.onCareerCosts?.(items);
+          },
+          (err) => reportError(err, OperationType.LIST, careerCostsPath)
+        )
+      );
+    }
+
+    if (callbacks.onRuleProposals) {
+      const proposalsPath = `households/${householdId}/rule_proposals`;
+      unsubscribers.push(
+        onSnapshot(
+          collection(firestore, proposalsPath),
+          (snap) => {
+            const items: SharedRuleProposal[] = snap.docs.map((d) =>
+              normalizeRuleProposal(d.data(), d.id)
+            );
+            items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            callbacks.onRuleProposals?.(items);
+          },
+          (err) => reportError(err, OperationType.LIST, proposalsPath)
+        )
+      );
+    }
   }
 
   // PRIVACIDADE BLINDADA: nunca ler ou assinar /users/{partnerUid}/allowance_*
@@ -446,11 +498,13 @@ export async function ensureHouseholdForCouple(
   const mergedUids = Array.from(new Set([...existingUids, ...desiredMemberUids])).slice(0, 2);
   const needsMemberSync = mergedUids.some((uid) => !existingUids.includes(uid));
 
-  const resolvedExisting = resolveHouseholdConfig({
-    ...existingData,
-    id: params.householdId,
-    memberUids: mergedUids,
-  });
+  const resolvedExisting = normalizeHouseholdConfigV24(
+    {
+      ...existingData,
+      memberUids: mergedUids,
+    },
+    params.householdId
+  );
 
   if (needsMemberSync) {
     try {
@@ -512,6 +566,10 @@ export async function persistHouseholdTransactionRemote(
       paidByUid: tx.paidByUid,
       cycleId: tx.cycleId,
       importHash: tx.importHash ?? null,
+      ...(tx.cardId !== undefined ? { cardId: tx.cardId } : {}),
+      ...(tx.purchaseDate !== undefined ? { purchaseDate: tx.purchaseDate } : {}),
+      ...(tx.billingCycleId !== undefined ? { billingCycleId: tx.billingCycleId } : {}),
+      ...(tx.dueDate !== undefined ? { dueDate: tx.dueDate } : {}),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -576,6 +634,10 @@ export async function persistInstallmentPlanRemote(
       startCycleId: plan.startCycleId,
       endCycleId: plan.endCycleId,
       importHash: plan.importHash ?? null,
+      ...(plan.cardId !== undefined ? { cardId: plan.cardId } : {}),
+      ...(plan.purchaseDate !== undefined ? { purchaseDate: plan.purchaseDate } : {}),
+      ...(plan.billingCycleId !== undefined ? { billingCycleId: plan.billingCycleId } : {}),
+      ...(plan.dueDate !== undefined ? { dueDate: plan.dueDate } : {}),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -870,6 +932,10 @@ export async function persistHouseholdTriageBatch(
       paidByUid: tx.paidByUid,
       cycleId: tx.cycleId,
       importHash: tx.importHash ?? null,
+      ...(tx.cardId !== undefined ? { cardId: tx.cardId } : {}),
+      ...(tx.purchaseDate !== undefined ? { purchaseDate: tx.purchaseDate } : {}),
+      ...(tx.billingCycleId !== undefined ? { billingCycleId: tx.billingCycleId } : {}),
+      ...(tx.dueDate !== undefined ? { dueDate: tx.dueDate } : {}),
     });
     paths.push(path);
   }
@@ -885,6 +951,10 @@ export async function persistHouseholdTriageBatch(
       startCycleId: plan.startCycleId,
       endCycleId: plan.endCycleId,
       importHash: plan.importHash ?? null,
+      ...(plan.cardId !== undefined ? { cardId: plan.cardId } : {}),
+      ...(plan.purchaseDate !== undefined ? { purchaseDate: plan.purchaseDate } : {}),
+      ...(plan.billingCycleId !== undefined ? { billingCycleId: plan.billingCycleId } : {}),
+      ...(plan.dueDate !== undefined ? { dueDate: plan.dueDate } : {}),
     });
     paths.push(path);
   }
@@ -918,6 +988,22 @@ export async function persistHouseholdTriageBatch(
       status: item.shift.status,
       expectedPayDate: item.shift.expectedPayDate,
       paidAt: item.shift.paidAt ?? null,
+      ...(item.shift.taxBreakdown !== undefined ? { taxBreakdown: item.shift.taxBreakdown } : {}),
+      ...(item.shift.paidAmount !== undefined ? { paidAmount: item.shift.paidAmount } : {}),
+      ...(item.shift.disputedAmount !== undefined
+        ? { disputedAmount: item.shift.disputedAmount }
+        : {}),
+      ...(item.shift.disputeReason !== undefined
+        ? { disputeReason: item.shift.disputeReason }
+        : {}),
+      ...(item.shift.overdueDays !== undefined ? { overdueDays: item.shift.overdueDays } : {}),
+      ...(item.shift.defaultedAt !== undefined ? { defaultedAt: item.shift.defaultedAt } : {}),
+      ...(item.shift.anticipatedAt !== undefined
+        ? { anticipatedAt: item.shift.anticipatedAt }
+        : {}),
+      ...(item.shift.originalExpectedPayDate !== undefined
+        ? { originalExpectedPayDate: item.shift.originalExpectedPayDate }
+        : {}),
     });
     paths.push(path);
   }
@@ -937,3 +1023,111 @@ export async function persistHouseholdTriageBatch(
   }
   return paths;
 }
+
+// =============================================================================
+// CRUD v2.4: CUSTOS DA CARREIRA MÉDICA & CO-ASSINATURA DE REGRAS (D.3 / D.5)
+// =============================================================================
+
+export async function persistCareerCostRemote(
+  firestore: Firestore,
+  householdId: string,
+  cost: Omit<MedicalCareerCostItem, 'id'>,
+  costId?: string
+): Promise<string> {
+  const id = costId || safeDocId('career');
+  const path = `households/${householdId}/career_costs/${id}`;
+  const normalized = normalizeCareerCostItem(cost, id);
+  try {
+    await setDoc(doc(firestore, path), {
+      ownerUid: normalized.ownerUid,
+      title: normalized.title,
+      category: normalized.category,
+      cadence: normalized.cadence,
+      amount: normalized.amount,
+      monthlyEquivalent: normalized.monthlyEquivalent,
+      dueMonth: normalized.dueMonth ?? null,
+      renewalDate: normalized.renewalDate ?? null,
+      isDeductible: Boolean(normalized.isDeductible),
+      notes: normalized.notes ?? null,
+      active: normalized.active,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+  return id;
+}
+
+export async function deleteCareerCostRemote(
+  firestore: Firestore,
+  householdId: string,
+  costId: string
+): Promise<void> {
+  const path = `households/${householdId}/career_costs/${costId}`;
+  try {
+    await deleteDoc(doc(firestore, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createRuleProposalRemote(
+  firestore: Firestore,
+  householdId: string,
+  proposal: Omit<SharedRuleProposal, 'id' | 'status' | 'resolvedByUid' | 'resolvedAt'>,
+  proposalId?: string
+): Promise<string> {
+  const id = proposalId || safeDocId('prop');
+  const path = `households/${householdId}/rule_proposals/${id}`;
+  try {
+    await setDoc(doc(firestore, path), {
+      proposedByUid: proposal.proposedByUid,
+      targetRuleKey: proposal.targetRuleKey.slice(0, 128),
+      summary: proposal.summary.slice(0, 300),
+      proposedValue: proposal.proposedValue,
+      ...(proposal.previousValue !== undefined ? { previousValue: proposal.previousValue } : {}),
+      status: 'pending',
+      resolvedByUid: null,
+      resolvedAt: null,
+      createdAt: proposal.createdAt || new Date().toISOString(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+  return id;
+}
+
+export async function resolveRuleProposalRemote(
+  firestore: Firestore,
+  householdId: string,
+  params: {
+    proposalId: string;
+    status: 'approved' | 'rejected';
+    resolvedByUid: string;
+    resolvedAt?: string;
+  }
+): Promise<void> {
+  const path = `households/${householdId}/rule_proposals/${params.proposalId}`;
+  try {
+    await updateDoc(doc(firestore, path), {
+      status: params.status,
+      resolvedByUid: params.resolvedByUid,
+      resolvedAt: params.resolvedAt || new Date().toISOString(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRuleProposalRemote(
+  firestore: Firestore,
+  householdId: string,
+  proposalId: string
+): Promise<void> {
+  const path = `households/${householdId}/rule_proposals/${proposalId}`;
+  try {
+    await deleteDoc(doc(firestore, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

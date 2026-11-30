@@ -5,14 +5,30 @@ import type {
   AllowanceInstallmentInfo,
   AllowanceWallet,
   BudgetCycle,
+  CareerCostCadence,
+  CareerCostCategory,
+  CreditCardConfig,
+  EqualizationTransfer,
+  HospitalConfig,
   HouseholdConfig,
   HouseholdTransaction,
   InstallmentPlan,
+  MedicalCareerCostItem,
+  MedicalCareerStage,
   MedicalShiftRecord,
+  MedicalShiftStatusV2,
+  MedicalTaxRegime,
+  MemberTaxProfile,
+  PartnerCareerProfile,
+  ScholarshipGrant,
+  ScholarshipType,
   SharedAllowanceExpense,
+  SharedRuleProposal,
+  SharedRuleProposalStatus,
   TransactionBucket,
 } from '../types/finance';
 import {
+  clampRate,
   resolveHouseholdConfig,
   roundMoney,
 } from '../domain/waterfallEngine';
@@ -220,6 +236,30 @@ export async function confirmStagedTransactionRoute(
         status: reconciled.updatedShift.status,
         expectedPayDate: reconciled.updatedShift.expectedPayDate,
         paidAt: reconciled.updatedShift.paidAt ?? null,
+        ...(reconciled.updatedShift.taxBreakdown !== undefined
+          ? { taxBreakdown: reconciled.updatedShift.taxBreakdown }
+          : {}),
+        ...(reconciled.updatedShift.paidAmount !== undefined
+          ? { paidAmount: reconciled.updatedShift.paidAmount }
+          : {}),
+        ...(reconciled.updatedShift.disputedAmount !== undefined
+          ? { disputedAmount: reconciled.updatedShift.disputedAmount }
+          : {}),
+        ...(reconciled.updatedShift.disputeReason !== undefined
+          ? { disputeReason: reconciled.updatedShift.disputeReason }
+          : {}),
+        ...(reconciled.updatedShift.overdueDays !== undefined
+          ? { overdueDays: reconciled.updatedShift.overdueDays }
+          : {}),
+        ...(reconciled.updatedShift.defaultedAt !== undefined
+          ? { defaultedAt: reconciled.updatedShift.defaultedAt }
+          : {}),
+        ...(reconciled.updatedShift.anticipatedAt !== undefined
+          ? { anticipatedAt: reconciled.updatedShift.anticipatedAt }
+          : {}),
+        ...(reconciled.updatedShift.originalExpectedPayDate !== undefined
+          ? { originalExpectedPayDate: reconciled.updatedShift.originalExpectedPayDate }
+          : {}),
       });
       writtenPaths.push(shiftPath);
 
@@ -380,3 +420,493 @@ export function normalizeV23VisualPreferences(
   };
 }
 
+// =============================================================================
+// NORMALIZADORES RETROCOMPATÍVEIS v2.4 (D.1 – D.6)
+// =============================================================================
+
+const VALID_TAX_REGIMES = new Set<MedicalTaxRegime>([
+  'pf_rpa',
+  'pf_clt',
+  'pj_simples_anexo_iii',
+  'pj_simples_anexo_v',
+  'pj_lucro_presumido',
+  'bolsa_isenta',
+]);
+
+const VALID_CAREER_STAGES = new Set<MedicalCareerStage>([
+  'graduacao',
+  'internato',
+  'preparacao_residencia',
+  'residencia',
+  'atuacao',
+]);
+
+const VALID_SCHOLARSHIP_TYPES = new Set<ScholarshipType>([
+  'fies',
+  'prouni',
+  'bolsa_parcial',
+  'bolsa_integral',
+  'auxilio_residencia',
+  'nenhuma',
+]);
+
+const VALID_SHIFT_STATUSES_V24 = new Set<MedicalShiftStatusV2>([
+  'scheduled',
+  'pending_payment',
+  'overdue',
+  'disputed',
+  'defaulted',
+  'paid',
+]);
+
+const VALID_CAREER_COST_CATEGORIES = new Set<CareerCostCategory>([
+  'conselho_crm',
+  'seguro_rc',
+  'contabilidade_pj',
+  'sociedade_medica',
+  'educacao_congresso',
+  'residencia_prova',
+  'equipamento',
+  'outro',
+]);
+
+const VALID_CAREER_COST_CADENCES = new Set<CareerCostCadence>([
+  'monthly',
+  'annual',
+  'one_time',
+]);
+
+const VALID_BUCKETS = new Set<TransactionBucket>([
+  'housing',
+  'fixed_essential',
+  'fixed_cancelable',
+  'groceries',
+  'routine',
+  'buffer',
+]);
+
+const VALID_PROPOSAL_STATUSES = new Set<SharedRuleProposalStatus>([
+  'pending',
+  'approved',
+  'rejected',
+]);
+
+function normalizeTaxProfile(raw: unknown): MemberTaxProfile | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const regime = VALID_TAX_REGIMES.has(r.regime as MedicalTaxRegime)
+    ? (r.regime as MedicalTaxRegime)
+    : 'pf_rpa';
+  return {
+    regime,
+    ...(typeof r.customIssRate === 'number' && Number.isFinite(r.customIssRate)
+      ? { customIssRate: clampRate(r.customIssRate, 0, 0.25) }
+      : {}),
+    ...(typeof r.monthlyFixedAccountingCost === 'number' &&
+    Number.isFinite(r.monthlyFixedAccountingCost) &&
+    r.monthlyFixedAccountingCost >= 0
+      ? { monthlyFixedAccountingCost: roundMoney(r.monthlyFixedAccountingCost) }
+      : {}),
+    ...(typeof r.dependsOnFatorR === 'boolean' ? { dependsOnFatorR: r.dependsOnFatorR } : {}),
+    ...(typeof r.otherMonthlyCltGross === 'number' &&
+    Number.isFinite(r.otherMonthlyCltGross) &&
+    r.otherMonthlyCltGross >= 0
+      ? { otherMonthlyCltGross: roundMoney(r.otherMonthlyCltGross) }
+      : {}),
+  };
+}
+
+function normalizeScholarshipGrant(raw: unknown): ScholarshipGrant | null | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const type = VALID_SCHOLARSHIP_TYPES.has(r.type as ScholarshipType)
+    ? (r.type as ScholarshipType)
+    : 'nenhuma';
+  return {
+    type,
+    ...(typeof r.coveragePercent === 'number' && Number.isFinite(r.coveragePercent)
+      ? { coveragePercent: Math.min(100, Math.max(0, r.coveragePercent)) }
+      : {}),
+    ...(typeof r.monthlyStipend === 'number' && Number.isFinite(r.monthlyStipend) && r.monthlyStipend >= 0
+      ? { monthlyStipend: roundMoney(r.monthlyStipend) }
+      : {}),
+    ...(typeof r.monthlyDebtService === 'number' &&
+    Number.isFinite(r.monthlyDebtService) &&
+    r.monthlyDebtService >= 0
+      ? { monthlyDebtService: roundMoney(r.monthlyDebtService) }
+      : {}),
+    ...(typeof r.graceMonthsRemaining === 'number' &&
+    Number.isFinite(r.graceMonthsRemaining) &&
+    r.graceMonthsRemaining >= 0
+      ? { graceMonthsRemaining: Math.trunc(r.graceMonthsRemaining) }
+      : {}),
+  };
+}
+
+export function normalizeCreditCardConfig(raw: unknown, index = 0): CreditCardConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const closingDayRaw = Number(r.closingDay);
+  const dueDayRaw = Number(r.dueDay);
+  return {
+    id: typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `card_${index + 1}`,
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 80) : 'Cartão',
+    ...(typeof r.issuer === 'string' && r.issuer.trim() ? { issuer: r.issuer.trim().slice(0, 80) } : {}),
+    closingDay:
+      Number.isFinite(closingDayRaw) && closingDayRaw >= 1
+        ? Math.min(31, Math.max(1, Math.trunc(closingDayRaw)))
+        : 1,
+    dueDay:
+      Number.isFinite(dueDayRaw) && dueDayRaw >= 1
+        ? Math.min(31, Math.max(1, Math.trunc(dueDayRaw)))
+        : 10,
+    ...(typeof r.ownerUid === 'string' && r.ownerUid.trim() ? { ownerUid: r.ownerUid.trim() } : {}),
+    ...(typeof r.last4 === 'string' && r.last4.trim() ? { last4: r.last4.trim().slice(0, 4) } : {}),
+    ...(typeof r.limitAmount === 'number' && Number.isFinite(r.limitAmount) && r.limitAmount >= 0
+      ? { limitAmount: roundMoney(r.limitAmount) }
+      : {}),
+  };
+}
+
+export function normalizeHospitalConfig(raw: unknown, index = 0): HospitalConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    id: typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `hosp_${index + 1}`,
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 120) : 'Hospital',
+    ...(VALID_TAX_REGIMES.has(r.defaultTaxRegime as MedicalTaxRegime)
+      ? { defaultTaxRegime: r.defaultTaxRegime as MedicalTaxRegime }
+      : {}),
+    ...(typeof r.intermediaryFeeRate === 'number' && Number.isFinite(r.intermediaryFeeRate)
+      ? { intermediaryFeeRate: clampRate(r.intermediaryFeeRate) }
+      : {}),
+    ...(typeof r.paymentGraceDays === 'number' && Number.isFinite(r.paymentGraceDays) && r.paymentGraceDays >= 0
+      ? { paymentGraceDays: Math.trunc(r.paymentGraceDays) }
+      : {}),
+    ...(typeof r.defaultDelayDays === 'number' && Number.isFinite(r.defaultDelayDays) && r.defaultDelayDays >= 0
+      ? { defaultDelayDays: Math.trunc(r.defaultDelayDays) }
+      : {}),
+  };
+}
+
+export function normalizePartnerCareerProfile(uid: string, raw: unknown): PartnerCareerProfile {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedUid = typeof r.uid === 'string' && r.uid.trim() ? r.uid.trim() : uid;
+  const stage = VALID_CAREER_STAGES.has(r.stage as MedicalCareerStage)
+    ? (r.stage as MedicalCareerStage)
+    : 'graduacao';
+  const taxProfile = normalizeTaxProfile(r.taxProfile);
+  const scholarship = normalizeScholarshipGrant(r.scholarship);
+
+  return {
+    uid: resolvedUid,
+    stage,
+    ...(r.institution !== undefined
+      ? { institution: typeof r.institution === 'string' ? r.institution.trim().slice(0, 120) : null }
+      : {}),
+    ...(r.specialty !== undefined
+      ? { specialty: typeof r.specialty === 'string' ? r.specialty.trim().slice(0, 120) : null }
+      : {}),
+    ...(typeof r.expectedMonthlyIncome === 'number' &&
+    Number.isFinite(r.expectedMonthlyIncome) &&
+    r.expectedMonthlyIncome >= 0
+      ? { expectedMonthlyIncome: roundMoney(r.expectedMonthlyIncome) }
+      : {}),
+    ...(taxProfile ? { taxProfile } : {}),
+    ...(scholarship !== undefined ? { scholarship } : {}),
+    ...(r.crmNumber !== undefined
+      ? { crmNumber: typeof r.crmNumber === 'string' ? r.crmNumber.trim().slice(0, 32) : null }
+      : {}),
+    ...(r.crmState !== undefined
+      ? { crmState: typeof r.crmState === 'string' ? r.crmState.trim().slice(0, 8) : null }
+      : {}),
+    ...(typeof r.updatedAt === 'string' && r.updatedAt.trim() ? { updatedAt: r.updatedAt.trim() } : {}),
+  };
+}
+
+export function normalizeEqualizationTransfer(raw: unknown, index = 0): EqualizationTransfer {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    id: typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `eq_${index + 1}`,
+    fromUid: typeof r.fromUid === 'string' ? r.fromUid.trim() : '',
+    toUid: typeof r.toUid === 'string' ? r.toUid.trim() : '',
+    amount: Math.max(0, roundMoney(Number(r.amount) || 0)),
+    date: typeof r.date === 'string' ? r.date : '',
+    cycleId: typeof r.cycleId === 'string' ? r.cycleId : '',
+    ...(r.note !== undefined ? { note: typeof r.note === 'string' ? r.note.slice(0, 200) : null } : {}),
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+  };
+}
+
+export function normalizeHouseholdConfigV24(raw: unknown, id?: string): HouseholdConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<HouseholdConfig> &
+    Record<string, unknown>;
+  const base = resolveHouseholdConfig({
+    ...r,
+    ...(id ? { id } : {}),
+  });
+
+  if (Array.isArray(r.creditCards)) {
+    base.creditCards = r.creditCards.slice(0, 30).map((c, idx) => normalizeCreditCardConfig(c, idx));
+  }
+  if (Array.isArray(r.hospitals)) {
+    base.hospitals = r.hospitals.slice(0, 50).map((h, idx) => normalizeHospitalConfig(h, idx));
+  }
+  if (r.partnerCareerProfiles && typeof r.partnerCareerProfiles === 'object' && !Array.isArray(r.partnerCareerProfiles)) {
+    base.partnerCareerProfiles = Object.fromEntries(
+      Object.entries(r.partnerCareerProfiles as Record<string, unknown>)
+        .slice(0, 4)
+        .map(([uidKey, profile]) => [uidKey, normalizePartnerCareerProfile(uidKey, profile)])
+    );
+  }
+  if (Array.isArray(r.equalizationTransfers)) {
+    base.equalizationTransfers = r.equalizationTransfers
+      .slice(0, 200)
+      .map((t, idx) => normalizeEqualizationTransfer(t, idx));
+  }
+
+  return base;
+}
+
+export function normalizeMedicalShiftV24(raw: unknown, id?: string): MedicalShiftRecord {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rawGross = Number(r.grossAmount ?? r.grossValue ?? r.netAmount ?? r.netValue ?? 0);
+  const grossAmount = Math.max(0, roundMoney(Number.isFinite(rawGross) ? rawGross : 0));
+  const rawNet = Number(r.netAmount ?? r.netValue ?? grossAmount);
+  const netSafe = Math.max(0, roundMoney(Number.isFinite(rawNet) ? rawNet : grossAmount));
+  const netAmount = grossAmount > 0 ? Math.min(grossAmount, netSafe) : netSafe;
+
+  const rawStatus = String(r.status || 'scheduled');
+  let status: MedicalShiftStatusV2 = 'scheduled';
+  if (rawStatus === 'pending') status = 'pending_payment';
+  else if (rawStatus === 'received') status = 'paid';
+  else if (VALID_SHIFT_STATUSES_V24.has(rawStatus as MedicalShiftStatusV2)) {
+    status = rawStatus as MedicalShiftStatusV2;
+  }
+
+  const shiftDate =
+    typeof r.shiftDate === 'string' && r.shiftDate
+      ? r.shiftDate
+      : typeof r.date === 'string'
+      ? r.date
+      : '';
+  const expectedPayDate =
+    typeof r.expectedPayDate === 'string' && r.expectedPayDate
+      ? r.expectedPayDate
+      : typeof r.expectedPaymentDate === 'string' && r.expectedPaymentDate
+      ? r.expectedPaymentDate
+      : shiftDate;
+
+  const hoursNum = Number(r.hours);
+  const hours = Number.isFinite(hoursNum) && hoursNum > 0 ? Math.min(72, hoursNum) : 12;
+
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    doctorUid:
+      typeof r.doctorUid === 'string' && r.doctorUid.trim()
+        ? r.doctorUid.trim()
+        : typeof r.partnerUid === 'string' && r.partnerUid.trim()
+        ? r.partnerUid.trim()
+        : '',
+    institution:
+      typeof r.institution === 'string' && r.institution.trim()
+        ? r.institution.trim().slice(0, 160)
+        : typeof r.hospitalName === 'string' && r.hospitalName.trim()
+        ? r.hospitalName.trim().slice(0, 160)
+        : 'Hospital',
+    shiftDate,
+    hours,
+    grossAmount,
+    netAmount,
+    status,
+    expectedPayDate,
+    paidAt:
+      typeof r.paidAt === 'string'
+        ? r.paidAt
+        : typeof r.receivedDate === 'string'
+        ? r.receivedDate
+        : null,
+    ...(r.taxBreakdown !== undefined
+      ? { taxBreakdown: r.taxBreakdown as MedicalShiftRecord['taxBreakdown'] }
+      : {}),
+    ...(r.paidAmount !== undefined
+      ? {
+          paidAmount:
+            typeof r.paidAmount === 'number' && Number.isFinite(r.paidAmount) && r.paidAmount >= 0
+              ? roundMoney(r.paidAmount)
+              : null,
+        }
+      : {}),
+    ...(r.disputedAmount !== undefined
+      ? {
+          disputedAmount:
+            typeof r.disputedAmount === 'number' &&
+            Number.isFinite(r.disputedAmount) &&
+            r.disputedAmount >= 0
+              ? roundMoney(r.disputedAmount)
+              : null,
+        }
+      : {}),
+    ...(r.disputeReason !== undefined
+      ? { disputeReason: typeof r.disputeReason === 'string' ? r.disputeReason.slice(0, 300) : null }
+      : {}),
+    ...(r.overdueDays !== undefined
+      ? {
+          overdueDays:
+            typeof r.overdueDays === 'number' && Number.isFinite(r.overdueDays) && r.overdueDays >= 0
+              ? Math.trunc(r.overdueDays)
+              : null,
+        }
+      : {}),
+    ...(r.defaultedAt !== undefined
+      ? { defaultedAt: typeof r.defaultedAt === 'string' ? r.defaultedAt : null }
+      : {}),
+    ...(r.anticipatedAt !== undefined
+      ? { anticipatedAt: typeof r.anticipatedAt === 'string' ? r.anticipatedAt : null }
+      : {}),
+    ...(r.originalExpectedPayDate !== undefined
+      ? {
+          originalExpectedPayDate:
+            typeof r.originalExpectedPayDate === 'string' ? r.originalExpectedPayDate : null,
+        }
+      : {}),
+  };
+}
+
+export function normalizeHouseholdTransactionV24(
+  raw: unknown,
+  id?: string
+): HouseholdTransaction {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const bucket = VALID_BUCKETS.has(r.bucket as TransactionBucket)
+    ? (r.bucket as TransactionBucket)
+    : 'routine';
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    title: typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 200) : 'Lançamento',
+    bucket,
+    amount: Math.max(0, roundMoney(Number(r.amount) || 0)),
+    date: typeof r.date === 'string' ? r.date : '',
+    paidByUid: typeof r.paidByUid === 'string' ? r.paidByUid : '',
+    cycleId: typeof r.cycleId === 'string' ? r.cycleId : '',
+    ...(r.importHash !== undefined
+      ? { importHash: typeof r.importHash === 'string' ? r.importHash : null }
+      : {}),
+    ...(r.cardId !== undefined ? { cardId: typeof r.cardId === 'string' ? r.cardId : null } : {}),
+    ...(r.purchaseDate !== undefined
+      ? { purchaseDate: typeof r.purchaseDate === 'string' ? r.purchaseDate : null }
+      : {}),
+    ...(r.billingCycleId !== undefined
+      ? { billingCycleId: typeof r.billingCycleId === 'string' ? r.billingCycleId : null }
+      : {}),
+    ...(r.dueDate !== undefined ? { dueDate: typeof r.dueDate === 'string' ? r.dueDate : null } : {}),
+  };
+}
+
+export function normalizeInstallmentPlanV24(raw: unknown, id?: string): InstallmentPlan {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const currentInstallment = Math.max(1, Math.trunc(Number(r.currentInstallment) || 1));
+  const totalInstallments = Math.max(
+    currentInstallment,
+    Math.trunc(Number(r.totalInstallments) || currentInstallment)
+  );
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    title: typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 200) : 'Parcela',
+    installmentAmount: Math.max(0, roundMoney(Number(r.installmentAmount) || 0)),
+    currentInstallment,
+    totalInstallments,
+    startCycleId: typeof r.startCycleId === 'string' ? r.startCycleId : '',
+    endCycleId: typeof r.endCycleId === 'string' ? r.endCycleId : '',
+    ...(r.importHash !== undefined
+      ? { importHash: typeof r.importHash === 'string' ? r.importHash : null }
+      : {}),
+    ...(r.cardId !== undefined ? { cardId: typeof r.cardId === 'string' ? r.cardId : null } : {}),
+    ...(r.purchaseDate !== undefined
+      ? { purchaseDate: typeof r.purchaseDate === 'string' ? r.purchaseDate : null }
+      : {}),
+    ...(r.billingCycleId !== undefined
+      ? { billingCycleId: typeof r.billingCycleId === 'string' ? r.billingCycleId : null }
+      : {}),
+    ...(r.dueDate !== undefined ? { dueDate: typeof r.dueDate === 'string' ? r.dueDate : null } : {}),
+  };
+}
+
+export function normalizeCareerCostItem(raw: unknown, id?: string): MedicalCareerCostItem {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const category = VALID_CAREER_COST_CATEGORIES.has(r.category as CareerCostCategory)
+    ? (r.category as CareerCostCategory)
+    : 'outro';
+  const cadence = VALID_CAREER_COST_CADENCES.has(r.cadence as CareerCostCadence)
+    ? (r.cadence as CareerCostCadence)
+    : 'annual';
+  const amount = Math.max(0, roundMoney(Number(r.amount) || 0));
+  const fallbackMonthly =
+    cadence === 'monthly' ? amount : cadence === 'annual' ? roundMoney(amount / 12) : 0;
+  const monthlyEquivalent =
+    typeof r.monthlyEquivalent === 'number' &&
+    Number.isFinite(r.monthlyEquivalent) &&
+    r.monthlyEquivalent >= 0
+      ? roundMoney(r.monthlyEquivalent)
+      : fallbackMonthly;
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    ownerUid: typeof r.ownerUid === 'string' ? r.ownerUid.trim() : '',
+    title: typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 160) : 'Custo Profissional',
+    category,
+    cadence,
+    amount,
+    monthlyEquivalent,
+    ...(r.dueMonth !== undefined ? { dueMonth: typeof r.dueMonth === 'string' ? r.dueMonth : null } : {}),
+    ...(r.renewalDate !== undefined
+      ? { renewalDate: typeof r.renewalDate === 'string' ? r.renewalDate : null }
+      : {}),
+    ...(typeof r.isDeductible === 'boolean' ? { isDeductible: r.isDeductible } : {}),
+    ...(r.notes !== undefined
+      ? { notes: typeof r.notes === 'string' ? r.notes.slice(0, 300) : null }
+      : {}),
+    active: typeof r.active === 'boolean' ? r.active : true,
+  };
+}
+
+export function normalizeRuleProposal(raw: unknown, id?: string): SharedRuleProposal {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const status = VALID_PROPOSAL_STATUSES.has(r.status as SharedRuleProposalStatus)
+    ? (r.status as SharedRuleProposalStatus)
+    : 'pending';
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    proposedByUid: typeof r.proposedByUid === 'string' ? r.proposedByUid.trim() : '',
+    targetRuleKey: typeof r.targetRuleKey === 'string' ? r.targetRuleKey.trim().slice(0, 128) : '',
+    summary: typeof r.summary === 'string' ? r.summary.trim().slice(0, 300) : '',
+    proposedValue:
+      r.proposedValue && typeof r.proposedValue === 'object' && !Array.isArray(r.proposedValue)
+        ? (r.proposedValue as Record<string, unknown>)
+        : {},
+    ...(r.previousValue !== undefined
+      ? {
+          previousValue:
+            r.previousValue && typeof r.previousValue === 'object' && !Array.isArray(r.previousValue)
+              ? (r.previousValue as Record<string, unknown>)
+              : null,
+        }
+      : {}),
+    status,
+    ...(r.resolvedByUid !== undefined
+      ? { resolvedByUid: typeof r.resolvedByUid === 'string' ? r.resolvedByUid : null }
+      : {}),
+    ...(r.resolvedAt !== undefined
+      ? { resolvedAt: typeof r.resolvedAt === 'string' ? r.resolvedAt : null }
+      : {}),
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+  };
+}

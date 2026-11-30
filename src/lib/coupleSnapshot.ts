@@ -48,6 +48,10 @@ export const COUPLE_HEADER_SYNC_KEYS = [
   'completedMonthDeposits',
   'surplusTransfers',
   'dismissedSurplusMonths',
+  'creditCards',
+  'hospitals',
+  'partnerCareerProfiles',
+  'equalizationTransfers',
 ] as const;
 
 export type CoupleHeaderSyncKey = (typeof COUPLE_HEADER_SYNC_KEYS)[number];
@@ -505,6 +509,18 @@ export function extractCoupleHeaderSnapshot(state: AppState): CoupleHeaderSnapsh
     state.profile.investmentsPercentage !== null
   ) {
     snap.investmentsPercentage = state.profile.investmentsPercentage;
+  }
+  if (state.creditCards !== undefined) {
+    snap.creditCards = state.creditCards;
+  }
+  if (state.hospitals !== undefined) {
+    snap.hospitals = state.hospitals;
+  }
+  if (state.partnerCareerProfiles !== undefined) {
+    snap.partnerCareerProfiles = state.partnerCareerProfiles;
+  }
+  if (state.equalizationTransfers !== undefined) {
+    snap.equalizationTransfers = state.equalizationTransfers;
   }
 
   return snap;

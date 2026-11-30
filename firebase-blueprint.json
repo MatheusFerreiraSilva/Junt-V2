@@ -32,6 +32,22 @@
         "goalAllocationRules": {
           "type": "array",
           "description": "Custom distribution rules for multiple fixed goal contributions"
+        },
+        "creditCards": {
+          "type": "array",
+          "description": "Configured household credit cards with closingDay and dueDay (D.2)"
+        },
+        "hospitals": {
+          "type": "array",
+          "description": "Configured hospitals with default tax regime and payment grace days (D.1)"
+        },
+        "partnerCareerProfiles": {
+          "type": "object",
+          "description": "Partner career stage, tax profile, and scholarship metadata keyed by UID (D.5)"
+        },
+        "equalizationTransfers": {
+          "type": "array",
+          "description": "Direct equalization transfers between partners without inflating net income (D.6)"
         }
       },
       "required": [
@@ -112,7 +128,11 @@
         "date": { "type": "string", "format": "date-time", "maxLength": 64 },
         "paidByUid": { "type": "string", "maxLength": 128, "description": "Historical payer UID only, zero debt effect" },
         "cycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
-        "importHash": { "type": "string", "maxLength": 256, "description": "Nullable deduplication hash" }
+        "importHash": { "type": "string", "maxLength": 256, "description": "Nullable deduplication hash" },
+        "cardId": { "type": "string", "maxLength": 128, "description": "Optional credit card ID (D.2)" },
+        "purchaseDate": { "type": "string", "maxLength": 64, "description": "Original card purchase date (D.2)" },
+        "billingCycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$", "description": "Invoice billing competence cycle (D.2)" },
+        "dueDate": { "type": "string", "maxLength": 64, "description": "Card invoice due date (D.2)" }
       },
       "required": ["title", "bucket", "amount", "date", "paidByUid", "cycleId"]
     },
@@ -143,7 +163,11 @@
         "totalInstallments": { "type": "number" },
         "startCycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
         "endCycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
-        "importHash": { "type": "string", "maxLength": 256 }
+        "importHash": { "type": "string", "maxLength": 256 },
+        "cardId": { "type": "string", "maxLength": 128 },
+        "purchaseDate": { "type": "string", "maxLength": 64 },
+        "billingCycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
+        "dueDate": { "type": "string", "maxLength": 64 }
       },
       "required": [
         "title",
@@ -156,7 +180,7 @@
     },
     "MedicalShift": {
       "title": "MedicalShift",
-      "description": "Medical shift record separating competence (shiftDate) from cash realization (paidAt)",
+      "description": "Medical shift record separating competence (shiftDate) from cash realization (paidAt) and v2.4 receivables tracking",
       "type": "object",
       "properties": {
         "doctorUid": { "type": "string", "maxLength": 128 },
@@ -165,9 +189,20 @@
         "hours": { "type": "number" },
         "grossAmount": { "type": "number" },
         "netAmount": { "type": "number" },
-        "status": { "type": "string", "enum": ["scheduled", "pending_payment", "paid"] },
+        "status": {
+          "type": "string",
+          "enum": ["scheduled", "pending_payment", "overdue", "disputed", "defaulted", "paid"]
+        },
         "expectedPayDate": { "type": "string", "format": "date", "maxLength": 64 },
-        "paidAt": { "type": "string", "maxLength": 64 }
+        "paidAt": { "type": "string", "maxLength": 64 },
+        "taxBreakdown": { "type": "object", "description": "2026 fiscal regime breakdown (D.1)" },
+        "paidAmount": { "type": "number" },
+        "disputedAmount": { "type": "number" },
+        "disputeReason": { "type": "string", "maxLength": 300 },
+        "overdueDays": { "type": "number" },
+        "defaultedAt": { "type": "string", "maxLength": 64 },
+        "anticipatedAt": { "type": "string", "maxLength": 64 },
+        "originalExpectedPayDate": { "type": "string", "maxLength": 64 }
       },
       "required": [
         "doctorUid",
@@ -342,6 +377,54 @@
         "preferences": { "type": "object" }
       },
       "required": ["ownerUid", "version", "revision", "preferences"]
+    },
+    "MedicalCareerCostItem": {
+      "title": "MedicalCareerCostItem",
+      "description": "Medical career fixed or annual cost item (CRM, insurance, accounting, congresses) (D.3)",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "conselho_crm",
+            "seguro_rc",
+            "contabilidade_pj",
+            "sociedade_medica",
+            "educacao_congresso",
+            "residencia_prova",
+            "equipamento",
+            "outro"
+          ]
+        },
+        "cadence": { "type": "string", "enum": ["monthly", "annual", "one_time"] },
+        "amount": { "type": "number" },
+        "monthlyEquivalent": { "type": "number" },
+        "dueMonth": { "type": "string", "maxLength": 16 },
+        "renewalDate": { "type": "string", "maxLength": 64 },
+        "isDeductible": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["ownerUid", "title", "category", "cadence", "amount", "monthlyEquivalent", "active"]
+    },
+    "SharedRuleProposal": {
+      "title": "SharedRuleProposal",
+      "description": "Bilateral co-signed rule change proposal where proposer cannot self-approve (D.5)",
+      "type": "object",
+      "properties": {
+        "proposedByUid": { "type": "string", "maxLength": 128 },
+        "targetRuleKey": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "proposedValue": { "type": "object" },
+        "previousValue": { "type": "object" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "resolvedByUid": { "type": "string", "maxLength": 128 },
+        "resolvedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["proposedByUid", "targetRuleKey", "summary", "proposedValue", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -376,6 +459,14 @@
     "/households/{householdId}/goal_contributions/{contribId}": {
       "schema": "GoalContribution",
       "description": "Goal contribution ledger including mandatory 10%, cycle surplus, and partner allowance sweeps"
+    },
+    "/households/{householdId}/career_costs/{costId}": {
+      "schema": "MedicalCareerCostItem",
+      "description": "Medical career professional costs scoped to household members (D.3)"
+    },
+    "/households/{householdId}/rule_proposals/{proposalId}": {
+      "schema": "SharedRuleProposal",
+      "description": "Co-signed shared rule proposals requiring the non-proposing partner to approve or reject (D.5)"
     },
     "/users/{uid}": {
       "schema": "UserProfile",

@@ -1,11 +1,178 @@
 // =============================================================================
-// CONTRATOS CANÔNICOS v2.3 (ESPELHO 1:1 DE firebase-blueprint.json)
+// CONTRATOS CANÔNICOS v2.3 / v2.4 (ESPELHO 1:1 DE firebase-blueprint.json)
 // =============================================================================
 
 export interface GoalAllocationRule {
   goalId: string;
   weight: number;
   fixedAmount?: number;
+}
+
+// D.1 — Calculadora Líquida Médica 2026 & Recebíveis
+export type MedicalTaxRegime =
+  | 'pf_rpa'
+  | 'pf_clt'
+  | 'pj_simples_anexo_iii'
+  | 'pj_simples_anexo_v'
+  | 'pj_lucro_presumido'
+  | 'bolsa_isenta';
+
+export interface MemberTaxProfile {
+  regime: MedicalTaxRegime;
+  customIssRate?: number;
+  monthlyFixedAccountingCost?: number;
+  dependsOnFatorR?: boolean;
+  otherMonthlyCltGross?: number;
+}
+
+export interface ShiftTaxBreakdown {
+  regime: MedicalTaxRegime;
+  grossAmount: number;
+  inssAmount: number;
+  irrfAmount: number;
+  issAmount: number;
+  pjTaxesAmount: number;
+  intermediaryFeeAmount: number;
+  netAmount: number;
+  effectiveTaxRate: number;
+}
+
+export interface HospitalConfig {
+  id: string;
+  name: string;
+  defaultTaxRegime?: MedicalTaxRegime;
+  intermediaryFeeRate?: number;
+  paymentGraceDays?: number;
+  defaultDelayDays?: number;
+}
+
+// D.2 — Cartões & Competência de Fatura
+export interface CreditCardConfig {
+  id: string;
+  name: string;
+  issuer?: string;
+  closingDay: number;
+  dueDay: number;
+  ownerUid?: string;
+  last4?: string;
+  limitAmount?: number;
+}
+
+// D.3 — Engenharia de Custos da Carreira Médica
+export type CareerCostCadence = 'monthly' | 'annual' | 'one_time';
+
+export type CareerCostCategory =
+  | 'conselho_crm'
+  | 'seguro_rc'
+  | 'contabilidade_pj'
+  | 'sociedade_medica'
+  | 'educacao_congresso'
+  | 'residencia_prova'
+  | 'equipamento'
+  | 'outro';
+
+export interface MedicalCareerCostItem {
+  id?: string;
+  ownerUid: string;
+  title: string;
+  category: CareerCostCategory;
+  cadence: CareerCostCadence;
+  amount: number;
+  monthlyEquivalent: number;
+  dueMonth?: string | null;
+  renewalDate?: string | null;
+  isDeductible?: boolean;
+  notes?: string | null;
+  active: boolean;
+}
+
+// D.4 — Ritmo Diário "Safe-to-Spend" & Realocação Automática
+export interface EnvelopePaceStatus {
+  bucket: TransactionBucket;
+  allocatedBudget: number;
+  spentToDate: number;
+  remainingBudget: number;
+  daysRemaining: number;
+  dailySafeBudget: number;
+  status: 'on_track' | 'caution' | 'over_pace';
+}
+
+export interface WaterfallAutoReallocationSummary {
+  cycleId: string;
+  fromBuckets: Array<{ bucket: TransactionBucket; amount: number }>;
+  coveredOverspendBucket?: TransactionBucket;
+  totalReallocated: number;
+  coveredByBuffer: number;
+  coveredBySurplus: number;
+  remainingUncovered: number;
+}
+
+// D.5 — Perfis de Carreira & Co-Assinatura
+export type CareerStage = MedicalCareerStage;
+
+export type ScholarshipType =
+  | 'fies'
+  | 'prouni'
+  | 'bolsa_parcial'
+  | 'bolsa_integral'
+  | 'auxilio_residencia'
+  | 'nenhuma';
+
+export interface ScholarshipGrant {
+  type: ScholarshipType;
+  coveragePercent?: number;
+  monthlyStipend?: number;
+  monthlyDebtService?: number;
+  graceMonthsRemaining?: number;
+}
+
+export interface PartnerCareerProfile {
+  uid: string;
+  stage: CareerStage;
+  institution?: string | null;
+  specialty?: string | null;
+  expectedMonthlyIncome?: number;
+  taxProfile?: MemberTaxProfile;
+  scholarship?: ScholarshipGrant | null;
+  crmNumber?: string | null;
+  crmState?: string | null;
+  updatedAt?: string;
+}
+
+export type SharedRuleProposalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface SharedRuleProposal {
+  id?: string;
+  proposedByUid: string;
+  targetRuleKey: string;
+  summary: string;
+  proposedValue: Record<string, unknown>;
+  previousValue?: Record<string, unknown> | null;
+  status: SharedRuleProposalStatus;
+  resolvedByUid?: string | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+}
+
+// D.6 — Custódia Bancária Sem Rateio Proporcional
+export interface PartnerCustodySnapshot {
+  uid: string;
+  bankLabel?: string;
+  liquidCash: number;
+  receivableShifts: number;
+  expectedContributionShare: number;
+  updatedAt: string;
+}
+
+export interface EqualizationTransfer {
+  id: string;
+  fromUid: string;
+  toUid: string;
+  amount: number;
+  date: string;
+  cycleId: string;
+  note?: string | null;
+  createdAt: string;
 }
 
 export interface HouseholdConfig {
@@ -28,6 +195,10 @@ export interface HouseholdConfig {
   monthlyNetYieldRate?: number;
   defaultShiftTaxRate: number;
   goalAllocationRules: GoalAllocationRule[];
+  creditCards?: CreditCardConfig[];
+  hospitals?: HospitalConfig[];
+  partnerCareerProfiles?: Record<string, PartnerCareerProfile>;
+  equalizationTransfers?: EqualizationTransfer[];
 }
 
 export interface BoostTransfer {
@@ -76,6 +247,10 @@ export interface HouseholdTransaction {
   paidByUid: string;
   cycleId: string;
   importHash?: string | null;
+  cardId?: string | null;
+  purchaseDate?: string | null;
+  billingCycleId?: string | null;
+  dueDate?: string | null;
 }
 
 export interface SharedAllowanceExpense {
@@ -99,9 +274,21 @@ export interface InstallmentPlan {
   startCycleId: string;
   endCycleId: string;
   importHash?: string | null;
+  cardId?: string | null;
+  purchaseDate?: string | null;
+  billingCycleId?: string | null;
+  dueDate?: string | null;
 }
 
-export type MedicalShiftStatusV2 = 'scheduled' | 'pending_payment' | 'paid';
+export type MedicalShiftStatusV2 =
+  | 'scheduled'
+  | 'pending_payment'
+  | 'overdue'
+  | 'disputed'
+  | 'defaulted'
+  | 'paid';
+
+export type ShiftStatus = MedicalShiftStatusV2;
 
 export interface MedicalShiftRecord {
   id?: string;
@@ -114,6 +301,14 @@ export interface MedicalShiftRecord {
   status: MedicalShiftStatusV2;
   expectedPayDate: string;
   paidAt?: string | null;
+  taxBreakdown?: ShiftTaxBreakdown | null;
+  paidAmount?: number | null;
+  disputedAmount?: number | null;
+  disputeReason?: string | null;
+  overdueDays?: number | null;
+  defaultedAt?: string | null;
+  anticipatedAt?: string | null;
+  originalExpectedPayDate?: string | null;
 }
 
 export type GoalPillar = 'shield' | 'dreams' | 'wealth';
@@ -311,6 +506,11 @@ export interface ExpenseItem {
   // 29A: Vínculo canônico com comando/operação e autoria por UID
   operationId?: string;
   authoredByUid?: string;
+  // v2.4 (D.2): Competência de fatura de cartão
+  cardId?: string;
+  purchaseDate?: string;
+  billingCycleId?: string;
+  dueDate?: string;
 }
 
 export type FundingSourceType =
@@ -1161,6 +1361,13 @@ export interface AppState {
   financialOperations?: FinancialOperationRecord[];
   // 26B: Âncoras manuais de saldo em conta para caixa verificável sem dupla contagem
   cashBalanceAnchors?: CashBalanceAnchor[];
+  // v2.4: Custos de carreira médica, propostas de regra co-assinadas e configs D.1/D.2/D.5/D.6
+  careerCosts?: MedicalCareerCostItem[];
+  ruleProposals?: SharedRuleProposal[];
+  creditCards?: CreditCardConfig[];
+  hospitals?: HospitalConfig[];
+  partnerCareerProfiles?: Record<string, PartnerCareerProfile>;
+  equalizationTransfers?: EqualizationTransfer[];
 }
 
 export type FinancialOperationType =
@@ -1377,6 +1584,15 @@ export interface MedicalShift {
   reconciledAmount?: number;
   pendingAmount?: number;
   overallocatedAmount?: number;
+  // v2.4 (D.1): Detalhamento fiscal e ciclo de recebíveis
+  taxBreakdown?: ShiftTaxBreakdown;
+  paidAmount?: number;
+  disputedAmount?: number;
+  disputeReason?: string;
+  overdueDays?: number;
+  defaultedAt?: string;
+  anticipatedAt?: string;
+  originalExpectedPayDate?: string;
 }
 
 export interface MedicalShiftPreset {

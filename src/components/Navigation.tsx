@@ -71,15 +71,30 @@ export const Navigation: React.FC<NavigationProps> = ({
     isInstallmentCommitmentHigh,
     unreadNotificationsCount,
     isCloudSynced,
-    viewMode,
-    setViewMode,
+    viewLens = 'couple',
+    setViewLens,
+    currentUser,
+    coupleAccount,
+    householdConfig,
   } = useFinance();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isQuickActionModalOpen, setIsQuickActionModalOpen] = useState(false);
 
   const p1Short = state.profile.partner1Name?.trim().split(' ')[0] || 'Você';
-  const p2Short = state.profile.partner2Name?.trim().split(' ')[0] || 'Par';
+  const isPartner2 = Boolean(
+    (coupleAccount?.partner2Uid && currentUser?.uid && coupleAccount.partner2Uid === currentUser.uid) ||
+      (householdConfig?.memberUids?.length >= 2 &&
+        currentUser?.uid &&
+        householdConfig.memberUids[1] === currentUser.uid)
+  );
+  const partnerRole: 'primary' | 'partner' = isPartner2 ? 'partner' : 'primary';
+  const ownProfileName = isPartner2
+    ? state.profile.partner2Name && state.profile.partner2Name !== 'Aguardando Par...'
+      ? state.profile.partner2Name
+      : currentUser?.displayName || 'Você'
+    : state.profile.partner1Name || currentUser?.displayName || 'Você';
+  const ownFirstName = ownProfileName.trim().split(' ')[0] || 'Você';
 
   const navItems: { id: ScreenId; label: string; icon: React.ReactNode; warning?: boolean }[] = [
     { id: 'home', label: 'Início', icon: <Home className="w-4 h-4 shrink-0" /> },
@@ -143,52 +158,54 @@ export const Navigation: React.FC<NavigationProps> = ({
             )}
           </div>
 
-          {/* View Mode Segmented Switcher */}
-          <div className="grid grid-cols-3 items-center p-1 bg-[#26292E] rounded-2xl border border-[#383D47] h-9">
+          {/* Lente de Visualização Persistente: Nós vs. Meu Espaço */}
+          <div
+            role="group"
+            aria-label="Lente de visualização"
+            className="grid grid-cols-2 items-center gap-1 p-1 bg-[#26292E] rounded-2xl border border-[#383D47] min-h-[40px]"
+          >
             <button
               type="button"
-              onClick={() => setViewMode('couple')}
-              className={`h-full flex items-center justify-center gap-1 rounded-xl text-xs font-bold transition-all text-center select-none cursor-pointer ${
-                viewMode === 'couple'
-                  ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#383D47]'
-                  : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
+              aria-pressed={viewLens === 'couple'}
+              onClick={() => setViewLens?.('couple')}
+              className={`min-h-[32px] px-2 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors text-center select-none whitespace-nowrap shrink-0 cursor-pointer border ${
+                viewLens === 'couple'
+                  ? 'bg-[#2F333A]'
+                  : 'border-transparent text-[#9CA3AF] hover:text-[#F4F5F7]'
               }`}
-              title="Visão Integrada do Casal"
+              style={
+                viewLens === 'couple'
+                  ? { borderColor: 'var(--accent-primary)', color: 'var(--accent-primary)' }
+                  : undefined
+              }
+              title="Visão compartilhada do casal (Caixa Único)"
             >
               <CoupleMonogramPair
                 primaryName={p1Short}
                 partnerName={state.profile.partner2Name}
                 size="xs"
               />
-              <span className="truncate">Casal</span>
+              <span>Nós</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setViewMode('partner1')}
-              className={`h-full flex items-center justify-center gap-1 rounded-xl text-xs font-bold transition-all text-center select-none cursor-pointer ${
-                viewMode === 'partner1'
-                  ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#383D47]'
-                  : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
+              aria-pressed={viewLens === 'individual'}
+              onClick={() => setViewLens?.('individual')}
+              className={`min-h-[32px] px-2 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors text-center select-none whitespace-nowrap shrink-0 cursor-pointer border ${
+                viewLens === 'individual'
+                  ? 'bg-[#2F333A]'
+                  : 'border-transparent text-[#9CA3AF] hover:text-[#F4F5F7]'
               }`}
-              title={`Ver apenas ${state.profile.partner1Name}`}
+              style={
+                viewLens === 'individual'
+                  ? { borderColor: 'var(--accent-secondary)', color: 'var(--accent-secondary)' }
+                  : undefined
+              }
+              title={`Meu Espaço (${ownFirstName})`}
             >
-              <PartnerMonogram name={p1Short} role="primary" size="xs" />
-              <span className="truncate">{p1Short}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode('partner2')}
-              className={`h-full flex items-center justify-center gap-1 rounded-xl text-xs font-bold transition-all text-center select-none cursor-pointer ${
-                viewMode === 'partner2'
-                  ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#383D47]'
-                  : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
-              }`}
-              title={`Ver apenas ${state.profile.partner2Name}`}
-            >
-              <PartnerMonogram name={p2Short} role="partner" size="xs" />
-              <span className="truncate">{p2Short}</span>
+              <PartnerMonogram name={ownProfileName} role={partnerRole} size="xs" />
+              <span>Meu Espaço</span>
             </button>
           </div>
         </div>
@@ -389,6 +406,53 @@ export const Navigation: React.FC<NavigationProps> = ({
                   className="absolute top-1 right-1 w-2 h-2 rounded-full"
                 />
               )}
+            </button>
+          </div>
+        </div>
+
+        {/* Seletor persistente de lente no cabeçalho mobile */}
+        <div className="px-3 sm:px-6 pb-2 pt-1 border-t border-[#383D47]/60 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-[#9CA3AF] whitespace-nowrap shrink-0">
+            Lente ativa
+          </span>
+          <div
+            role="group"
+            aria-label="Lente de visualização mobile"
+            className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#26292E] border border-[#383D47] flex-1 max-w-[240px]"
+          >
+            <button
+              type="button"
+              aria-pressed={viewLens === 'couple'}
+              onClick={() => setViewLens?.('couple')}
+              className={`min-h-[30px] px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                viewLens === 'couple'
+                  ? 'bg-[#2F333A]'
+                  : 'border-transparent text-[#9CA3AF] hover:text-[#F4F5F7]'
+              }`}
+              style={
+                viewLens === 'couple'
+                  ? { borderColor: 'var(--accent-primary)', color: 'var(--accent-primary)' }
+                  : undefined
+              }
+            >
+              Nós
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewLens === 'individual'}
+              onClick={() => setViewLens?.('individual')}
+              className={`min-h-[30px] px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                viewLens === 'individual'
+                  ? 'bg-[#2F333A]'
+                  : 'border-transparent text-[#9CA3AF] hover:text-[#F4F5F7]'
+              }`}
+              style={
+                viewLens === 'individual'
+                  ? { borderColor: 'var(--accent-secondary)', color: 'var(--accent-secondary)' }
+                  : undefined
+              }
+            >
+              Meu Espaço
             </button>
           </div>
         </div>

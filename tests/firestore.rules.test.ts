@@ -495,4 +495,210 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
       await assertFails(getDocs(collection(dbA, `users/${UID_B}/allowance_expenses`)));
     });
   });
+
+  describe('Schema v2.4: career_costs, rule_proposals co-signing, and D.1/D.2 optional fields', () => {
+    const validCareerCost = {
+      ownerUid: UID_A,
+      title: 'CRM-SP Anuidade',
+      category: 'conselho_crm',
+      cadence: 'annual',
+      amount: 890,
+      monthlyEquivalent: 74.17,
+      dueMonth: '2026_03',
+      isDeductible: true,
+      active: true,
+    };
+
+    const validProposal = {
+      proposedByUid: UID_A,
+      targetRuleKey: 'allowanceFloor',
+      summary: 'Aumentar piso da mesada para R$ 800',
+      proposedValue: { allowanceFloor: 800 },
+      previousValue: { allowanceFloor: 600 },
+      status: 'pending',
+      resolvedByUid: null,
+      resolvedAt: null,
+      createdAt: '2026-11-29T12:00:00.000Z',
+    };
+
+    it('validates v2.4 optional fields on households, transactions, installment_plans, and shifts', async () => {
+      const dbA = env.authenticatedContext(UID_A).firestore();
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}`), {
+          ...validHouseholdPayload,
+          creditCards: [{ id: 'card-1', name: 'Nubank', closingDay: 3, dueDay: 10 }],
+          hospitals: [{ id: 'hosp-1', name: 'Einstein', defaultTaxRegime: 'pj_simples_anexo_iii' }],
+          partnerCareerProfiles: {
+            [UID_A]: { uid: UID_A, stage: 'residencia' },
+          },
+          equalizationTransfers: [],
+        })
+      );
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/transactions/tx-card-1`), {
+          ...validTransactionPayload,
+          cardId: 'card-1',
+          purchaseDate: '2026-11-04',
+          billingCycleId: '2026_12',
+          dueDate: '2026-12-10',
+        })
+      );
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/installment_plans/plan-card-1`), {
+          ...validInstallmentPlanPayload,
+          cardId: 'card-1',
+          purchaseDate: '2026-11-04',
+          billingCycleId: '2026_12',
+          dueDate: '2026-12-10',
+        })
+      );
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/shifts/shift-disputed`), {
+          ...validShiftPayload,
+          doctorUid: UID_A,
+          status: 'disputed',
+          paidAt: null,
+          disputedAmount: 300,
+          disputeReason: 'Glosa de adicional noturno',
+          overdueDays: 12,
+        })
+      );
+    });
+
+    it('allows household members to manage career_costs belonging to members and blocks intruder or spoofed ownerUid', async () => {
+      const dbA = env.authenticatedContext(UID_A).firestore();
+      const dbB = env.authenticatedContext(UID_B).firestore();
+      const intruderDb = env.authenticatedContext(UID_INTRUDER).firestore();
+
+      const costRefA = doc(dbA, `households/${HOUSEHOLD_ID}/career_costs/cost-crm`);
+      await assertSucceeds(setDoc(costRefA, validCareerCost));
+      await assertSucceeds(getDoc(doc(dbB, `households/${HOUSEHOLD_ID}/career_costs/cost-crm`)));
+
+      // ownerUid precisa pertencer a memberUids
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/career_costs/cost-spoof`), {
+          ...validCareerCost,
+          ownerUid: UID_INTRUDER,
+        })
+      );
+
+      // amount <= 0 ou categoria inválida rejeitados
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/career_costs/cost-zero`), {
+          ...validCareerCost,
+          amount: 0,
+        })
+      );
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/career_costs/cost-bad-cat`), {
+          ...validCareerCost,
+          category: 'lazer',
+        })
+      );
+
+      // Intruso bloqueado
+      await assertFails(getDoc(doc(intruderDb, `households/${HOUSEHOLD_ID}/career_costs/cost-crm`)));
+      await assertFails(setDoc(doc(intruderDb, `households/${HOUSEHOLD_ID}/career_costs/cost-int`), validCareerCost));
+    });
+
+    it('enforces strict co-signing on rule_proposals (blocks self-approval, requires other partner, locks terminal state)', async () => {
+      const dbA = env.authenticatedContext(UID_A).firestore();
+      const dbB = env.authenticatedContext(UID_B).firestore();
+      const intruderDb = env.authenticatedContext(UID_INTRUDER).firestore();
+
+      const propRefA = doc(dbA, `households/${HOUSEHOLD_ID}/rule_proposals/prop-1`);
+      const propRefB = doc(dbB, `households/${HOUSEHOLD_ID}/rule_proposals/prop-1`);
+
+      // A não pode criar já aprovado nem falsificando proposedByUid
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/rule_proposals/prop-preapproved`), {
+          ...validProposal,
+          status: 'approved',
+          resolvedByUid: UID_B,
+        })
+      );
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/rule_proposals/prop-spoof`), {
+          ...validProposal,
+          proposedByUid: UID_B,
+        })
+      );
+
+      // A cria proposta pendente
+      await assertSucceeds(setDoc(propRefA, validProposal));
+
+      // CRÍTICO: A NÃO pode auto-aprovar nem auto-rejeitar sua própria proposta
+      await assertFails(
+        updateDoc(propRefA, {
+          status: 'approved',
+          resolvedByUid: UID_A,
+          resolvedAt: '2026-11-29T12:05:00.000Z',
+        })
+      );
+      await assertFails(
+        updateDoc(propRefA, {
+          status: 'rejected',
+          resolvedByUid: UID_A,
+          resolvedAt: '2026-11-29T12:05:00.000Z',
+        })
+      );
+
+      // B NÃO pode alterar campos imutáveis da proposta durante a resolução
+      await assertFails(
+        updateDoc(propRefB, {
+          status: 'approved',
+          resolvedByUid: UID_B,
+          resolvedAt: '2026-11-29T12:06:00.000Z',
+          summary: 'Resumo adulterado',
+        })
+      );
+
+      // B aprova a proposta de A com co-assinatura válida
+      await assertSucceeds(
+        updateDoc(propRefB, {
+          status: 'approved',
+          resolvedByUid: UID_B,
+          resolvedAt: '2026-11-29T12:07:00.000Z',
+        })
+      );
+
+      // Estado terminal bloqueado: ninguém pode alterar após approved
+      await assertFails(
+        updateDoc(propRefB, {
+          status: 'rejected',
+          resolvedByUid: UID_B,
+          resolvedAt: '2026-11-29T12:08:00.000Z',
+        })
+      );
+      await assertFails(deleteDoc(propRefA));
+
+      // B pode rejeitar uma segunda proposta pendente criada por A
+      const prop2RefA = doc(dbA, `households/${HOUSEHOLD_ID}/rule_proposals/prop-2`);
+      await assertSucceeds(setDoc(prop2RefA, validProposal));
+      await assertSucceeds(
+        updateDoc(doc(dbB, `households/${HOUSEHOLD_ID}/rule_proposals/prop-2`), {
+          status: 'rejected',
+          resolvedByUid: UID_B,
+          resolvedAt: '2026-11-29T12:09:00.000Z',
+        })
+      );
+
+      // Intruso bloqueado
+      await assertFails(getDoc(doc(intruderDb, `households/${HOUSEHOLD_ID}/rule_proposals/prop-1`)));
+      await assertFails(
+        setDoc(doc(intruderDb, `households/${HOUSEHOLD_ID}/rule_proposals/prop-int`), {
+          ...validProposal,
+          proposedByUid: UID_INTRUDER,
+        })
+      );
+
+      // Zero-surveillance permanece íntegro
+      await assertFails(getDocs(collection(dbA, `users/${UID_B}/allowance_wallets`)));
+      await assertFails(getDocs(collection(dbB, `users/${UID_A}/allowance_expenses`)));
+    });
+  });
 });

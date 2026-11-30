@@ -1,10 +1,14 @@
 import type {
   AllowanceWallet,
   BoostTransfer,
+  CreditCardConfig,
+  EqualizationTransfer,
   Goal,
   GoalAllocationRule,
+  HospitalConfig,
   HouseholdConfig,
   MedicalShiftRecord,
+  PartnerCareerProfile,
   SurplusRouting,
 } from '../types/finance';
 
@@ -115,6 +119,71 @@ export function resolveHouseholdConfig(
     goalAllocationRules: partial?.goalAllocationRules
       ? partial.goalAllocationRules.map((r) => ({ ...r }))
       : [],
+    ...(Array.isArray(partial?.creditCards)
+      ? {
+          creditCards: partial.creditCards
+            .slice(0, 30)
+            .map((c: CreditCardConfig, idx: number) => ({
+              id: typeof c?.id === 'string' && c.id.trim() ? c.id.trim() : `card_${idx + 1}`,
+              name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 80) : 'Cartão',
+              ...(typeof c?.issuer === 'string' && c.issuer.trim() ? { issuer: c.issuer.trim().slice(0, 80) } : {}),
+              closingDay: Math.min(31, Math.max(1, Math.trunc(Number(c?.closingDay) || 1))),
+              dueDay: Math.min(31, Math.max(1, Math.trunc(Number(c?.dueDay) || 10))),
+              ...(typeof c?.ownerUid === 'string' && c.ownerUid.trim() ? { ownerUid: c.ownerUid.trim() } : {}),
+              ...(typeof c?.last4 === 'string' && c.last4.trim() ? { last4: c.last4.trim().slice(0, 4) } : {}),
+              ...(typeof c?.limitAmount === 'number' && Number.isFinite(c.limitAmount) && c.limitAmount >= 0
+                ? { limitAmount: roundMoney(c.limitAmount) }
+                : {}),
+            })),
+        }
+      : {}),
+    ...(Array.isArray(partial?.hospitals)
+      ? {
+          hospitals: partial.hospitals
+            .slice(0, 50)
+            .map((h: HospitalConfig, idx: number) => ({
+              id: typeof h?.id === 'string' && h.id.trim() ? h.id.trim() : `hosp_${idx + 1}`,
+              name: typeof h?.name === 'string' && h.name.trim() ? h.name.trim().slice(0, 120) : 'Hospital',
+              ...(h?.defaultTaxRegime ? { defaultTaxRegime: h.defaultTaxRegime } : {}),
+              ...(typeof h?.intermediaryFeeRate === 'number' && Number.isFinite(h.intermediaryFeeRate)
+                ? { intermediaryFeeRate: clampRate(h.intermediaryFeeRate) }
+                : {}),
+              ...(typeof h?.paymentGraceDays === 'number' && Number.isFinite(h.paymentGraceDays)
+                ? { paymentGraceDays: Math.max(0, Math.trunc(h.paymentGraceDays)) }
+                : {}),
+              ...(typeof h?.defaultDelayDays === 'number' && Number.isFinite(h.defaultDelayDays)
+                ? { defaultDelayDays: Math.max(0, Math.trunc(h.defaultDelayDays)) }
+                : {}),
+            })),
+        }
+      : {}),
+    ...(partial?.partnerCareerProfiles && typeof partial.partnerCareerProfiles === 'object'
+      ? {
+          partnerCareerProfiles: Object.fromEntries(
+            Object.entries(partial.partnerCareerProfiles)
+              .slice(0, 4)
+              .map(([k, profile]: [string, PartnerCareerProfile]) => [
+                k,
+                {
+                  ...profile,
+                  uid: typeof profile?.uid === 'string' && profile.uid.trim() ? profile.uid.trim() : k,
+                  stage: profile?.stage ?? 'graduacao',
+                },
+              ])
+          ),
+        }
+      : {}),
+    ...(Array.isArray(partial?.equalizationTransfers)
+      ? {
+          equalizationTransfers: partial.equalizationTransfers
+            .slice(0, 200)
+            .map((t: EqualizationTransfer, idx: number) => ({
+              ...t,
+              id: typeof t?.id === 'string' && t.id.trim() ? t.id.trim() : `eq_${idx + 1}`,
+              amount: Math.max(0, roundMoney(Number(t?.amount) || 0)),
+            })),
+        }
+      : {}),
   };
 }
 

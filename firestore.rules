@@ -48,7 +48,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // VALIDATION BLUEPRINTS (v2.3)
+    // VALIDATION BLUEPRINTS (v2.3 / v2.4)
     // =========================================================================
     function isValidHousehold(data) {
       return hasNoSecrets(data)
@@ -62,7 +62,8 @@ service cloud.firestore {
           'id', 'ownerUid', 'activeInviteCode', 'memberUids', 'memberTaxIds', 'cycleStartDay', 'mandatoryGoalRate',
           'housingCapRate', 'structureCapRate', 'installmentCapMin', 'installmentCapMax',
           'installmentCapTarget', 'allowanceFloor', 'allowanceCap', 'shieldFloorMonths',
-          'shieldTargetMonths', 'monthlyNetYieldRate', 'defaultShiftTaxRate', 'goalAllocationRules'
+          'shieldTargetMonths', 'monthlyNetYieldRate', 'defaultShiftTaxRate', 'goalAllocationRules',
+          'creditCards', 'hospitals', 'partnerCareerProfiles', 'equalizationTransfers'
         ])
         && (!('id' in data) || isValidId(data.id))
         && (!('ownerUid' in data) || isValidId(data.ownerUid))
@@ -85,7 +86,11 @@ service cloud.firestore {
         && data.shieldTargetMonths is number && data.shieldTargetMonths >= data.shieldFloorMonths && data.shieldTargetMonths <= 120
         && (!('monthlyNetYieldRate' in data) || isRate(data.monthlyNetYieldRate))
         && isRate(data.defaultShiftTaxRate)
-        && data.goalAllocationRules is list && data.goalAllocationRules.size() <= 50;
+        && data.goalAllocationRules is list && data.goalAllocationRules.size() <= 50
+        && (!('creditCards' in data) || (data.creditCards is list && data.creditCards.size() <= 30 && (data.creditCards.size() == 0 || data.creditCards[0] is map)))
+        && (!('hospitals' in data) || (data.hospitals is list && data.hospitals.size() <= 50 && (data.hospitals.size() == 0 || data.hospitals[0] is map)))
+        && (!('partnerCareerProfiles' in data) || (data.partnerCareerProfiles is map && data.partnerCareerProfiles.keys().size() <= 4))
+        && (!('equalizationTransfers' in data) || (data.equalizationTransfers is list && data.equalizationTransfers.size() <= 200 && (data.equalizationTransfers.size() == 0 || data.equalizationTransfers[0] is map)));
     }
 
     function isValidBudgetCycle(data) {
@@ -124,14 +129,21 @@ service cloud.firestore {
     function isValidHouseholdTransaction(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll(['title', 'bucket', 'amount', 'date', 'paidByUid', 'cycleId'])
-        && data.keys().hasOnly(['title', 'bucket', 'amount', 'date', 'paidByUid', 'cycleId', 'importHash'])
+        && data.keys().hasOnly([
+          'title', 'bucket', 'amount', 'date', 'paidByUid', 'cycleId', 'importHash',
+          'cardId', 'purchaseDate', 'billingCycleId', 'dueDate'
+        ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 200
         && data.bucket in ['housing', 'fixed_essential', 'fixed_cancelable', 'groceries', 'routine', 'buffer']
         && isPositiveMoney(data.amount)
         && data.date is string && data.date.size() > 0 && data.date.size() <= 64
         && data.paidByUid is string && data.paidByUid.size() > 0 && data.paidByUid.size() <= 128
         && isCycleId(data.cycleId)
-        && (!('importHash' in data) || data.importHash == null || (data.importHash is string && data.importHash.size() <= 256));
+        && (!('importHash' in data) || data.importHash == null || (data.importHash is string && data.importHash.size() <= 256))
+        && (!('cardId' in data) || data.cardId == null || (data.cardId is string && data.cardId.size() <= 128))
+        && (!('purchaseDate' in data) || data.purchaseDate == null || (data.purchaseDate is string && data.purchaseDate.size() <= 64))
+        && (!('billingCycleId' in data) || data.billingCycleId == null || isCycleId(data.billingCycleId))
+        && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64));
     }
 
     function isValidSharedAllowanceExpense(data) {
@@ -153,20 +165,33 @@ service cloud.firestore {
     function isValidInstallmentPlan(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll(['title', 'installmentAmount', 'currentInstallment', 'totalInstallments', 'startCycleId', 'endCycleId'])
-        && data.keys().hasOnly(['title', 'installmentAmount', 'currentInstallment', 'totalInstallments', 'startCycleId', 'endCycleId', 'importHash'])
+        && data.keys().hasOnly([
+          'title', 'installmentAmount', 'currentInstallment', 'totalInstallments',
+          'startCycleId', 'endCycleId', 'importHash',
+          'cardId', 'purchaseDate', 'billingCycleId', 'dueDate'
+        ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 200
         && isPositiveMoney(data.installmentAmount)
         && data.currentInstallment is int && data.currentInstallment >= 1
         && data.totalInstallments is int && data.totalInstallments >= data.currentInstallment && data.totalInstallments <= 480
         && isCycleId(data.startCycleId)
         && isCycleId(data.endCycleId)
-        && (!('importHash' in data) || data.importHash == null || (data.importHash is string && data.importHash.size() <= 256));
+        && (!('importHash' in data) || data.importHash == null || (data.importHash is string && data.importHash.size() <= 256))
+        && (!('cardId' in data) || data.cardId == null || (data.cardId is string && data.cardId.size() <= 128))
+        && (!('purchaseDate' in data) || data.purchaseDate == null || (data.purchaseDate is string && data.purchaseDate.size() <= 64))
+        && (!('billingCycleId' in data) || data.billingCycleId == null || isCycleId(data.billingCycleId))
+        && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64));
     }
 
     function isValidShift(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll(['doctorUid', 'institution', 'shiftDate', 'hours', 'grossAmount', 'netAmount', 'status', 'expectedPayDate'])
-        && data.keys().hasOnly(['doctorUid', 'institution', 'shiftDate', 'hours', 'grossAmount', 'netAmount', 'status', 'expectedPayDate', 'paidAt'])
+        && data.keys().hasOnly([
+          'doctorUid', 'institution', 'shiftDate', 'hours', 'grossAmount', 'netAmount',
+          'status', 'expectedPayDate', 'paidAt',
+          'taxBreakdown', 'paidAmount', 'disputedAmount', 'disputeReason',
+          'overdueDays', 'defaultedAt', 'anticipatedAt', 'originalExpectedPayDate'
+        ])
         && data.doctorUid is string && data.doctorUid.size() > 0 && data.doctorUid.size() <= 128
         && data.institution is string && data.institution.size() > 0 && data.institution.size() <= 160
         && data.shiftDate is string && data.shiftDate.size() > 0 && data.shiftDate.size() <= 64
@@ -174,9 +199,56 @@ service cloud.firestore {
         && isPositiveMoney(data.grossAmount)
         && isPositiveMoney(data.netAmount)
         && data.netAmount <= data.grossAmount
-        && data.status in ['scheduled', 'pending_payment', 'paid']
+        && data.status in ['scheduled', 'pending_payment', 'overdue', 'disputed', 'defaulted', 'paid']
         && data.expectedPayDate is string && data.expectedPayDate.size() > 0 && data.expectedPayDate.size() <= 64
-        && (!('paidAt' in data) || data.paidAt == null || (data.paidAt is string && data.paidAt.size() <= 64));
+        && (!('paidAt' in data) || data.paidAt == null || (data.paidAt is string && data.paidAt.size() <= 64))
+        && (!('taxBreakdown' in data) || data.taxBreakdown == null || data.taxBreakdown is map)
+        && (!('paidAmount' in data) || data.paidAmount == null || isNonNegativeMoney(data.paidAmount))
+        && (!('disputedAmount' in data) || data.disputedAmount == null || isNonNegativeMoney(data.disputedAmount))
+        && (!('disputeReason' in data) || data.disputeReason == null || (data.disputeReason is string && data.disputeReason.size() <= 300))
+        && (!('overdueDays' in data) || data.overdueDays == null || (data.overdueDays is int && data.overdueDays >= 0 && data.overdueDays <= 3650))
+        && (!('defaultedAt' in data) || data.defaultedAt == null || (data.defaultedAt is string && data.defaultedAt.size() <= 64))
+        && (!('anticipatedAt' in data) || data.anticipatedAt == null || (data.anticipatedAt is string && data.anticipatedAt.size() <= 64))
+        && (!('originalExpectedPayDate' in data) || data.originalExpectedPayDate == null || (data.originalExpectedPayDate is string && data.originalExpectedPayDate.size() <= 64));
+    }
+
+    function isValidCareerCost(data, hid) {
+      return hasNoSecrets(data)
+        && data.keys().hasAll(['ownerUid', 'title', 'category', 'cadence', 'amount', 'monthlyEquivalent', 'active'])
+        && data.keys().hasOnly([
+          'ownerUid', 'title', 'category', 'cadence', 'amount', 'monthlyEquivalent',
+          'dueMonth', 'renewalDate', 'isDeductible', 'notes', 'active'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid in get(/databases/$(database)/documents/households/$(hid)).data.memberUids
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.category in ['conselho_crm', 'seguro_rc', 'contabilidade_pj', 'sociedade_medica', 'educacao_congresso', 'residencia_prova', 'equipamento', 'outro']
+        && data.cadence in ['monthly', 'annual', 'one_time']
+        && isPositiveMoney(data.amount)
+        && isNonNegativeMoney(data.monthlyEquivalent)
+        && (!('dueMonth' in data) || data.dueMonth == null || (data.dueMonth is string && data.dueMonth.size() <= 16))
+        && (!('renewalDate' in data) || data.renewalDate == null || (data.renewalDate is string && data.renewalDate.size() <= 64))
+        && (!('isDeductible' in data) || data.isDeductible is bool)
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300))
+        && data.active is bool;
+    }
+
+    function isValidRuleProposal(data) {
+      return hasNoSecrets(data)
+        && data.keys().hasAll(['proposedByUid', 'targetRuleKey', 'summary', 'proposedValue', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'proposedByUid', 'targetRuleKey', 'summary', 'proposedValue',
+          'previousValue', 'status', 'resolvedByUid', 'resolvedAt', 'createdAt'
+        ])
+        && isValidId(data.proposedByUid)
+        && data.targetRuleKey is string && data.targetRuleKey.size() > 0 && data.targetRuleKey.size() <= 128
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 300
+        && data.proposedValue is map
+        && (!('previousValue' in data) || data.previousValue == null || data.previousValue is map)
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('resolvedByUid' in data) || data.resolvedByUid == null || isValidId(data.resolvedByUid))
+        && (!('resolvedAt' in data) || data.resolvedAt == null || (data.resolvedAt is string && data.resolvedAt.size() <= 64))
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
     }
 
     function isValidGoal(data) {
@@ -438,6 +510,39 @@ service cloud.firestore {
         allow create, update: if isValidId(contribId) && isHouseholdMember(hid) && isValidGoalContribution(request.resource.data);
         allow delete: if isValidId(contribId) && isHouseholdMember(hid);
       }
+
+      match /career_costs/{costId} {
+        allow get: if isValidId(costId) && isHouseholdMember(hid);
+        allow list: if isHouseholdMember(hid);
+        allow create, update: if isValidId(costId) && isHouseholdMember(hid) && isValidCareerCost(request.resource.data, hid);
+        allow delete: if isValidId(costId) && isHouseholdMember(hid);
+      }
+
+      match /rule_proposals/{proposalId} {
+        allow get: if isValidId(proposalId) && isHouseholdMember(hid);
+        allow list: if isHouseholdMember(hid);
+        allow create: if isValidId(proposalId) && isHouseholdMember(hid)
+          && isValidRuleProposal(request.resource.data)
+          && request.resource.data.proposedByUid == request.auth.uid
+          && request.resource.data.status == 'pending'
+          && (!('resolvedByUid' in request.resource.data) || request.resource.data.resolvedByUid == null)
+          && (!('resolvedAt' in request.resource.data) || request.resource.data.resolvedAt == null);
+        allow update: if isValidId(proposalId) && resource != null && isHouseholdMember(hid)
+          && isValidRuleProposal(request.resource.data)
+          && resource.data.status == 'pending'
+          && request.auth.uid != resource.data.proposedByUid
+          && request.resource.data.proposedByUid == resource.data.proposedByUid
+          && request.resource.data.targetRuleKey == resource.data.targetRuleKey
+          && request.resource.data.summary == resource.data.summary
+          && request.resource.data.proposedValue == resource.data.proposedValue
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.status in ['approved', 'rejected']
+          && request.resource.data.resolvedByUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedByUid', 'resolvedAt']);
+        allow delete: if isValidId(proposalId) && resource != null && isHouseholdMember(hid)
+          && request.auth.uid == resource.data.proposedByUid
+          && resource.data.status == 'pending';
+      }
     }
 
     // =========================================================================
@@ -507,6 +612,7 @@ service cloud.firestore {
               'protectionCurrentAmount', 'protectionTotalInvested', 'protectionYieldAccumulated', 'isProtectionComplete',
               'freedomTotalInvested', 'freedomYieldAccumulated',
               'monthlyDepositGuides', 'completedMonthDeposits', 'surplusTransfers', 'dismissedSurplusMonths',
+              'creditCards', 'hospitals', 'partnerCareerProfiles', 'equalizationTransfers',
               'partner2Uid', 'inviteCode', 'updatedAt', 'lastUpdatedBy', 'departedMembers'
             ])
             && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['departedMembers'])
