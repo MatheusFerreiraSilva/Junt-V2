@@ -139,6 +139,9 @@ import {
   V23DualLedgerHistoryPoint,
   ViewLens,
   IndividualCycleSummary,
+  PartnerCareerProfile,
+  ShiftTaxBreakdown,
+  MemberTaxProfile,
 } from '../types/finance';
 import {
   addCyclesToCycleId,
@@ -153,6 +156,7 @@ import {
   type RouteInvestmentsResult,
   type ShieldMetricsResult,
 } from '../domain/shieldEngine';
+import { calculateShiftNetBreakdown } from '../domain/taxShiftEngine';
 import {
   confirmStagedTransactionRoute,
   type ConfirmStagedTransactionResult,
@@ -190,7 +194,11 @@ import type {
   StagedCsvTransaction,
   TriageDestination,
 } from '../utils/statementImport';
-import { mapLegacyShiftToRecord } from '../utils/shiftsEngine';
+import {
+  calculateHospitalReliabilityMetrics,
+  mapLegacyShiftToRecord,
+  type HospitalReliabilityMetrics,
+} from '../utils/shiftsEngine';
 import {
   DEFAULT_PUSH_SETTINGS,
   checkAndTriggerScheduledPushNotifications,
@@ -998,6 +1006,19 @@ export interface FinanceContextType {
   investmentRouting: RouteInvestmentsResult;
   bucketBreakdown: Record<TransactionBucket, number>;
   dualLedgerHistory6M: V23DualLedgerHistoryPoint[];
+  // v2.4 (D.1 / D.5) — Tributação Médica 2026, Cofre da Receita & Confiabilidade Hospitalar
+  partnerCareerProfiles: Record<string, PartnerCareerProfile>;
+  taxVaultLockedTotal: number;
+  hospitalReliabilityMap: Record<string, HospitalReliabilityMetrics>;
+  overdueShiftsCount: number;
+  previewShiftNetCalculation: (params: {
+    grossAmount: number;
+    doctorUid?: string;
+    hospitalId?: string;
+    institution?: string;
+    shiftDate?: string;
+    taxProfileOverride?: MemberTaxProfile;
+  }) => ShiftTaxBreakdown;
   saveHouseholdConfig: (
     patch: Partial<HouseholdConfig>,
     prefPatch?: Partial<V23WorkspacePreferences>
@@ -5122,6 +5143,24 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         remotePatch.defaultShiftTaxRate ?? localPatch.defaultShiftTaxRate ?? inferredShiftTaxRate,
       goalAllocationRules:
         remotePatch.goalAllocationRules ?? localPatch.goalAllocationRules ?? [],
+      ...(remotePatch.creditCards ?? localPatch.creditCards
+        ? { creditCards: remotePatch.creditCards ?? localPatch.creditCards }
+        : {}),
+      ...(remotePatch.hospitals ?? localPatch.hospitals
+        ? { hospitals: remotePatch.hospitals ?? localPatch.hospitals }
+        : {}),
+      ...(remotePatch.partnerCareerProfiles ?? localPatch.partnerCareerProfiles
+        ? {
+            partnerCareerProfiles:
+              remotePatch.partnerCareerProfiles ?? localPatch.partnerCareerProfiles,
+          }
+        : {}),
+      ...(remotePatch.equalizationTransfers ?? localPatch.equalizationTransfers
+        ? {
+            equalizationTransfers:
+              remotePatch.equalizationTransfers ?? localPatch.equalizationTransfers,
+          }
+        : {}),
     });
   }, [
     coupleAccount?.id,
@@ -5566,6 +5605,99 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     activeWorkspaceEval.waterfall.liquidity.settledBaseIncomesTotal,
     activeWorkspaceEval.waterfall.closingLedgers.walletA,
   ]);
+
+  const partnerCareerProfiles = useMemo<Record<string, PartnerCareerProfile>>(
+    () => householdConfig.partnerCareerProfiles || {},
+    [householdConfig.partnerCareerProfiles]
+  );
+
+  const hospitalReliabilityMap = useMemo<Record<string, HospitalReliabilityMetrics>>(
+    () => calculateHospitalReliabilityMetrics(v23MedicalShifts, householdConfig.hospitals),
+    [v23MedicalShifts, householdConfig.hospitals]
+  );
+
+  const overdueShiftsCount = useMemo(
+    () => v23MedicalShifts.filter((s) => s.status === 'overdue').length,
+    [v23MedicalShifts]
+  );
+
+  const taxVaultLockedTotal = activeWorkspaceEval.waterfall.liquidity.taxVaultLockedTotal;
+
+  const previewShiftNetCalculation = useCallback(
+    (params: {
+      grossAmount: number;
+      doctorUid?: string;
+      hospitalId?: string;
+      institution?: string;
+      shiftDate?: string;
+      taxProfileOverride?: MemberTaxProfile;
+    }): ShiftTaxBreakdown => {
+      const doctorUid = params.doctorUid || myUidForLens;
+      const monthKey = (params.shiftDate || state.currentMonth || '').slice(0, 7);
+      const hospitals = householdConfig.hospitals || [];
+      const matchedHospital =
+        (params.hospitalId ? hospitals.find((h) => h.id === params.hospitalId) : undefined) ||
+        (params.institution
+          ? hospitals.find(
+              (h) => h.name.trim().toLowerCase() === params.institution!.trim().toLowerCase()
+            )
+          : undefined);
+
+      const resolvedProfile: MemberTaxProfile =
+        params.taxProfileOverride ||
+        partnerCareerProfiles[doctorUid]?.taxProfile || {
+          regime: matchedHospital?.defaultTaxRegime || 'pf_rpa',
+        };
+
+      const sameMonthShifts = v23MedicalShifts.filter(
+        (s) =>
+          s.status !== 'defaulted' &&
+          s.doctorUid === doctorUid &&
+          (s.shiftDate || s.expectedPayDate || '').slice(0, 7) === monthKey
+      );
+
+      let priorGrossInMonth = 0;
+      let priorInssRetainedInMonth = 0;
+      let priorTaxableBaseInMonth = 0;
+      let priorIrrfRetainedInMonth = 0;
+
+      for (const s of sameMonthShifts) {
+        const inss = s.taxBreakdown?.inssAmount ?? 0;
+        const irrf = s.taxBreakdown?.irrfAmount ?? 0;
+        const admin = s.taxBreakdown?.adminFeeAmount ?? 0;
+        priorGrossInMonth += Math.max(0, s.grossAmount - admin);
+        priorInssRetainedInMonth += inss;
+        priorTaxableBaseInMonth += Math.max(0, s.grossAmount - admin - inss);
+        priorIrrfRetainedInMonth += irrf;
+      }
+
+      if (priorTaxableBaseInMonth > 0 && (resolvedProfile.dependentsCount ?? 0) > 0) {
+        priorTaxableBaseInMonth = Math.max(
+          0,
+          priorTaxableBaseInMonth - (resolvedProfile.dependentsCount ?? 0) * 189.59
+        );
+      }
+
+      return calculateShiftNetBreakdown({
+        grossAmount: params.grossAmount,
+        taxProfile: resolvedProfile,
+        hospitalConfig: matchedHospital,
+        monthlyContext: {
+          priorGrossInMonth,
+          priorInssRetainedInMonth,
+          priorTaxableBaseInMonth,
+          priorIrrfRetainedInMonth,
+        },
+      });
+    },
+    [
+      myUidForLens,
+      state.currentMonth,
+      householdConfig.hospitals,
+      partnerCareerProfiles,
+      v23MedicalShifts,
+    ]
+  );
 
   const v23ExistingHashes = useMemo<string[]>(() => {
     const hashes = new Set<string>(v23ConfirmedHashes);
@@ -9355,6 +9487,11 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         investmentRouting: activeWorkspaceEval.investmentRouting,
         bucketBreakdown: activeWorkspaceEval.bucketBreakdown,
         dualLedgerHistory6M,
+        partnerCareerProfiles,
+        taxVaultLockedTotal,
+        hospitalReliabilityMap,
+        overdueShiftsCount,
+        previewShiftNetCalculation,
         saveHouseholdConfig,
         updateV23Preferences,
         simulateInstallment,

@@ -363,9 +363,16 @@ export function computeCycleInputsFromWorkspace(params: {
     return shiftCycle === params.cycleId;
   });
 
-  const paidShiftsTotal = shiftsInCycle
-    .filter((s) => s.status === 'paid')
-    .reduce((sum, s) => sum + (s.netAmount || s.grossAmount || 0), 0);
+  const paidShiftsTotal = shiftsInCycle.reduce((sum, s) => {
+    if (s.status === 'paid') {
+      const expected = s.netAmount || s.grossAmount || 0;
+      return sum + (typeof s.paidAmount === 'number' && Number.isFinite(s.paidAmount) ? s.paidAmount : expected);
+    }
+    if (s.status === 'disputed' && typeof s.paidAmount === 'number' && Number.isFinite(s.paidAmount)) {
+      return sum + Math.max(0, s.paidAmount);
+    }
+    return sum;
+  }, 0);
 
   const settledBaseTotal =
     settledIncomesFromList + paidShiftsTotal > 0 || (params.storedCycle?.newNetIncome ?? 0) > 0

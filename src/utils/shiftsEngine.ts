@@ -1,4 +1,5 @@
 import {
+  HospitalConfig,
   HospitalIncomeMappingRule,
   HouseholdConfig,
   IncomeItem,
@@ -174,13 +175,17 @@ export interface CycleShiftsSummary {
   receivableShifts: MedicalShiftRecord[];
   scheduledShifts: MedicalShiftRecord[];
   pendingPaymentShifts: MedicalShiftRecord[];
+  overdueShifts: MedicalShiftRecord[];
   paidShiftsNetTotal: number;
   receivableShiftsNetTotal: number;
   scheduledShiftsNetTotal: number;
   pendingPaymentShiftsNetTotal: number;
+  overdueShiftsNetTotal: number;
+  taxVaultLockedTotal: number;
   paidCount: number;
   scheduledCount: number;
   pendingPaymentCount: number;
+  overdueCount: number;
   workedHoursInCycle: number;
   scheduledHoursInCycle: number;
   averageNetPerHour: number;
@@ -204,13 +209,15 @@ export function summarizeShiftsForCycle(
   const paidShifts: MedicalShiftRecord[] = [];
   const scheduledShifts: MedicalShiftRecord[] = [];
   const pendingPaymentShifts: MedicalShiftRecord[] = [];
+  const overdueShifts: MedicalShiftRecord[] = [];
+  const disputedShifts: MedicalShiftRecord[] = [];
 
   let workedHoursInCycle = 0;
   let scheduledHoursInCycle = 0;
   let workedNetForHourly = 0;
 
   for (const shift of shifts) {
-    if (!shift) continue;
+    if (!shift || shift.status === 'defaulted') continue;
     const shiftCompetenceCycle = getCycleIdFromDate(shift.shiftDate, startDay);
     const shiftCashCycle = shift.paidAt
       ? getCycleIdFromDate(shift.paidAt, startDay)
@@ -220,6 +227,20 @@ export function summarizeShiftsForCycle(
       if (shiftCashCycle === cycleId) {
         paidShifts.push(shift);
       }
+      if (shiftCompetenceCycle === cycleId) {
+        workedHoursInCycle += shift.hours || 0;
+        workedNetForHourly += shift.netAmount || 0;
+      }
+    } else if (shift.status === 'disputed') {
+      if (shiftCashCycle === cycleId || shiftCompetenceCycle === cycleId) {
+        disputedShifts.push(shift);
+      }
+      if (shiftCompetenceCycle === cycleId) {
+        workedHoursInCycle += shift.hours || 0;
+        workedNetForHourly += shift.paidAmount || shift.netAmount || 0;
+      }
+    } else if (shift.status === 'overdue') {
+      overdueShifts.push(shift);
       if (shiftCompetenceCycle === cycleId) {
         workedHoursInCycle += shift.hours || 0;
         workedNetForHourly += shift.netAmount || 0;
@@ -241,7 +262,7 @@ export function summarizeShiftsForCycle(
   const receivableShifts = [...pendingPaymentShifts, ...scheduledShifts];
 
   const liquidity = calculateCycleLiquidity({
-    shifts: [...paidShifts, ...receivableShifts],
+    shifts: [...paidShifts, ...disputedShifts, ...receivableShifts, ...overdueShifts],
     defaultShiftTaxRate: config.defaultShiftTaxRate,
   });
 
@@ -254,17 +275,337 @@ export function summarizeShiftsForCycle(
     receivableShifts,
     scheduledShifts,
     pendingPaymentShifts,
+    overdueShifts,
     paidShiftsNetTotal: liquidity.paidShiftsNetTotal,
     receivableShiftsNetTotal: liquidity.receivableShiftsTotal,
     scheduledShiftsNetTotal: liquidity.scheduledShiftsTotal,
     pendingPaymentShiftsNetTotal: liquidity.pendingPaymentShiftsTotal,
+    overdueShiftsNetTotal: liquidity.overdueReceivablesTotal,
+    taxVaultLockedTotal: liquidity.taxVaultLockedTotal,
     paidCount: paidShifts.length,
     scheduledCount: scheduledShifts.length,
     pendingPaymentCount: pendingPaymentShifts.length,
+    overdueCount: overdueShifts.length,
     workedHoursInCycle: roundMoney(workedHoursInCycle),
     scheduledHoursInCycle: roundMoney(scheduledHoursInCycle),
     averageNetPerHour,
   };
+}
+
+// =============================================================================
+// PROTOCOLO D.1 — CICLO DE RECEBÍVEIS, ANTECIPAÇÃO, GLOSA & SCORE POR HOSPITAL
+// =============================================================================
+
+function parseIsoDateUtcMs(dateISO: string): number | null {
+  const clean = (dateISO || '').trim().slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  return Date.UTC(year, month, day);
+}
+
+function diffIsoDays(laterDateISO: string, earlierDateISO: string): number {
+  const laterMs = parseIsoDateUtcMs(laterDateISO);
+  const earlierMs = parseIsoDateUtcMs(earlierDateISO);
+  if (laterMs === null || earlierMs === null) return 0;
+  return Math.round((laterMs - earlierMs) / 86400000);
+}
+
+function normalizeInstitutionName(value: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function matchHospitalConfig(
+  shift: MedicalShiftRecord,
+  hospitals?: HospitalConfig[]
+): HospitalConfig | undefined {
+  if (!hospitals || hospitals.length === 0) return undefined;
+  if (shift.hospitalId) {
+    const byId = hospitals.find((h) => h.id === shift.hospitalId);
+    if (byId) return byId;
+  }
+  const instNorm = normalizeInstitutionName(shift.institution);
+  return hospitals.find((h) => normalizeInstitutionName(h.name) === instNorm);
+}
+
+/**
+ * Avalia automaticamente o ciclo de vida dos plantões conforme `referenceDateISO`:
+ * - `scheduled` cuja data do plantão (`shiftDate`) <= `referenceDateISO` vira `pending_payment`.
+ * - `pending_payment` (ou recém-promovido) cujo atraso em relação a `expectedPayDate`
+ *   ultrapassa `hospital.paymentGraceDays` (padrão 0) vira `overdue` com `overdueDays`.
+ * - Plantões `paid`, `disputed` ou `defaulted` preservam seu estado terminal/manual.
+ */
+export function evaluateShiftLifecycleStatuses(
+  shifts: MedicalShiftRecord[],
+  referenceDateISO: string,
+  hospitals?: HospitalConfig[]
+): MedicalShiftRecord[] {
+  const refDate = (referenceDateISO || shiftCivilToday()).trim().slice(0, 10);
+
+  return shifts.map((shift) => {
+    if (!shift) return shift;
+    if (shift.status === 'paid' || shift.status === 'disputed' || shift.status === 'defaulted') {
+      return { ...shift };
+    }
+
+    let nextStatus: MedicalShiftStatusV2 = shift.status;
+    if (nextStatus === 'scheduled' && shift.shiftDate && shift.shiftDate <= refDate) {
+      nextStatus = 'pending_payment';
+    }
+
+    if (nextStatus === 'pending_payment' || nextStatus === 'overdue') {
+      const hospital = matchHospitalConfig(shift, hospitals);
+      const graceDays = Math.max(0, Math.trunc(hospital?.paymentGraceDays ?? 0));
+      const daysPastExpected = diffIsoDays(refDate, shift.expectedPayDate);
+
+      if (daysPastExpected > graceDays) {
+        return {
+          ...shift,
+          status: 'overdue',
+          overdueDays: daysPastExpected,
+        };
+      }
+
+      if (nextStatus === 'pending_payment') {
+        return {
+          ...shift,
+          status: 'pending_payment',
+          overdueDays: 0,
+        };
+      }
+    }
+
+    return {
+      ...shift,
+      status: nextStatus,
+    };
+  });
+}
+
+/**
+ * Antecipa/baixa o recebimento de um plantão antes (ou depois) da data prevista:
+ * - Preserva `originalExpectedPayDate` para auditoria do hospital.
+ * - Se `actualNetReceived` for informado menor que o líquido esperado, marca como
+ *   `disputed` (glosa/desconto inesperado) separando `paidAmount` e `disputedAmount`.
+ * - Caso contrário, quita como `paid`.
+ */
+export function anticipateShiftPayment(
+  shift: MedicalShiftRecord,
+  paidAtISO: string,
+  actualNetReceived?: number
+): MedicalShiftRecord {
+  const cleanPaidAt = (paidAtISO || shiftCivilToday()).trim().slice(0, 10);
+  const originalExpectedPayDate = shift.originalExpectedPayDate ?? shift.expectedPayDate;
+  const expectedNet = roundMoney(
+    Number.isFinite(shift.netAmount) && shift.netAmount > 0 ? shift.netAmount : shift.grossAmount
+  );
+
+  if (actualNetReceived !== undefined && Number.isFinite(actualNetReceived)) {
+    const safeActual = roundMoney(Math.max(0, actualNetReceived));
+    if (safeActual < expectedNet - 0.01) {
+      const disputedAmount = roundMoney(Math.max(0, expectedNet - safeActual));
+      return {
+        ...shift,
+        status: 'disputed',
+        paidAt: cleanPaidAt,
+        anticipatedAt: cleanPaidAt,
+        originalExpectedPayDate,
+        paidAmount: safeActual,
+        disputedAmount,
+        disputeReason:
+          shift.disputeReason ||
+          `Glosa/diferença identificada no repasse (esperado R$ ${expectedNet.toFixed(2)}, recebido R$ ${safeActual.toFixed(2)})`,
+      };
+    }
+
+    return {
+      ...shift,
+      status: 'paid',
+      paidAt: cleanPaidAt,
+      anticipatedAt: cleanPaidAt,
+      originalExpectedPayDate,
+      paidAmount: safeActual,
+      disputedAmount: 0,
+      netAmount: Math.min(roundMoney(shift.grossAmount), safeActual),
+      overdueDays: 0,
+    };
+  }
+
+  return {
+    ...shift,
+    status: 'paid',
+    paidAt: cleanPaidAt,
+    anticipatedAt: cleanPaidAt,
+    originalExpectedPayDate,
+    paidAmount: expectedNet,
+    disputedAmount: 0,
+    overdueDays: 0,
+  };
+}
+
+/**
+ * Marca um plantão com glosa / contestação parcial de repasse.
+ */
+export function markShiftDisputed(
+  shift: MedicalShiftRecord,
+  paidAmount: number,
+  disputedAmount: number,
+  disputeReason: string
+): MedicalShiftRecord {
+  const safePaid = roundMoney(Math.max(0, Number.isFinite(paidAmount) ? paidAmount : 0));
+  const safeDisputed = roundMoney(
+    Math.max(0, Number.isFinite(disputedAmount) ? disputedAmount : 0)
+  );
+  return {
+    ...shift,
+    status: 'disputed',
+    paidAmount: safePaid,
+    disputedAmount: safeDisputed,
+    disputeReason: (disputeReason || '').trim().slice(0, 300) || 'Glosa / divergência de repasse',
+  };
+}
+
+/**
+ * Confirma calote / inadimplência de um plantão, zerando-o da disponibilidade e dos recebíveis.
+ */
+export function markShiftDefaulted(
+  shift: MedicalShiftRecord,
+  reason?: string,
+  defaultedAtISO?: string
+): MedicalShiftRecord {
+  return {
+    ...shift,
+    status: 'defaulted',
+    defaultedAt: (defaultedAtISO || shiftCivilToday()).trim().slice(0, 10),
+    paidAmount: 0,
+    paidAt: null,
+    ...(reason ? { disputeReason: reason.trim().slice(0, 300) } : {}),
+  };
+}
+
+export interface HospitalReliabilityMetrics {
+  hospitalKey: string;
+  hospitalName: string;
+  hospitalId?: string;
+  totalShifts: number;
+  paidShifts: number;
+  overdueCount: number;
+  disputedCount: number;
+  defaultedCount: number;
+  averageDelayDays: number;
+  defaultRate: number;
+  reliabilityLevel: 'high' | 'medium' | 'low';
+  warningMessage: string | null;
+}
+
+/**
+ * Calcula métricas de confiabilidade e risco de calote/atraso por hospital/instituição.
+ */
+export function calculateHospitalReliabilityMetrics(
+  shifts: MedicalShiftRecord[],
+  hospitals?: HospitalConfig[]
+): Record<string, HospitalReliabilityMetrics> {
+  const grouped = new Map<
+    string,
+    { hospitalId?: string; hospitalName: string; items: MedicalShiftRecord[] }
+  >();
+
+  for (const shift of shifts) {
+    if (!shift) continue;
+    const matchedHospital = matchHospitalConfig(shift, hospitals);
+    const key = (shift.hospitalId || matchedHospital?.id || shift.institution || 'Hospital').trim();
+    const displayName = matchedHospital?.name || shift.institution || key;
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.items.push(shift);
+    } else {
+      grouped.set(key, {
+        hospitalId: shift.hospitalId || matchedHospital?.id,
+        hospitalName: displayName,
+        items: [shift],
+      });
+    }
+  }
+
+  const metricsMap: Record<string, HospitalReliabilityMetrics> = {};
+
+  for (const [key, bucket] of grouped.entries()) {
+    const items = bucket.items;
+    const totalShifts = items.length;
+    let paidShifts = 0;
+    let overdueCount = 0;
+    let disputedCount = 0;
+    let defaultedCount = 0;
+    let delaySumDays = 0;
+    let delaySampleCount = 0;
+
+    for (const s of items) {
+      if (s.status === 'paid') {
+        paidShifts += 1;
+        if (s.paidAt) {
+          const expectedRef = s.originalExpectedPayDate ?? s.expectedPayDate;
+          const delay = Math.max(0, diffIsoDays(s.paidAt, expectedRef));
+          delaySumDays += delay;
+          delaySampleCount += 1;
+        }
+      } else if (s.status === 'overdue') {
+        overdueCount += 1;
+        if (typeof s.overdueDays === 'number' && Number.isFinite(s.overdueDays) && s.overdueDays >= 0) {
+          delaySumDays += s.overdueDays;
+          delaySampleCount += 1;
+        }
+      } else if (s.status === 'disputed') {
+        disputedCount += 1;
+      } else if (s.status === 'defaulted') {
+        defaultedCount += 1;
+      }
+    }
+
+    const averageDelayDays =
+      delaySampleCount > 0 ? Number((delaySumDays / delaySampleCount).toFixed(1)) : 0;
+    const defaultRate = totalShifts > 0 ? Number((defaultedCount / totalShifts).toFixed(4)) : 0;
+
+    let reliabilityLevel: HospitalReliabilityMetrics['reliabilityLevel'] = 'high';
+    if (defaultedCount > 0 || defaultRate >= 0.15 || overdueCount >= 2 || averageDelayDays > 15) {
+      reliabilityLevel = 'low';
+    } else if (overdueCount > 0 || disputedCount > 0 || averageDelayDays > 5) {
+      reliabilityLevel = 'medium';
+    }
+
+    let warningMessage: string | null = null;
+    if (defaultedCount > 0) {
+      warningMessage = `Risco alto: ${defaultedCount} de ${totalShifts} plantões em calote neste hospital.`;
+    } else if (overdueCount > 0) {
+      warningMessage = `${overdueCount} plantão(ões) vencido(s) aguardando repasse (atraso médio ${averageDelayDays}d).`;
+    } else if (disputedCount > 0) {
+      warningMessage = `${disputedCount} plantão(ões) em glosa/contestação de valor.`;
+    } else if (averageDelayDays > 5) {
+      warningMessage = `Histórico de atraso médio de ${averageDelayDays} dias nos repasses.`;
+    }
+
+    metricsMap[key] = {
+      hospitalKey: key,
+      hospitalName: bucket.hospitalName,
+      ...(bucket.hospitalId ? { hospitalId: bucket.hospitalId } : {}),
+      totalShifts,
+      paidShifts,
+      overdueCount,
+      disputedCount,
+      defaultedCount,
+      averageDelayDays,
+      defaultRate,
+      reliabilityLevel,
+      warningMessage,
+    };
+  }
+
+  return metricsMap;
 }
 
 export interface ShiftCreditMatchCandidate {

@@ -12,10 +12,16 @@ import {
   projectCashFlowTimeline,
   findMatchingBankIncomesForShift,
   getSampleMedicalShifts,
+  evaluateShiftLifecycleStatuses,
+  anticipateShiftPayment,
+  markShiftDisputed,
+  markShiftDefaulted,
+  calculateHospitalReliabilityMetrics,
 } from '../shiftsEngine';
 import { reconcileShiftPayment } from '../shiftReconciliation';
 import { calculateCycleLiquidity } from '../../domain/waterfallEngine';
 import type {
+  HospitalConfig,
   MedicalShift,
   MedicalShiftRecord,
   IncomeItem,
@@ -179,6 +185,193 @@ describe('shiftsEngine v2.3: Competência vs Caixa Realizado & Impostos', () => 
     expect(match.exactMatch?.id).toBe('sh-match');
     expect(match.candidates[0].exactAmountMatch).toBe(true);
     expect(match.candidates[0].institutionMatch).toBe(true);
+  });
+});
+
+describe('shiftsEngine v2.4 (Protocolo D.1): Ciclo de Recebíveis, Antecipação, Glosa, Calote & Score', () => {
+  it('evaluateShiftLifecycleStatuses promove scheduled -> pending_payment e pending_payment -> overdue respeitando paymentGraceDays', () => {
+    const hospitals: HospitalConfig[] = [
+      { id: 'h-grace', name: 'Hospital Tolerante', paymentGraceDays: 5 },
+      { id: 'h-strict', name: 'UPA Estrita', paymentGraceDays: 0 },
+    ];
+    const shifts: MedicalShiftRecord[] = [
+      {
+        id: 's-future-sched',
+        doctorUid: 'uid-a',
+        hospitalId: 'h-grace',
+        institution: 'Hospital Tolerante',
+        shiftDate: '2026-11-25',
+        hours: 12,
+        grossAmount: 1800,
+        netAmount: 1800,
+        status: 'scheduled',
+        expectedPayDate: '2026-12-25',
+      },
+      {
+        id: 's-worked-today',
+        doctorUid: 'uid-a',
+        hospitalId: 'h-grace',
+        institution: 'Hospital Tolerante',
+        shiftDate: '2026-11-18',
+        hours: 12,
+        grossAmount: 1800,
+        netAmount: 1800,
+        status: 'scheduled',
+        expectedPayDate: '2026-12-18',
+      },
+      {
+        id: 's-within-grace',
+        doctorUid: 'uid-a',
+        hospitalId: 'h-grace',
+        institution: 'Hospital Tolerante',
+        shiftDate: '2026-10-15',
+        hours: 12,
+        grossAmount: 2000,
+        netAmount: 2000,
+        status: 'pending_payment',
+        expectedPayDate: '2026-11-16', // 4 dias de atraso em 2026-11-20 <= graceDays 5
+      },
+      {
+        id: 's-past-grace',
+        doctorUid: 'uid-a',
+        hospitalId: 'h-strict',
+        institution: 'UPA Estrita',
+        shiftDate: '2026-10-10',
+        hours: 12,
+        grossAmount: 1500,
+        netAmount: 1500,
+        status: 'pending_payment',
+        expectedPayDate: '2026-11-10', // 10 dias de atraso em 2026-11-20 > graceDays 0
+      },
+    ];
+
+    const evaluated = evaluateShiftLifecycleStatuses(shifts, '2026-11-20', hospitals);
+    expect(evaluated.find((s) => s.id === 's-future-sched')?.status).toBe('scheduled');
+    expect(evaluated.find((s) => s.id === 's-worked-today')?.status).toBe('pending_payment');
+    expect(evaluated.find((s) => s.id === 's-within-grace')?.status).toBe('pending_payment');
+
+    const overdue = evaluated.find((s) => s.id === 's-past-grace')!;
+    expect(overdue.status).toBe('overdue');
+    expect(overdue.overdueDays).toBe(10);
+  });
+
+  it('anticipateShiftPayment suporta quitação total antecipada e glosa parcial (status === disputed)', () => {
+    const baseShift: MedicalShiftRecord = {
+      id: 's-ant',
+      doctorUid: 'uid-a',
+      institution: 'Hospital Barra',
+      shiftDate: '2026-11-05',
+      hours: 12,
+      grossAmount: 2000,
+      netAmount: 1880,
+      status: 'pending_payment',
+      expectedPayDate: '2026-12-05',
+      paidAt: null,
+    };
+
+    const fullAnticipated = anticipateShiftPayment(baseShift, '2026-11-18');
+    expect(fullAnticipated.status).toBe('paid');
+    expect(fullAnticipated.paidAt).toBe('2026-11-18');
+    expect(fullAnticipated.anticipatedAt).toBe('2026-11-18');
+    expect(fullAnticipated.originalExpectedPayDate).toBe('2026-12-05');
+    expect(fullAnticipated.paidAmount).toBe(1880);
+
+    const partialGlosa = anticipateShiftPayment(baseShift, '2026-11-18', 1500);
+    expect(partialGlosa.status).toBe('disputed');
+    expect(partialGlosa.paidAmount).toBe(1500);
+    expect(partialGlosa.disputedAmount).toBe(380);
+    expect(partialGlosa.originalExpectedPayDate).toBe('2026-12-05');
+  });
+
+  it('markShiftDisputed, markShiftDefaulted e overdue se comportam exatamente no waterfallEngine e geram alerta de confiabilidade', () => {
+    const shiftDisputed = markShiftDisputed(
+      {
+        id: 's-disp',
+        doctorUid: 'uid-a',
+        institution: 'Hospital Caloteiro',
+        shiftDate: '2026-11-01',
+        hours: 12,
+        grossAmount: 2000,
+        netAmount: 2000,
+        status: 'pending_payment',
+        expectedPayDate: '2026-11-10',
+      },
+      1400,
+      600,
+      'Glosa de adicional noturno'
+    );
+
+    const shiftDefaulted = markShiftDefaulted(
+      {
+        id: 's-def',
+        doctorUid: 'uid-a',
+        institution: 'Hospital Caloteiro',
+        shiftDate: '2026-10-01',
+        hours: 12,
+        grossAmount: 1800,
+        netAmount: 1800,
+        status: 'overdue',
+        expectedPayDate: '2026-10-20',
+        overdueDays: 30,
+      },
+      'OSS encerrou contrato sem repasse',
+      '2026-11-20'
+    );
+
+    const shiftOverdue: MedicalShiftRecord = {
+      id: 's-over',
+      doctorUid: 'uid-a',
+      institution: 'Hospital Caloteiro',
+      shiftDate: '2026-10-15',
+      hours: 12,
+      grossAmount: 1600,
+      netAmount: 1600,
+      status: 'overdue',
+      expectedPayDate: '2026-11-01',
+      overdueDays: 19,
+    };
+
+    const shiftTimely: MedicalShiftRecord = {
+      id: 's-timely',
+      doctorUid: 'uid-b',
+      institution: 'Hospital Pontual',
+      shiftDate: '2026-11-12',
+      hours: 12,
+      grossAmount: 2200,
+      netAmount: 2200,
+      status: 'pending_payment',
+      expectedPayDate: '2026-12-12',
+    };
+
+    const liquidity = calculateCycleLiquidity({
+      settledIncomesTotal: 5000,
+      shifts: [shiftDisputed, shiftDefaulted, shiftOverdue, shiftTimely],
+    });
+
+    // Disputed entra apenas pelos R$ 1.400 pagos; Defaulted vale R$ 0; Overdue fica separado dos recebíveis em dia
+    expect(liquidity.paidShiftsNetTotal).toBe(1400);
+    expect(liquidity.newNetIncome).toBe(6400);
+    expect(liquidity.disputedReceivablesTotal).toBe(600);
+    expect(liquidity.overdueReceivablesTotal).toBe(1600);
+    expect(liquidity.receivableShiftsTotal).toBe(2200);
+
+    const reliability = calculateHospitalReliabilityMetrics([
+      shiftDisputed,
+      shiftDefaulted,
+      shiftOverdue,
+      shiftTimely,
+    ]);
+    const caloteiro = reliability['Hospital Caloteiro'];
+    expect(caloteiro.totalShifts).toBe(3);
+    expect(caloteiro.defaultedCount).toBe(1);
+    expect(caloteiro.disputedCount).toBe(1);
+    expect(caloteiro.overdueCount).toBe(1);
+    expect(caloteiro.defaultRate).toBeCloseTo(1 / 3, 3);
+    expect(caloteiro.reliabilityLevel).toBe('low');
+    expect(caloteiro.warningMessage).toContain('calote');
+
+    expect(reliability['Hospital Pontual'].reliabilityLevel).toBe('high');
+    expect(reliability['Hospital Pontual'].warningMessage).toBeNull();
   });
 });
 

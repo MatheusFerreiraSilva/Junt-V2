@@ -980,6 +980,7 @@ export async function persistHouseholdTriageBatch(
     const path = `households/${householdId}/shifts/${item.shiftId}`;
     batch.set(doc(firestore, path), {
       doctorUid: item.shift.doctorUid,
+      ...(item.shift.hospitalId !== undefined ? { hospitalId: item.shift.hospitalId } : {}),
       institution: item.shift.institution.slice(0, 160),
       shiftDate: item.shift.shiftDate,
       hours: item.shift.hours,

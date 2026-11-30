@@ -223,6 +223,9 @@ export interface CycleLiquidityResult {
   receivableShiftsTotal: number;
   scheduledShiftsTotal: number;
   pendingPaymentShiftsTotal: number;
+  overdueReceivablesTotal: number;
+  disputedReceivablesTotal: number;
+  taxVaultLockedTotal: number;
   previousMonthCarryOver: number;
   totalAvailableCash: number;
   referenceIncome3M: number;
@@ -238,6 +241,10 @@ function resolveShiftNetAmount(
   if (explicitNet < gross) {
     return roundMoney(explicitNet);
   }
+  const breakdown = shift.taxBreakdown;
+  if (breakdown && Number.isFinite(breakdown.netAmount) && breakdown.netAmount < gross) {
+    return roundMoney(Math.max(0, breakdown.netAmount));
+  }
   if (defaultShiftTaxRate > 0) {
     return roundMoney(gross * (1 - clampRate(defaultShiftTaxRate)));
   }
@@ -246,7 +253,10 @@ function resolveShiftNetAmount(
 
 /**
  * Degrau 0 — Disponibilidade Real & Renda de Referência 3M.
- * Plantões `scheduled` e `pending_payment` NUNCA entram no caixa nem na média de parcelas.
+ * - Plantões `scheduled`, `pending_payment` e `overdue` NUNCA entram no caixa nem na média de parcelas.
+ * - Plantões `defaulted` (calote confirmado) valem R$ 0,00 em caixa e recebíveis.
+ * - Plantões `disputed` entram apenas pela parcela efetivamente recebida (`paidAmount`); o valor em glosa fica fora do caixa garantido.
+ * - Plantões com imposto não retido na fonte (`retainedAtSource === false`) separam `taxVaultProvision` em `taxVaultLockedTotal` (Cofre da Receita).
  */
 export function calculateCycleLiquidity(
   input: CycleLiquidityInput
@@ -272,22 +282,64 @@ export function calculateCycleLiquidity(
   let paidShiftsNetTotal = 0;
   let scheduledShiftsTotal = 0;
   let pendingPaymentShiftsTotal = 0;
+  let overdueReceivablesTotal = 0;
+  let disputedReceivablesTotal = 0;
+  let taxVaultLockedTotal = 0;
 
   for (const shift of input.shifts ?? []) {
-    if (!shift) continue;
-    const net = resolveShiftNetAmount(shift, taxRate);
+    if (!shift || shift.status === 'defaulted') continue;
+    const expectedNet = resolveShiftNetAmount(shift, taxRate);
+    const vaultProvision =
+      shift.taxBreakdown &&
+      shift.taxBreakdown.retainedAtSource === false &&
+      Number.isFinite(shift.taxBreakdown.taxVaultProvision) &&
+      (shift.taxBreakdown.taxVaultProvision ?? 0) > 0
+        ? roundMoney(shift.taxBreakdown.taxVaultProvision ?? 0)
+        : 0;
+
     if (shift.status === 'paid') {
-      paidShiftsNetTotal += net;
+      let realizedCash = expectedNet;
+      if (typeof shift.paidAmount === 'number' && Number.isFinite(shift.paidAmount) && shift.paidAmount >= 0) {
+        const paidAmt = roundMoney(shift.paidAmount);
+        realizedCash =
+          vaultProvision > 0 && paidAmt > expectedNet + 0.01
+            ? roundMoney(Math.max(0, paidAmt - vaultProvision))
+            : paidAmt;
+      }
+      paidShiftsNetTotal += realizedCash;
+      taxVaultLockedTotal += vaultProvision;
+    } else if (shift.status === 'disputed') {
+      const partialPaid =
+        typeof shift.paidAmount === 'number' && Number.isFinite(shift.paidAmount) && shift.paidAmount > 0
+          ? roundMoney(shift.paidAmount)
+          : 0;
+      const disputed =
+        typeof shift.disputedAmount === 'number' &&
+        Number.isFinite(shift.disputedAmount) &&
+        shift.disputedAmount >= 0
+          ? roundMoney(shift.disputedAmount)
+          : roundMoney(Math.max(0, expectedNet - partialPaid));
+      paidShiftsNetTotal += partialPaid;
+      disputedReceivablesTotal += disputed;
+      if (partialPaid > 0 && vaultProvision > 0 && expectedNet > 0) {
+        const ratio = Math.min(1, partialPaid / expectedNet);
+        taxVaultLockedTotal += roundMoney(vaultProvision * ratio);
+      }
     } else if (shift.status === 'scheduled') {
-      scheduledShiftsTotal += net;
+      scheduledShiftsTotal += expectedNet;
     } else if (shift.status === 'pending_payment') {
-      pendingPaymentShiftsTotal += net;
+      pendingPaymentShiftsTotal += expectedNet;
+    } else if (shift.status === 'overdue') {
+      overdueReceivablesTotal += expectedNet;
     }
   }
 
   paidShiftsNetTotal = roundMoney(paidShiftsNetTotal);
   scheduledShiftsTotal = roundMoney(scheduledShiftsTotal);
   pendingPaymentShiftsTotal = roundMoney(pendingPaymentShiftsTotal);
+  overdueReceivablesTotal = roundMoney(overdueReceivablesTotal);
+  disputedReceivablesTotal = roundMoney(disputedReceivablesTotal);
+  taxVaultLockedTotal = roundMoney(taxVaultLockedTotal);
 
   const receivableShiftsTotal = roundMoney(
     scheduledShiftsTotal + pendingPaymentShiftsTotal
@@ -312,6 +364,9 @@ export function calculateCycleLiquidity(
     receivableShiftsTotal,
     scheduledShiftsTotal,
     pendingPaymentShiftsTotal,
+    overdueReceivablesTotal,
+    disputedReceivablesTotal,
+    taxVaultLockedTotal,
     previousMonthCarryOver,
     totalAvailableCash,
     referenceIncome3M,

@@ -35,8 +35,8 @@ interface HomeScreenProps {
     isDivided?: boolean
   ) => void;
   onOpenIncomeModal: () => void;
-  onOpenInstallmentModal: () => void;
-  onOpenDepositModal: (bankId: string) => void;
+  onOpenInstallmentModal?: () => void;
+  onOpenDepositModal?: (bankId: string) => void;
   onOpenAIOnboardingModal?: () => void;
   onOpenBankSyncModal?: () => void;
   onOpenWeeklyPulse?: () => void;

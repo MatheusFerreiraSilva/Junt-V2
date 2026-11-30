@@ -184,6 +184,7 @@
       "type": "object",
       "properties": {
         "doctorUid": { "type": "string", "maxLength": 128 },
+        "hospitalId": { "type": "string", "maxLength": 128 },
         "institution": { "type": "string", "maxLength": 160 },
         "shiftDate": { "type": "string", "format": "date", "maxLength": 64 },
         "hours": { "type": "number" },

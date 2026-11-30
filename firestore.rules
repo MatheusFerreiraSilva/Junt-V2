@@ -187,12 +187,13 @@ service cloud.firestore {
       return hasNoSecrets(data)
         && data.keys().hasAll(['doctorUid', 'institution', 'shiftDate', 'hours', 'grossAmount', 'netAmount', 'status', 'expectedPayDate'])
         && data.keys().hasOnly([
-          'doctorUid', 'institution', 'shiftDate', 'hours', 'grossAmount', 'netAmount',
+          'doctorUid', 'hospitalId', 'institution', 'shiftDate', 'hours', 'grossAmount', 'netAmount',
           'status', 'expectedPayDate', 'paidAt',
           'taxBreakdown', 'paidAmount', 'disputedAmount', 'disputeReason',
           'overdueDays', 'defaultedAt', 'anticipatedAt', 'originalExpectedPayDate'
         ])
         && data.doctorUid is string && data.doctorUid.size() > 0 && data.doctorUid.size() <= 128
+        && (!('hospitalId' in data) || data.hospitalId == null || (data.hospitalId is string && data.hospitalId.size() <= 128))
         && data.institution is string && data.institution.size() > 0 && data.institution.size() <= 160
         && data.shiftDate is string && data.shiftDate.size() > 0 && data.shiftDate.size() <= 64
         && data.hours is number && data.hours > 0 && data.hours <= 72

@@ -10,31 +10,49 @@ export interface GoalAllocationRule {
 
 // D.1 — Calculadora Líquida Médica 2026 & Recebíveis
 export type MedicalTaxRegime =
+  | 'scholarship_exempt'
+  | 'bolsa_isenta'
   | 'pf_rpa'
   | 'pf_clt'
+  | 'cooperative'
+  | 'pj_simples_anexo3'
   | 'pj_simples_anexo_iii'
+  | 'pj_simples_anexo5'
   | 'pj_simples_anexo_v'
-  | 'pj_lucro_presumido'
-  | 'bolsa_isenta';
+  | 'pj_lucro_presumido';
 
 export interface MemberTaxProfile {
   regime: MedicalTaxRegime;
+  hasFixedIss?: boolean;
+  issRate?: number;
   customIssRate?: number;
+  coopAdminFeeRate?: number;
+  customEffectiveRate?: number;
+  annualSimplesRevenue12m?: number;
+  externalInssPaidMonthly?: number;
+  otherMonthlyCltGross?: number;
+  dependentsCount?: number;
+  monthlyExpectedDividend?: number;
   monthlyFixedAccountingCost?: number;
   dependsOnFatorR?: boolean;
-  otherMonthlyCltGross?: number;
 }
 
 export interface ShiftTaxBreakdown {
-  regime: MedicalTaxRegime;
   grossAmount: number;
   inssAmount: number;
   irrfAmount: number;
   issAmount: number;
-  pjTaxesAmount: number;
-  intermediaryFeeAmount: number;
+  simplesOrPresumidoAmount?: number;
+  adminFeeAmount?: number;
+  pjTaxesAmount?: number;
+  intermediaryFeeAmount?: number;
+  totalDeductions?: number;
   netAmount: number;
-  effectiveTaxRate: number;
+  retainedAtSource?: boolean;
+  taxVaultProvision?: number;
+  regimeApplied?: MedicalTaxRegime;
+  regime?: MedicalTaxRegime;
+  effectiveTaxRate?: number;
 }
 
 export interface HospitalConfig {
@@ -293,6 +311,7 @@ export type ShiftStatus = MedicalShiftStatusV2;
 export interface MedicalShiftRecord {
   id?: string;
   doctorUid: string;
+  hospitalId?: string | null;
   institution: string;
   shiftDate: string;
   hours: number;

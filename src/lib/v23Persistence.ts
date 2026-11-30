@@ -425,12 +425,16 @@ export function normalizeV23VisualPreferences(
 // =============================================================================
 
 const VALID_TAX_REGIMES = new Set<MedicalTaxRegime>([
+  'scholarship_exempt',
+  'bolsa_isenta',
   'pf_rpa',
   'pf_clt',
+  'cooperative',
+  'pj_simples_anexo3',
   'pj_simples_anexo_iii',
+  'pj_simples_anexo5',
   'pj_simples_anexo_v',
   'pj_lucro_presumido',
-  'bolsa_isenta',
 ]);
 
 const VALID_CAREER_STAGES = new Set<MedicalCareerStage>([
@@ -499,8 +503,28 @@ function normalizeTaxProfile(raw: unknown): MemberTaxProfile | undefined {
     : 'pf_rpa';
   return {
     regime,
+    ...(typeof r.hasFixedIss === 'boolean' ? { hasFixedIss: r.hasFixedIss } : {}),
+    ...(typeof r.issRate === 'number' && Number.isFinite(r.issRate)
+      ? { issRate: clampRate(r.issRate, 0, 0.25) }
+      : {}),
     ...(typeof r.customIssRate === 'number' && Number.isFinite(r.customIssRate)
       ? { customIssRate: clampRate(r.customIssRate, 0, 0.25) }
+      : {}),
+    ...(typeof r.coopAdminFeeRate === 'number' && Number.isFinite(r.coopAdminFeeRate)
+      ? { coopAdminFeeRate: clampRate(r.coopAdminFeeRate, 0, 0.5) }
+      : {}),
+    ...(typeof r.customEffectiveRate === 'number' && Number.isFinite(r.customEffectiveRate)
+      ? { customEffectiveRate: clampRate(r.customEffectiveRate, 0, 0.5) }
+      : {}),
+    ...(typeof r.annualSimplesRevenue12m === 'number' &&
+    Number.isFinite(r.annualSimplesRevenue12m) &&
+    r.annualSimplesRevenue12m >= 0
+      ? { annualSimplesRevenue12m: roundMoney(r.annualSimplesRevenue12m) }
+      : {}),
+    ...(typeof r.externalInssPaidMonthly === 'number' &&
+    Number.isFinite(r.externalInssPaidMonthly) &&
+    r.externalInssPaidMonthly >= 0
+      ? { externalInssPaidMonthly: roundMoney(r.externalInssPaidMonthly) }
       : {}),
     ...(typeof r.monthlyFixedAccountingCost === 'number' &&
     Number.isFinite(r.monthlyFixedAccountingCost) &&
@@ -512,6 +536,16 @@ function normalizeTaxProfile(raw: unknown): MemberTaxProfile | undefined {
     Number.isFinite(r.otherMonthlyCltGross) &&
     r.otherMonthlyCltGross >= 0
       ? { otherMonthlyCltGross: roundMoney(r.otherMonthlyCltGross) }
+      : {}),
+    ...(typeof r.dependentsCount === 'number' &&
+    Number.isFinite(r.dependentsCount) &&
+    r.dependentsCount >= 0
+      ? { dependentsCount: Math.trunc(r.dependentsCount) }
+      : {}),
+    ...(typeof r.monthlyExpectedDividend === 'number' &&
+    Number.isFinite(r.monthlyExpectedDividend) &&
+    r.monthlyExpectedDividend >= 0
+      ? { monthlyExpectedDividend: roundMoney(r.monthlyExpectedDividend) }
       : {}),
   };
 }
@@ -709,6 +743,9 @@ export function normalizeMedicalShiftV24(raw: unknown, id?: string): MedicalShif
         : typeof r.partnerUid === 'string' && r.partnerUid.trim()
         ? r.partnerUid.trim()
         : '',
+    ...(r.hospitalId !== undefined
+      ? { hospitalId: typeof r.hospitalId === 'string' && r.hospitalId.trim() ? r.hospitalId.trim() : null }
+      : {}),
     institution:
       typeof r.institution === 'string' && r.institution.trim()
         ? r.institution.trim().slice(0, 160)
