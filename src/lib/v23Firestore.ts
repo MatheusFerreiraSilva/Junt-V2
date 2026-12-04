@@ -3,11 +3,13 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   getDocFromServer,
   onSnapshot,
   setDoc,
   updateDoc,
   writeBatch,
+  type DocumentReference,
   type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -702,6 +704,190 @@ export async function persistGoalContributionRemote(
     handleFirestoreError(error, OperationType.WRITE, path);
   }
   return id;
+}
+
+function serializeGoalDocPayload(goal: Goal, nextCurrentAmount: number) {
+  return {
+    title: goal.title.slice(0, 160),
+    pillar: goal.pillar,
+    targetAmount: roundMoney(Math.max(1, goal.targetAmount)),
+    currentAmount: roundMoney(Math.max(0, nextCurrentAmount)),
+    deadline: goal.deadline ?? null,
+    autoAllocateWeight: Number.isFinite(goal.autoAllocateWeight) ? goal.autoAllocateWeight : 1,
+  };
+}
+
+export async function updateGoalContributionRemote(
+  firestore: Firestore,
+  householdId: string,
+  params: {
+    contribId: string;
+    previousContrib: GoalContribution;
+    nextContrib: Omit<GoalContribution, 'id'>;
+    oldGoal?: Goal | null;
+    newGoal?: Goal | null;
+    walletUpdates?: Array<{ uid: string; cycleId: string; wallet: AllowanceWallet }>;
+  }
+): Promise<void> {
+  const batch = writeBatch(firestore);
+  const contribPath = `households/${householdId}/goal_contributions/${params.contribId}`;
+  batch.set(doc(firestore, contribPath), {
+    goalId: params.nextContrib.goalId,
+    amount: roundMoney(params.nextContrib.amount),
+    source: params.nextContrib.source,
+    contributorUid: params.nextContrib.contributorUid ?? null,
+    date: params.nextContrib.date,
+    cycleId: params.nextContrib.cycleId,
+  });
+
+  if (
+    params.oldGoal?.id &&
+    params.newGoal?.id &&
+    params.oldGoal.id !== params.newGoal.id
+  ) {
+    batch.set(
+      doc(firestore, `households/${householdId}/goals/${params.oldGoal.id}`),
+      serializeGoalDocPayload(
+        params.oldGoal,
+        (params.oldGoal.currentAmount || 0) - params.previousContrib.amount
+      )
+    );
+    batch.set(
+      doc(firestore, `households/${householdId}/goals/${params.newGoal.id}`),
+      serializeGoalDocPayload(
+        params.newGoal,
+        (params.newGoal.currentAmount || 0) + params.nextContrib.amount
+      )
+    );
+  } else {
+    const targetGoal = params.newGoal || params.oldGoal;
+    if (targetGoal?.id) {
+      const delta = roundMoney(params.nextContrib.amount - params.previousContrib.amount);
+      batch.set(
+        doc(firestore, `households/${householdId}/goals/${targetGoal.id}`),
+        serializeGoalDocPayload(targetGoal, (targetGoal.currentAmount || 0) + delta)
+      );
+    }
+  }
+
+  for (const wu of params.walletUpdates ?? []) {
+    if (!wu.uid || !wu.cycleId) continue;
+    batch.set(
+      doc(firestore, `users/${wu.uid}/allowance_wallets/${wu.cycleId}`),
+      serializeWalletPayload(wu.wallet)
+    );
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, contribPath);
+  }
+}
+
+export async function deleteGoalContributionRemote(
+  firestore: Firestore,
+  householdId: string,
+  params: {
+    contribId: string;
+    contrib: GoalContribution;
+    goal?: Goal | null;
+    walletUpdate?: { uid: string; cycleId: string; wallet: AllowanceWallet } | null;
+  }
+): Promise<void> {
+  const batch = writeBatch(firestore);
+  const contribPath = `households/${householdId}/goal_contributions/${params.contribId}`;
+  batch.delete(doc(firestore, contribPath));
+
+  if (params.goal?.id) {
+    batch.set(
+      doc(firestore, `households/${householdId}/goals/${params.goal.id}`),
+      serializeGoalDocPayload(
+        params.goal,
+        (params.goal.currentAmount || 0) - params.contrib.amount
+      )
+    );
+  }
+
+  if (params.walletUpdate?.uid && params.walletUpdate?.cycleId) {
+    batch.set(
+      doc(
+        firestore,
+        `users/${params.walletUpdate.uid}/allowance_wallets/${params.walletUpdate.cycleId}`
+      ),
+      serializeWalletPayload(params.walletUpdate.wallet)
+    );
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, contribPath);
+  }
+}
+
+export async function clearHouseholdFinancialDataRemote(
+  firestore: Firestore,
+  householdId: string,
+  uid?: string
+): Promise<void> {
+  if (!householdId) return;
+
+  const subcollectionPaths = [
+    `households/${householdId}/budget_cycles`,
+    `households/${householdId}/transactions`,
+    `households/${householdId}/shared_allowance_expenses`,
+    `households/${householdId}/installment_plans`,
+    `households/${householdId}/shifts`,
+    `households/${householdId}/goals`,
+    `households/${householdId}/goal_contributions`,
+  ];
+
+  if (uid) {
+    subcollectionPaths.push(
+      `users/${uid}/allowance_wallets`,
+      `users/${uid}/allowance_expenses`
+    );
+  }
+
+  const refsToDelete: DocumentReference[] = [];
+  for (const colPath of subcollectionPaths) {
+    try {
+      const snap = await getDocs(collection(firestore, colPath));
+      snap.docs.forEach((docSnap) => {
+        refsToDelete.push(docSnap.ref);
+      });
+    } catch (error) {
+      console.warn(`[clearHouseholdFinancialDataRemote] Não foi possível listar ${colPath}:`, error);
+    }
+  }
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < refsToDelete.length; i += CHUNK_SIZE) {
+    const chunk = refsToDelete.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(firestore);
+    for (const ref of chunk) {
+      batch.delete(ref);
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `households/${householdId}`);
+    }
+  }
+
+  try {
+    const hhRef = doc(firestore, `households/${householdId}`);
+    const hhSnap = await getDoc(hhRef);
+    if (hhSnap.exists()) {
+      const data = hhSnap.data() as Record<string, unknown>;
+      if (Array.isArray(data.equalizationTransfers) && data.equalizationTransfers.length > 0) {
+        await updateDoc(hhRef, { equalizationTransfers: [] });
+      }
+    }
+  } catch (error) {
+    console.warn('[clearHouseholdFinancialDataRemote] Não foi possível limpar equalizationTransfers do household:', error);
+  }
 }
 
 export async function sendAllowanceBoostRemote(

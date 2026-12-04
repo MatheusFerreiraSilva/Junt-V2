@@ -519,4 +519,43 @@ describe('waterfallEngine (Protocolos B.1 a B.4)', () => {
       overcommitted.freeCashInAccountNow - overcommitted.cashOvercommittedAmount
     );
   });
+
+  it('Etapa 6 — Saneamento de Caixa Zero: newNetIncome = 0 e previousMonthCarryOver = 0 zeram mesada, déficit e sobra negativa', () => {
+    const zeroCash = evaluateWaterfall({
+      householdConfig: {
+        allowanceFloor: 600,
+        allowanceCap: 3200,
+        mandatoryGoalRate: 0.1,
+      },
+      liquidity: {
+        settledIncomesTotal: 0,
+        previousMonthCarryOver: 0,
+      },
+      housingTotal: 0,
+      essentialFixedTotal: 0,
+      cancelableFixedTotal: 0,
+      installmentsTotal: 0,
+      groceriesAmount: 0,
+      routineAmount: 0,
+      bufferAmount: 0,
+      executedGoalContributionsTotal: 0,
+      wave: 1,
+    });
+
+    expect(zeroCash.totalMonthPool).toBe(0);
+    expect(zeroCash.allowance.safeAllowancePool).toBe(0);
+    expect(zeroCash.allowance.fullMonthlyAllocationPerPartner).toBe(0);
+    expect(zeroCash.allowance.unlockedAllowanceA).toBe(0);
+    expect(zeroCash.allowance.unlockedAllowanceB).toBe(0);
+    expect(zeroCash.allowance.floorComplementRequired).toBe(0);
+    expect(zeroCash.allowancesAllocatedTotal).toBe(0);
+    expect(zeroCash.totalAllocatedOrSpent).toBe(0);
+    expect(zeroCash.freeCashInAccountNow).toBe(0);
+    expect(zeroCash.cashOvercommittedAmount).toBe(0);
+    expect(zeroCash.closingLedgers.closingSurplus).toBe(0);
+    expect(zeroCash.closingLedgers.isCashDeficit).toBe(false);
+    expect(zeroCash.guards.housing.status).toBe('ok');
+    expect(zeroCash.guards.installments.status).toBe('ok');
+    expect(zeroCash.guards.structure.status).toBe('ok');
+  });
 });

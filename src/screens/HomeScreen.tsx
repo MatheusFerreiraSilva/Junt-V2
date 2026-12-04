@@ -532,6 +532,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     Acima do bolo em {formatCurrency(cashOvercommittedAmount)}
                   </span>
+                ) : totalMonthPool <= 0 && totalAllocatedOrSpent <= 0 ? (
+                  <span className="text-xs font-semibold text-[#9CA3AF] inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    Aguardando primeira entrada do mês
+                  </span>
                 ) : (
                   <span
                     className="text-xs font-semibold inline-flex items-center gap-1"
@@ -1013,6 +1018,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         Concluído · {formatCurrency(mandatoryGoalsAllocated)} aportados de{' '}
                         {formatCurrency(mandatoryGoalsTarget)} (10% do mês)
                       </p>
+                    ) : totalMonthPool <= 0 && mandatoryGoalsTarget <= 0 && mandatoryGoalsAllocated <= 0 ? (
+                      <p className="mt-1 text-xs font-semibold text-[#9CA3AF] tabular-nums">
+                        Aguardando primeira entrada para calcular os 10%
+                      </p>
                     ) : (
                       <p className="mt-1 text-xs font-semibold text-amber-300 tabular-nums">
                         Falta alocar {formatCurrency(mandatoryGoalsRemaining)} ·{' '}
@@ -1024,10 +1033,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
                 <span
                   className={`text-xs font-bold whitespace-nowrap shrink-0 ${
-                    mandatoryGoalsStatus === 'completed' ? 'text-emerald-400' : 'text-amber-300'
+                    mandatoryGoalsStatus === 'completed'
+                      ? 'text-emerald-400'
+                      : totalMonthPool <= 0 && mandatoryGoalsTarget <= 0 && mandatoryGoalsAllocated <= 0
+                      ? 'text-[#9CA3AF]'
+                      : 'text-amber-300'
                   }`}
                 >
-                  {mandatoryGoalsStatus === 'completed' ? 'Concluído' : 'Em andamento'}
+                  {mandatoryGoalsStatus === 'completed'
+                    ? 'Concluído'
+                    : totalMonthPool <= 0 && mandatoryGoalsTarget <= 0 && mandatoryGoalsAllocated <= 0
+                    ? 'Aguardando'
+                    : 'Em andamento'}
                 </span>
               </div>
 
@@ -1195,7 +1212,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       Mesadas Híbridas Sem Vigilância
                     </h3>
                     <p className="mt-1 text-xs font-semibold text-violet-300">
-                      {activeWave === 1
+                      {totalMonthPool <= 0
+                        ? 'Aguardando entrada do mês para liberar mesadas'
+                        : activeWave === 1
                         ? `Onda 1 (Piso) liberada · Onda 2 dia ${v23Preferences.wave2Day}`
                         : 'Onda 2 (Bônus) desbloqueada'}
                     </p>

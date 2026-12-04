@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeScreen } from '../HomeScreen';
+import { GoalsScreen } from '../GoalsScreen';
 import { TransactionHistoryScreen } from '../TransactionHistoryScreen';
 import { DepositPiggyModal } from '../../components/modals/DepositPiggyModal';
 import { ExpenseModal } from '../../components/modals/ExpenseModal';
@@ -22,8 +23,19 @@ vi.mock('firebase/auth', async (original) => ({
 
 import { FinanceProvider, useFinance } from '../../context/FinanceContext';
 
-const Harness: React.FC<{ showHistory?: boolean }> = ({ showHistory = false }) => {
-  const { state, waterfallResult, contributeToV23Goal, editExpense } = useFinance();
+const Harness: React.FC<{ showHistory?: boolean; showGoals?: boolean }> = ({
+  showHistory = false,
+  showGoals = false,
+}) => {
+  const {
+    state,
+    waterfallResult,
+    v23GoalContributions,
+    v23Goals,
+    contributeToV23Goal,
+    editExpense,
+    clearAllData,
+  } = useFinance();
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [depositBank, setDepositBank] = useState<SavingsPiggyBank | null>(null);
 
@@ -33,6 +45,13 @@ const Harness: React.FC<{ showHistory?: boolean }> = ({ showHistory = false }) =
       <span data-testid="wf-allocated">{waterfallResult.totalAllocatedOrSpent}</span>
       <span data-testid="wf-free">{waterfallResult.freeCashInAccountNow}</span>
       <span data-testid="wf-structure">{waterfallResult.guards.structure.actualStructureTotal}</span>
+      <span data-testid="wf-allowance">{waterfallResult.allowancesAllocatedTotal}</span>
+      <span data-testid="state-expenses-count">{state.expenses.length}</span>
+      <span data-testid="state-shifts-count">{(state.medicalShifts || []).length}</span>
+      <span data-testid="v23-contribs-count">{v23GoalContributions.length}</span>
+      <span data-testid="v23-shield-balance">
+        {v23Goals.find((g) => g.id === 'goal-shield' || g.id === 'goal_escudo_principal')?.currentAmount ?? 0}
+      </span>
 
       <button
         type="button"
@@ -52,6 +71,12 @@ const Harness: React.FC<{ showHistory?: boolean }> = ({ showHistory = false }) =
       >
         Editar Gasto Legado
       </button>
+      <button
+        type="button"
+        onClick={() => void clearAllData()}
+      >
+        Zerar Conta Teste
+      </button>
 
       <HomeScreen
         onNavigate={() => {}}
@@ -60,6 +85,8 @@ const Harness: React.FC<{ showHistory?: boolean }> = ({ showHistory = false }) =
         onOpenInstallmentModal={() => {}}
         onOpenDepositModal={() => {}}
       />
+
+      {showGoals && <GoalsScreen />}
 
       {showHistory && <TransactionHistoryScreen onOpenExpenseModal={() => {}} />}
 
@@ -78,7 +105,8 @@ const Harness: React.FC<{ showHistory?: boolean }> = ({ showHistory = false }) =
 };
 
 function seedLiquidityWorkspace(options?: { withLegacyExpense?: boolean }) {
-  const month = '2026-11';
+  const month = new Date().toISOString().slice(0, 7);
+  const cycleId = month.replace('-', '_');
   const legacyExpenses = options?.withLegacyExpense
     ? [
         {
@@ -150,7 +178,7 @@ function seedLiquidityWorkspace(options?: { withLegacyExpense?: boolean }) {
         mandatoryGoalRate: 0.1,
       },
       budgetCycles: {
-        '2026_11': {
+        [cycleId]: {
           newNetIncome: 3500,
           previousMonthCarryOver: 0,
           totalAvailableCash: 3500,
@@ -287,5 +315,112 @@ describe('Etapa 5 — Liquidez Real-Time (Bolo Total vs. Livre na Conta Agora) &
       expect(screen.getByTestId('total-allocated-spent-value')).toHaveTextContent(/R\$\s*350/);
     });
     expect(screen.getByTestId('free-cash-now-value')).toHaveTextContent(/R\$\s*3\.150/);
+  });
+
+  it('Etapa 6 — Conta Zerada não inventa mesada de R$ 1.200 nem alerta falso e preserva limpeza após remount', async () => {
+    seedLiquidityWorkspace({ withLegacyExpense: true });
+
+    // Remove override de allowanceFloor=0 para provar que mesmo com piso padrão 600 o caixa zero não cria R$ 1.200 fantasmas
+    const savedV23 = JSON.parse(
+      localStorage.getItem('junto_v23_workspace_v1:guest-default-user') || '{}'
+    );
+    savedV23.householdConfigPatch = {
+      allowanceFloor: 600,
+      allowanceCap: 2500,
+      mandatoryGoalRate: 0.1,
+    };
+    const currentCycleId = new Date().toISOString().slice(0, 7).replace('-', '_');
+    savedV23.goalContributions = [
+      {
+        id: 'contrib-ghost',
+        goalId: 'goal-shield',
+        amount: 350,
+        source: 'mandatory_10_percent',
+        contributorUid: 'guest-default-user',
+        date: `${new Date().toISOString().slice(0, 7)}-05`,
+        cycleId: currentCycleId,
+      },
+    ];
+    localStorage.setItem(
+      'junto_v23_workspace_v1:guest-default-user',
+      JSON.stringify(savedV23)
+    );
+
+    const { unmount } = render(
+      <FinanceProvider>
+        <Harness />
+      </FinanceProvider>
+    );
+
+    expect(screen.getByTestId('state-expenses-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('v23-contribs-count')).toHaveTextContent('1');
+
+    // Executa Zerar Conta completo
+    fireEvent.click(screen.getByRole('button', { name: /Zerar Conta Teste/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('wf-pool')).toHaveTextContent('0');
+      expect(screen.getByTestId('wf-allocated')).toHaveTextContent('0');
+      expect(screen.getByTestId('wf-free')).toHaveTextContent('0');
+      expect(screen.getByTestId('wf-allowance')).toHaveTextContent('0');
+      expect(screen.getByTestId('state-expenses-count')).toHaveTextContent('0');
+      expect(screen.getByTestId('v23-contribs-count')).toHaveTextContent('0');
+    });
+
+    expect(screen.queryByText(/Acima do bolo em/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Aguardando primeira entrada do mês/i)).toBeInTheDocument();
+
+    // Desmonta e remonta simulando F5 (reload): nenhum dado fantasma deve retornar do localStorage
+    unmount();
+    render(
+      <FinanceProvider>
+        <Harness />
+      </FinanceProvider>
+    );
+
+    expect(screen.getByTestId('wf-pool')).toHaveTextContent('0');
+    expect(screen.getByTestId('wf-allocated')).toHaveTextContent('0');
+    expect(screen.getByTestId('wf-free')).toHaveTextContent('0');
+    expect(screen.getByTestId('wf-allowance')).toHaveTextContent('0');
+    expect(screen.getByTestId('state-expenses-count')).toHaveTextContent('0');
+    expect(screen.getByTestId('v23-contribs-count')).toHaveTextContent('0');
+    expect(screen.queryByText(/Acima do bolo em/i)).not.toBeInTheDocument();
+  });
+
+  it('Etapa 6 — Edição e exclusão de aporte em GoalsScreen atualiza saldo da meta e Livre na Conta Agora na Home', async () => {
+    seedLiquidityWorkspace();
+    render(
+      <FinanceProvider>
+        <Harness showGoals />
+      </FinanceProvider>
+    );
+
+    // Faz um aporte inicial de R$ 350 na meta goal-shield (saldo 1000 -> 1350; livre 3500 -> 3150)
+    fireEvent.click(screen.getByRole('button', { name: /Aportar Meta v2\.3/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('wf-free')).toHaveTextContent('3150');
+      expect(screen.getByTestId('v23-shield-balance')).toHaveTextContent('1350');
+    });
+
+    // Edita o aporte de R$ 350 -> R$ 500 via UI da GoalsScreen (saldo 1350 -> 1500; livre 3150 -> 3000)
+    fireEvent.click(screen.getByRole('button', { name: /Editar aporte de Escudo de Emergência/i }));
+    const editAmountInput = screen.getByLabelText(/Valor \(R\$\)/i);
+    fireEvent.change(editAmountInput, { target: { value: '500' } });
+    fireEvent.click(screen.getByRole('button', { name: /Salvar Aporte/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('wf-free')).toHaveTextContent('3000');
+      expect(screen.getByTestId('v23-shield-balance')).toHaveTextContent('1500');
+    });
+
+    // Exclui o aporte de R$ 500 via UI da GoalsScreen (saldo 1500 -> 1000; livre 3000 -> 3500)
+    fireEvent.click(screen.getByRole('button', { name: /Excluir aporte de Escudo de Emergência/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar exclusão/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('wf-free')).toHaveTextContent('3500');
+      expect(screen.getByTestId('v23-shield-balance')).toHaveTextContent('1000');
+      expect(screen.getByTestId('v23-contribs-count')).toHaveTextContent('0');
+    });
   });
 });

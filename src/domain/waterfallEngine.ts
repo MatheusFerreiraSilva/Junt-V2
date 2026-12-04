@@ -718,6 +718,7 @@ export interface AllowanceWaveResult {
  */
 export function calculateAllowanceWave(params: {
   newNetIncome: number;
+  previousMonthCarryOver?: number;
   mandatoryGoalAmount: number;
   actualStructureTotal: number;
   allowanceFloor?: number;
@@ -733,6 +734,25 @@ export function calculateAllowanceWave(params: {
     allowanceFloor,
     roundMoney(params.allowanceCap ?? DEFAULT_HOUSEHOLD_CONFIG.allowanceCap)
   );
+
+  const hasCycleLiquidity =
+    roundMoney(Math.max(0, params.newNetIncome)) > 0 ||
+    roundMoney(Math.max(0, params.previousMonthCarryOver ?? 0)) > 0;
+
+  if (!hasCycleLiquidity) {
+    return {
+      wave,
+      safeAllowancePool: 0,
+      allowanceFloor,
+      allowanceCap,
+      fullMonthlyAllocationPerPartner: 0,
+      unlockedAllowanceA: 0,
+      unlockedAllowanceB: 0,
+      pendingWave2ComplementPerPartner: 0,
+      retainedAboveCapSurplus: 0,
+      floorComplementRequired: 0,
+    };
+  }
 
   const safeAllowancePool = roundMoney(
     Math.max(
@@ -1051,6 +1071,7 @@ export function evaluateWaterfall(
 
   const allowance = calculateAllowanceWave({
     newNetIncome: liquidity.newNetIncome,
+    previousMonthCarryOver: liquidity.previousMonthCarryOver,
     mandatoryGoalAmount: mandatoryGoal.mandatoryGoalAmount,
     actualStructureTotal: structure.actualStructureTotal,
     allowanceFloor: config.allowanceFloor,

@@ -11,6 +11,8 @@ const mockActions = vi.hoisted(() => ({
   updateV23Goal: vi.fn().mockResolvedValue(undefined),
   deleteV23Goal: vi.fn().mockResolvedValue(undefined),
   contributeToV23Goal: vi.fn().mockResolvedValue(undefined),
+  updateV23GoalContribution: vi.fn().mockResolvedValue(undefined),
+  deleteV23GoalContribution: vi.fn().mockResolvedValue(undefined),
   withdrawFromV23Goal: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -337,6 +339,40 @@ describe('GoalsScreen Protocolo C.1 & Simulador Posso Comprar', () => {
           targetAmount: 100000,
         })
       );
+    });
+  });
+
+  it('permite editar e excluir um aporte no Extrato Unificado de Aportes', async () => {
+    mockState.current = buildBaseScenario(36000);
+    render(<GoalsScreen />);
+
+    // Editar aporte
+    fireEvent.click(screen.getByRole('button', { name: /Editar aporte de Escudo do Casal/i }));
+    const editDialog = screen.getByRole('dialog', { name: /Editar Aporte/i });
+    expect(editDialog).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Valor \(R\$\)/i), { target: { value: '1500' } });
+    fireEvent.change(screen.getByLabelText(/Origem do Aporte/i), {
+      target: { value: 'cycle_surplus' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Salvar Aporte/i }));
+
+    await waitFor(() => {
+      expect(mockActions.updateV23GoalContribution).toHaveBeenCalledWith('contrib-1', {
+        goalId: 'goal_escudo_principal',
+        amount: 1500,
+        source: 'cycle_surplus',
+        date: '2026-11-05',
+      });
+    });
+
+    // Excluir aporte com confirmação inline
+    fireEvent.click(screen.getByRole('button', { name: /Excluir aporte de Escudo do Casal/i }));
+    expect(screen.getByText(/Excluir aporte e estornar/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar exclusão/i }));
+
+    await waitFor(() => {
+      expect(mockActions.deleteV23GoalContribution).toHaveBeenCalledWith('contrib-1');
     });
   });
 });

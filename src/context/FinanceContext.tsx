@@ -174,6 +174,9 @@ import {
   persistGoalRemote,
   deleteGoalRemote,
   persistGoalContributionRemote,
+  updateGoalContributionRemote,
+  deleteGoalContributionRemote,
+  clearHouseholdFinancialDataRemote,
   persistPrivateAllowanceExpense,
   sendAllowanceBoostRemote,
   sweepAllowanceToGoalsRemote,
@@ -1051,6 +1054,11 @@ export interface FinanceContextType {
     amount: number,
     source?: GoalContribution['source']
   ) => Promise<void>;
+  updateV23GoalContribution: (
+    contribId: string,
+    patch: Partial<Pick<GoalContribution, 'goalId' | 'amount' | 'source' | 'date'>>
+  ) => Promise<void>;
+  deleteV23GoalContribution: (contribId: string) => Promise<void>;
   withdrawFromV23Goal: (
     goalId: string,
     amount: number,
@@ -6807,6 +6815,340 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     [v23Goals, currentUser?.uid, activeCycleId, isV23CloudActive, coupleAccount?.id]
   );
 
+  const updateV23GoalContribution = useCallback(
+    async (
+      contribId: string,
+      patch: Partial<Pick<GoalContribution, 'goalId' | 'amount' | 'source' | 'date'>>
+    ): Promise<void> => {
+      const existing = v23GoalContributions.find((c) => c.id === contribId);
+      if (!existing) throw new Error('Aporte não encontrado.');
+
+      const nextGoalId = patch.goalId || existing.goalId;
+      const oldGoal = v23Goals.find((g) => g.id === existing.goalId) || null;
+      const newGoal = v23Goals.find((g) => g.id === nextGoalId) || null;
+      if (!newGoal) throw new Error('Objetivo de destino não encontrado.');
+
+      const nextAmount =
+        patch.amount !== undefined
+          ? roundMoney(patch.amount)
+          : roundMoney(existing.amount);
+      if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
+        throw new Error('Informe um valor positivo para o aporte.');
+      }
+
+      const rawSource = patch.source ?? existing.source;
+      const nextSource: GoalContribution['source'] =
+        rawSource === 'cycle_surplus' || rawSource === 'partner_allowance_sweep'
+          ? rawSource
+          : 'mandatory_10_percent';
+
+      const nextDate = (patch.date || existing.date || new Date().toISOString().slice(0, 10)).trim();
+      const dateChanged =
+        patch.date !== undefined && patch.date.trim() !== '' && patch.date.trim() !== existing.date;
+      const nextCycleId =
+        dateChanged && /^\d{4}-\d{2}/.test(nextDate)
+          ? monthKeyToCycleId(nextDate.slice(0, 7))
+          : existing.cycleId;
+
+      const uid = currentUser?.uid || 'local-user';
+      const nextContributorUid =
+        nextSource === 'partner_allowance_sweep'
+          ? currentUser?.uid || existing.contributorUid || uid
+          : existing.contributorUid ?? uid;
+
+      const nextContribPayload: Omit<GoalContribution, 'id'> = {
+        goalId: nextGoalId,
+        amount: nextAmount,
+        source: nextSource,
+        contributorUid: nextContributorUid,
+        date: nextDate,
+        cycleId: nextCycleId,
+      };
+
+      const walletUpdates: Array<{ uid: string; cycleId: string; wallet: AllowanceWallet }> = [];
+      const walletUpdatesByCycle: Record<string, AllowanceWallet> = {};
+      const isMyContrib =
+        !existing.contributorUid || existing.contributorUid === uid || existing.contributorUid === 'local-user';
+
+      if (isMyContrib && (existing.source === 'partner_allowance_sweep' || nextSource === 'partner_allowance_sweep')) {
+        const oldSweepAmt = existing.source === 'partner_allowance_sweep' ? existing.amount : 0;
+        const newSweepAmt = nextSource === 'partner_allowance_sweep' ? nextAmount : 0;
+
+        if (existing.cycleId === nextCycleId) {
+          const deltaSweep = roundMoney(newSweepAmt - oldSweepAmt);
+          if (Math.abs(deltaSweep) > 0.001) {
+            const baseWallet = myAllowanceWallets[nextCycleId];
+            if (baseWallet) {
+              const nextSwept = roundMoney(Math.max(0, (baseWallet.sweptToSharedGoals || 0) + deltaSweep));
+              const nextWallet: AllowanceWallet = {
+                ...baseWallet,
+                sweptToSharedGoals: nextSwept,
+                closingBalance: roundMoney(
+                  (baseWallet.rolloverFromPrevious || 0) +
+                    (baseWallet.monthlyAllocation || 0) +
+                    (baseWallet.boostsNet || 0) -
+                    (baseWallet.soloSpent || 0) -
+                    (baseWallet.jointAllowanceShareSpent || 0) -
+                    nextSwept
+                ),
+              };
+              walletUpdatesByCycle[nextCycleId] = nextWallet;
+              if (currentUser?.uid) {
+                walletUpdates.push({ uid: currentUser.uid, cycleId: nextCycleId, wallet: nextWallet });
+              }
+            }
+          }
+        } else {
+          if (oldSweepAmt > 0 && myAllowanceWallets[existing.cycleId]) {
+            const wOld = myAllowanceWallets[existing.cycleId];
+            const nextSweptOld = roundMoney(Math.max(0, (wOld.sweptToSharedGoals || 0) - oldSweepAmt));
+            const nextWalletOld: AllowanceWallet = {
+              ...wOld,
+              sweptToSharedGoals: nextSweptOld,
+              closingBalance: roundMoney(
+                (wOld.rolloverFromPrevious || 0) +
+                  (wOld.monthlyAllocation || 0) +
+                  (wOld.boostsNet || 0) -
+                  (wOld.soloSpent || 0) -
+                  (wOld.jointAllowanceShareSpent || 0) -
+                  nextSweptOld
+              ),
+            };
+            walletUpdatesByCycle[existing.cycleId] = nextWalletOld;
+            if (currentUser?.uid) {
+              walletUpdates.push({ uid: currentUser.uid, cycleId: existing.cycleId, wallet: nextWalletOld });
+            }
+          }
+          if (newSweepAmt > 0 && myAllowanceWallets[nextCycleId]) {
+            const wNew = myAllowanceWallets[nextCycleId];
+            const nextSweptNew = roundMoney(Math.max(0, (wNew.sweptToSharedGoals || 0) + newSweepAmt));
+            const nextWalletNew: AllowanceWallet = {
+              ...wNew,
+              sweptToSharedGoals: nextSweptNew,
+              closingBalance: roundMoney(
+                (wNew.rolloverFromPrevious || 0) +
+                  (wNew.monthlyAllocation || 0) +
+                  (wNew.boostsNet || 0) -
+                  (wNew.soloSpent || 0) -
+                  (wNew.jointAllowanceShareSpent || 0) -
+                  nextSweptNew
+              ),
+            };
+            walletUpdatesByCycle[nextCycleId] = nextWalletNew;
+            if (currentUser?.uid) {
+              walletUpdates.push({ uid: currentUser.uid, cycleId: nextCycleId, wallet: nextWalletNew });
+            }
+          }
+        }
+      }
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        await updateGoalContributionRemote(db, coupleAccount.id, {
+          contribId,
+          previousContrib: existing,
+          nextContrib: nextContribPayload,
+          oldGoal,
+          newGoal,
+          walletUpdates,
+        });
+      }
+
+      const applyGoalDeltas = (goalsList: Goal[]): Goal[] =>
+        goalsList.map((g) => {
+          let amount = g.currentAmount || 0;
+          if (g.id === existing.goalId) amount -= existing.amount;
+          if (g.id === nextGoalId) amount += nextAmount;
+          if (g.id === existing.goalId || g.id === nextGoalId) {
+            return { ...g, currentAmount: roundMoney(Math.max(0, amount)) };
+          }
+          return g;
+        });
+
+      const updatedContribution: GoalContribution = {
+        id: contribId,
+        ...nextContribPayload,
+      };
+
+      setV23LocalStore((prev) => {
+        const baseGoals = prev.goals && prev.goals.length > 0 ? prev.goals : v23Goals;
+        const baseContribs = prev.goalContributions || [];
+        const hasLocalContrib = baseContribs.some((c) => c.id === contribId);
+        return {
+          ...prev,
+          goals: applyGoalDeltas(baseGoals),
+          goalContributions: hasLocalContrib
+            ? baseContribs.map((c) => (c.id === contribId ? updatedContribution : c))
+            : [updatedContribution, ...baseContribs],
+          myAllowanceWallets: {
+            ...(prev.myAllowanceWallets || {}),
+            ...walletUpdatesByCycle,
+          },
+        };
+      });
+
+      if (isV23CloudActive) {
+        setV23RemoteGoals((prev) => applyGoalDeltas(prev));
+        setV23RemoteGoalContributions((prev) =>
+          prev.some((c) => c.id === contribId)
+            ? prev.map((c) => (c.id === contribId ? updatedContribution : c))
+            : prev
+        );
+        if (Object.keys(walletUpdatesByCycle).length > 0) {
+          setV23RemoteWallets((prev) => ({ ...prev, ...walletUpdatesByCycle }));
+        }
+      }
+
+      const oldIsShield =
+        oldGoal?.pillar === 'shield' || existing.goalId === 'goal_escudo_principal';
+      const newIsShield =
+        newGoal.pillar === 'shield' || nextGoalId === 'goal_escudo_principal';
+      const shieldDelta = roundMoney(
+        (newIsShield ? nextAmount : 0) - (oldIsShield ? existing.amount : 0)
+      );
+
+      setState((prev) => ({
+        ...prev,
+        protectionCurrentAmount:
+          shieldDelta !== 0
+            ? roundMoney(Math.max(0, (prev.protectionCurrentAmount || 0) + shieldDelta))
+            : prev.protectionCurrentAmount,
+        piggyBanks: prev.piggyBanks.map((pb) => {
+          let nextBal = pb.currentAmount || 0;
+          if (!oldIsShield && pb.id === existing.goalId) nextBal -= existing.amount;
+          if (!newIsShield && pb.id === nextGoalId) nextBal += nextAmount;
+          if ((!oldIsShield && pb.id === existing.goalId) || (!newIsShield && pb.id === nextGoalId)) {
+            return { ...pb, currentAmount: roundMoney(Math.max(0, nextBal)) };
+          }
+          return pb;
+        }),
+      }));
+    },
+    [
+      v23GoalContributions,
+      v23Goals,
+      currentUser?.uid,
+      myAllowanceWallets,
+      isV23CloudActive,
+      coupleAccount?.id,
+    ]
+  );
+
+  const deleteV23GoalContribution = useCallback(
+    async (contribId: string): Promise<void> => {
+      const existing = v23GoalContributions.find((c) => c.id === contribId);
+      if (!existing) throw new Error('Aporte não encontrado.');
+
+      const targetGoal = v23Goals.find((g) => g.id === existing.goalId) || null;
+      const uid = currentUser?.uid || 'local-user';
+      const isMyContrib =
+        !existing.contributorUid || existing.contributorUid === uid || existing.contributorUid === 'local-user';
+
+      let walletUpdate: { uid: string; cycleId: string; wallet: AllowanceWallet } | null = null;
+      if (
+        isMyContrib &&
+        existing.source === 'partner_allowance_sweep' &&
+        myAllowanceWallets[existing.cycleId]
+      ) {
+        const prevWallet = myAllowanceWallets[existing.cycleId];
+        const nextSwept = roundMoney(
+          Math.max(0, (prevWallet.sweptToSharedGoals || 0) - existing.amount)
+        );
+        const nextWallet: AllowanceWallet = {
+          ...prevWallet,
+          sweptToSharedGoals: nextSwept,
+          closingBalance: roundMoney(
+            (prevWallet.rolloverFromPrevious || 0) +
+              (prevWallet.monthlyAllocation || 0) +
+              (prevWallet.boostsNet || 0) -
+              (prevWallet.soloSpent || 0) -
+              (prevWallet.jointAllowanceShareSpent || 0) -
+              nextSwept
+          ),
+        };
+        if (currentUser?.uid) {
+          walletUpdate = { uid: currentUser.uid, cycleId: existing.cycleId, wallet: nextWallet };
+        }
+      }
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        await deleteGoalContributionRemote(db, coupleAccount.id, {
+          contribId,
+          contrib: existing,
+          goal: targetGoal,
+          walletUpdate,
+        });
+      }
+
+      const revertGoalAmount = (goalsList: Goal[]): Goal[] =>
+        goalsList.map((g) =>
+          g.id === existing.goalId
+            ? {
+                ...g,
+                currentAmount: roundMoney(Math.max(0, (g.currentAmount || 0) - existing.amount)),
+              }
+            : g
+        );
+
+      setV23LocalStore((prev) => {
+        const baseGoals = prev.goals && prev.goals.length > 0 ? prev.goals : v23Goals;
+        return {
+          ...prev,
+          goals: revertGoalAmount(baseGoals),
+          goalContributions: (prev.goalContributions || []).filter((c) => c.id !== contribId),
+          ...(walletUpdate
+            ? {
+                myAllowanceWallets: {
+                  ...(prev.myAllowanceWallets || {}),
+                  [walletUpdate.cycleId]: walletUpdate.wallet,
+                },
+              }
+            : {}),
+        };
+      });
+
+      if (isV23CloudActive) {
+        setV23RemoteGoals((prev) => revertGoalAmount(prev));
+        setV23RemoteGoalContributions((prev) => prev.filter((c) => c.id !== contribId));
+        if (walletUpdate) {
+          setV23RemoteWallets((prev) => ({
+            ...prev,
+            [walletUpdate!.cycleId]: walletUpdate!.wallet,
+          }));
+        }
+      }
+
+      const isShieldGoal =
+        targetGoal?.pillar === 'shield' || existing.goalId === 'goal_escudo_principal';
+      setState((prev) => ({
+        ...prev,
+        protectionCurrentAmount: isShieldGoal
+          ? roundMoney(Math.max(0, (prev.protectionCurrentAmount || 0) - existing.amount))
+          : prev.protectionCurrentAmount,
+        piggyBanks:
+          !isShieldGoal && prev.piggyBanks.some((pb) => pb.id === existing.goalId)
+            ? prev.piggyBanks.map((pb) =>
+                pb.id === existing.goalId
+                  ? {
+                      ...pb,
+                      currentAmount: roundMoney(
+                        Math.max(0, (pb.currentAmount || 0) - existing.amount)
+                      ),
+                    }
+                  : pb
+              )
+            : prev.piggyBanks,
+      }));
+    },
+    [
+      v23GoalContributions,
+      v23Goals,
+      currentUser?.uid,
+      myAllowanceWallets,
+      isV23CloudActive,
+      coupleAccount?.id,
+    ]
+  );
+
   const withdrawFromV23Goal = useCallback(
     async (
       goalId: string,
@@ -8642,7 +8984,18 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const clearAllData = async () => {
-    setState(prev => ({
+    const prev = stateRef.current;
+    const clearedFloors = {
+      moradia: 0,
+      transporte: 0,
+      comida: 0,
+      lazer: 0,
+      protecao: 0,
+      profissional: 0,
+      investimentos: 0,
+    };
+
+    const nextState: AppState = {
       ...prev,
       profile: {
         ...prev.profile,
@@ -8651,15 +9004,15 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         streakMonths: 0,
       },
       categoryPercentages: prev.categoryPercentages || INITIAL_STATE.categoryPercentages,
-      categoryFloors: {
-        moradia: 0,
-        comida: 0,
-        lazer: 0,
-        protecao: 0,
-        profissional: 0,
-        investimentos: 0,
-      },
+      categoryFloors: clearedFloors,
+      categoryLocks: prev.categoryLocks || INITIAL_STATE.categoryLocks,
       keywordRules: prev.keywordRules || DEFAULT_KEYWORD_RULES,
+      medicalShiftPresets: prev.medicalShiftPresets || DEFAULT_SHIFT_PRESETS,
+      hospitalMappingRules: prev.hospitalMappingRules || [],
+      incomeSourceRules: prev.incomeSourceRules || [],
+      alertRules: prev.alertRules || INITIAL_STATE.alertRules,
+      pushSettings: prev.pushSettings || DEFAULT_PUSH_SETTINGS,
+      monthlyBudgetPlans: {},
       expenses: [],
       incomes: [],
       installments: [],
@@ -8668,16 +9021,35 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       financialOperations: [],
       linkedAccounts: [],
       pluggyAccounts: [],
+      cashBalanceAnchors: [],
       detectedSubscriptions: [],
+      pendingConfirmations: [],
+      medicalShifts: [],
+      shiftIncomeAllocations: [],
+      bankImportedTransactions: [],
+      surplusTransfers: [],
+      dismissedSurplusMonths: [],
+      monthlyDepositGuides: {},
+      completedMonthDeposits: {},
+      coupleWishlist: [],
+      coupleFixedBills: [],
+      fixedBillAlerts: [],
+      dreamSimulations: [],
+      lastWeeklyCheckInAt: undefined,
+      equalizationTransfers: [],
+      strategicIntents: [],
+      appliedAIInsights: {},
+      temporaryBudgetAdjustments: {},
       notifications: [
         {
           id: `notif-clean-${Date.now()}`,
-          title: 'Conta Zerada com Sucesso 🧼',
-          message: 'Todo o conteúdo e dados de bancos foram apagados. Suas porcentagens iniciais, fases da jornada e categorizações automáticas foram preservadas.',
+          title: 'Conta Zerada com Sucesso',
+          message:
+            'Todos os lançamentos, plantões, metas, parcelas e saldos foram removidos. Suas porcentagens da cascata e regras de importação foram preservadas.',
           timestamp: 'Agora mesmo',
           type: 'success',
           isRead: false,
-        }
+        },
       ],
       protectionCurrentAmount: 0,
       protectionTotalInvested: 0,
@@ -8685,16 +9057,130 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       isProtectionComplete: false,
       freedomTotalInvested: 0,
       freedomYieldAccumulated: 0,
-    }));
+    };
 
-    if (coupleAccount?.id) {
+    const nextEntityState: EntityState = {};
+    for (const field of ENTITY_FIELDS) {
+      if (field === 'monthlyBudgetPlans') {
+        nextEntityState[field] = [];
+      } else {
+        nextEntityState[field] = ((nextState[field] as unknown) as any[]) || [];
+      }
+    }
+
+    const nextV23Store: V23LocalWorkspaceStore = {
+      ...(v23LocalStore.householdConfigPatch
+        ? {
+            householdConfigPatch: {
+              ...v23LocalStore.householdConfigPatch,
+              equalizationTransfers: [],
+            },
+          }
+        : {}),
+      ...(v23LocalStore.preferences
+        ? {
+            preferences: {
+              ...v23LocalStore.preferences,
+              allowanceWaveOverrideByCycle: {},
+            },
+          }
+        : {}),
+      budgetCycles: {},
+      transactions: [],
+      sharedAllowanceExpenses: [],
+      installmentPlans: [],
+      goals: [],
+      goalContributions: [],
+      myAllowanceWallets: {},
+      myAllowanceExpenses: [],
+    };
+
+    const previousEntityBaseline = entityBaseline.current;
+    const nextHeaderSnapshot = extractCoupleHeaderSnapshot(nextState);
+
+    stateRef.current = nextState;
+    setState(nextState);
+    setV23LocalStore(nextV23Store);
+    setV23ConfirmedHashes([]);
+    setV23RemoteCycles({});
+    setV23RemoteTransactions([]);
+    setV23RemoteSharedAllowance([]);
+    setV23RemoteInstallments([]);
+    setV23RemoteShifts([]);
+    setV23RemoteGoals([]);
+    setV23RemoteGoalContributions([]);
+    setV23RemoteWallets({});
+    setV23RemoteMyExpenses([]);
+    setV23RemoteHousehold((cur) =>
+      cur ? { ...cur, equalizationTransfers: [] } : null
+    );
+
+    try {
+      localStorage.setItem(v23StorageKey, JSON.stringify(nextV23Store));
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      const ownerForStorage = cacheOwner || currentUser?.uid || undefined;
+      localStorage.setItem(
+        cacheKey(ownerForStorage),
+        JSON.stringify({
+          version: 1,
+          coupleId: cacheCoupleId,
+          state: nextState,
+          baseline: nextEntityState,
+          headerBaseline: nextHeaderSnapshot,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+
+    if (coupleAccount?.id && currentUser && !currentUser.isAnonymous && !import.meta.env.VITEST) {
+      try {
+        await clearHouseholdFinancialDataRemote(db, coupleAccount.id, currentUser.uid);
+      } catch (e) {
+        console.warn('Could not clear household v2.3 subcollections in Firestore', e);
+      }
+
       try {
         await updateDoc(doc(db, 'couples', coupleAccount.id), {
           partner1Income: 0,
           partner2Income: 0,
+          streakMonths: 0,
+          categoryFloors: clearedFloors,
+          protectionCurrentAmount: 0,
+          protectionTotalInvested: 0,
+          protectionYieldAccumulated: 0,
+          isProtectionComplete: false,
+          freedomTotalInvested: 0,
+          freedomYieldAccumulated: 0,
+          monthlyDepositGuides: {},
+          completedMonthDeposits: {},
+          surplusTransfers: [],
+          dismissedSurplusMonths: [],
+          equalizationTransfers: [],
+          updatedAt: new Date().toISOString(),
+          lastUpdatedBy: currentUser.uid,
         });
+        headerBaseline.current = nextHeaderSnapshot;
       } catch (e) {
-        console.warn('Could not reset incomes in Firestore couple', e);
+        console.warn('Could not reset couple header fields in Firestore', e);
+      }
+
+      try {
+        await saveEntities(
+          db,
+          coupleAccount.id,
+          previousEntityBaseline,
+          nextEntityState,
+          {
+            isActive: () => auth.currentUser?.uid === currentUser.uid,
+          }
+        );
+        entityBaseline.current = nextEntityState;
+      } catch (e) {
+        console.warn('Could not flush cleared entities to Firestore', e);
       }
     }
   };
@@ -9571,6 +10057,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         updateV23Goal,
         deleteV23Goal,
         contributeToV23Goal,
+        updateV23GoalContribution,
+        deleteV23GoalContribution,
         withdrawFromV23Goal,
       }}
     >

@@ -78,6 +78,8 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     updateV23Goal,
     deleteV23Goal,
     contributeToV23Goal,
+    updateV23GoalContribution,
+    deleteV23GoalContribution,
     withdrawFromV23Goal,
   } = useFinance();
 
@@ -108,6 +110,16 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
   const [busyAction, setBusyAction] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
+
+  // Edit / Delete Contribution state
+  const [editingContrib, setEditingContrib] = useState<GoalContribution | null>(null);
+  const [editContribGoalId, setEditContribGoalId] = useState('');
+  const [editContribAmountStr, setEditContribAmountStr] = useState('');
+  const [editContribSource, setEditContribSource] =
+    useState<GoalContribution['source']>('mandatory_10_percent');
+  const [editContribDate, setEditContribDate] = useState('');
+  const [editContribError, setEditContribError] = useState<string | null>(null);
+  const [confirmDeleteContribId, setConfirmDeleteContribId] = useState<string | null>(null);
 
   const goalsByPillar = useMemo(() => {
     const grouped: Record<GoalPillar, Goal[]> = {
@@ -251,6 +263,69 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
       setActionModalOpen(false);
     } catch (err: unknown) {
       setFeedbackError(err instanceof Error ? err.message : 'Não foi possível concluir a movimentação.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const openEditContribModal = (contrib: GoalContribution) => {
+    setEditContribError(null);
+    setConfirmDeleteContribId(null);
+    setEditingContrib(contrib);
+    setEditContribGoalId(contrib.goalId);
+    setEditContribAmountStr(String(contrib.amount));
+    setEditContribSource(contrib.source);
+    setEditContribDate(contrib.date || new Date().toISOString().slice(0, 10));
+  };
+
+  const handleSubmitEditContrib = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingContrib?.id) return;
+    setEditContribError(null);
+    setFeedbackMsg(null);
+    const parsedAmt = roundMoney(parseFloat(editContribAmountStr.replace(',', '.')) || 0);
+    if (parsedAmt <= 0) {
+      setEditContribError('Informe um valor maior que zero.');
+      return;
+    }
+    if (!editContribGoalId) {
+      setEditContribError('Selecione o objetivo do aporte.');
+      return;
+    }
+    setBusyAction(true);
+    try {
+      await updateV23GoalContribution(editingContrib.id, {
+        goalId: editContribGoalId,
+        amount: parsedAmt,
+        source: editContribSource,
+        date: editContribDate,
+      });
+      setEditingContrib(null);
+      setFeedbackMsg('Aporte atualizado e saldo das metas sincronizado.');
+    } catch (err: unknown) {
+      setEditContribError(
+        err instanceof Error ? err.message : 'Não foi possível atualizar o aporte.'
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleConfirmDeleteContrib = async (contrib: GoalContribution) => {
+    if (!contrib.id) return;
+    setFeedbackError(null);
+    setFeedbackMsg(null);
+    setBusyAction(true);
+    try {
+      await deleteV23GoalContribution(contrib.id);
+      setConfirmDeleteContribId(null);
+      setFeedbackMsg(
+        `Aporte de ${formatCurrency(contrib.amount)} excluído e saldo revertido.`
+      );
+    } catch (err: unknown) {
+      setFeedbackError(
+        err instanceof Error ? err.message : 'Não foi possível excluir o aporte.'
+      );
     } finally {
       setBusyAction(false);
     }
@@ -906,29 +981,85 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                   : coupleAccount?.partner2Name || 'Pessoa 2'
                 : state.profile.partner1Name || currentUser?.displayName || 'Você';
 
+              const goalTitle = goalTitleById.get(contrib.goalId) || 'Objetivo do Casal';
+              const isConfirmingDelete = Boolean(contrib.id && confirmDeleteContribId === contrib.id);
+
               return (
                 <div
                   key={contrib.id || `${contrib.goalId}-${idx}`}
-                  className="p-3 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-wrap items-center justify-between gap-2 text-xs"
+                  data-testid={contrib.id ? `contrib-row-${contrib.id}` : undefined}
+                  className="p-3 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-2.5 text-xs"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <PartnerMonogram
-                      name={contributorName}
-                      role={isPartner2 ? 'partner' : 'primary'}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <p className="font-bold text-[#F4F5F7] truncate">
-                        {goalTitleById.get(contrib.goalId) || 'Objetivo do Casal'}
-                      </p>
-                      <p className="text-[11px] text-[#9CA3AF] tabular-nums">
-                        {formatContributionSource(contrib.source)} · {contributorName} · {contrib.date}
-                      </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <PartnerMonogram
+                        name={contributorName}
+                        role={isPartner2 ? 'partner' : 'primary'}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#F4F5F7] truncate">{goalTitle}</p>
+                        <p className="text-[11px] text-[#9CA3AF] tabular-nums">
+                          {formatContributionSource(contrib.source)} · {contributorName} · {contrib.date}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <strong className="text-sm font-extrabold text-[var(--accent-primary)] tabular-nums">
+                        +{formatCurrency(contrib.amount)}
+                      </strong>
+                      {contrib.id && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditContribModal(contrib)}
+                            aria-label={`Editar aporte de ${goalTitle}`}
+                            title="Editar aporte"
+                            className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#9CA3AF] hover:text-[#F4F5F7] inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDeleteContribId(isConfirmingDelete ? null : contrib.id!)
+                            }
+                            aria-label={`Excluir aporte de ${goalTitle}`}
+                            title="Excluir aporte"
+                            className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-rose-500/50 text-[#9CA3AF] hover:text-rose-300 inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
-                  <strong className="text-sm font-extrabold text-[var(--accent-primary)] tabular-nums shrink-0">
-                    +{formatCurrency(contrib.amount)}
-                  </strong>
+
+                  {isConfirmingDelete && (
+                    <div className="pt-2 border-t border-[#383D47] flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-rose-300">
+                        Excluir aporte e estornar {formatCurrency(contrib.amount)} de {goalTitle}?
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => setConfirmDeleteContribId(null)}
+                          className="min-h-[34px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-[11px] font-semibold text-[#F4F5F7] cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => void handleConfirmDeleteContrib(contrib)}
+                          className="min-h-[34px] px-3 rounded-xl bg-rose-500 hover:bg-rose-400 text-[#1E2024] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          Confirmar exclusão
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1255,6 +1386,122 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* EDIT CONTRIBUTION MODAL */}
+      {editingContrib && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-contrib-modal-title"
+            className="w-full max-w-md rounded-3xl border border-[#383D47] bg-[#26292E] text-[#F4F5F7] p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="edit-contrib-modal-title" className="text-base font-extrabold font-display">
+                Editar Aporte
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingContrib(null)}
+                aria-label="Fechar modal de edição de aporte"
+                className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSubmitEditContrib(e)} className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="edit-contrib-goal" className="text-xs font-bold text-[#9CA3AF] block">
+                  Objetivo
+                </label>
+                <select
+                  id="edit-contrib-goal"
+                  value={editContribGoalId}
+                  onChange={(e) => setEditContribGoalId(e.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-semibold text-[#F4F5F7]"
+                >
+                  {v23Goals.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title} ({formatCurrency(g.currentAmount)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="edit-contrib-amount" className="text-xs font-bold text-[#9CA3AF] block">
+                    Valor (R$)
+                  </label>
+                  <input
+                    id="edit-contrib-amount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={editContribAmountStr}
+                    onChange={(e) => setEditContribAmountStr(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-bold tabular-nums text-[#F4F5F7]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="edit-contrib-date" className="text-xs font-bold text-[#9CA3AF] block">
+                    Data do Aporte
+                  </label>
+                  <input
+                    id="edit-contrib-date"
+                    type="date"
+                    value={editContribDate}
+                    onChange={(e) => setEditContribDate(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-semibold text-[#F4F5F7]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="edit-contrib-source" className="text-xs font-bold text-[#9CA3AF] block">
+                  Origem do Aporte
+                </label>
+                <select
+                  id="edit-contrib-source"
+                  value={editContribSource}
+                  onChange={(e) =>
+                    setEditContribSource(e.target.value as GoalContribution['source'])
+                  }
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-medium text-[#F4F5F7]"
+                >
+                  <option value="mandatory_10_percent">10% da Renda</option>
+                  <option value="cycle_surplus">Sobra do Mês</option>
+                  <option value="partner_allowance_sweep">Aporte Extra</option>
+                </select>
+              </div>
+
+              {editContribError && (
+                <p role="alert" className="text-xs font-semibold text-rose-300">
+                  {editContribError}
+                </p>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingContrib(null)}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-bold text-[#F4F5F7] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction}
+                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-[var(--accent-primary)] text-[#1E2024] text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {busyAction ? 'Salvando...' : 'Salvar Aporte'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
