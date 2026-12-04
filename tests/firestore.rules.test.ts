@@ -701,4 +701,167 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
       await assertFails(getDocs(collection(dbB, `users/${UID_A}/allowance_expenses`)));
     });
   });
+
+  describe('Schema v2.4 (Etapa 7): investmentPolicy, goals v2.4, goal_contributions CRUD, goal_redemptions & pillar_transfers', () => {
+    it('allows investmentPolicy and shieldRecoveryMode on households and v2.4 fields on goals, blocking invalid policy modes', async () => {
+      const dbA = env.authenticatedContext(UID_A).firestore();
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}`), {
+          ...validHouseholdPayload,
+          shieldRecoveryMode: false,
+          investmentPolicy: {
+            mode: 'temporary_focus',
+            dreamDistributionMode: 'sequential_priority',
+            temporaryFocusGoalId: 'dream-apt',
+            temporaryFocusRatio: 0.75,
+            temporaryFocusReason: 'Acelerar entrada do apartamento',
+            updatedAt: '2026-12-04T12:00:00.000Z',
+          },
+        })
+      );
+
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}`), {
+          ...validHouseholdPayload,
+          investmentPolicy: {
+            mode: 'invalid_mode',
+            dreamDistributionMode: 'sequential_priority',
+            updatedAt: '2026-12-04T12:00:00.000Z',
+          },
+        })
+      );
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/goals/vault_shield`), {
+          ...validGoalPayload,
+          isSystemVault: true,
+          totalPrincipalContributed: 18500,
+          totalYieldEarned: 1500,
+          priorityOrder: 0,
+          lastMarkToMarketAt: '2026-12-04T12:00:00.000Z',
+        })
+      );
+    });
+
+    it('allows household members to update and delete goal_contributions while blocking intruder', async () => {
+      const dbA = env.authenticatedContext(UID_A).firestore();
+      const dbB = env.authenticatedContext(UID_B).firestore();
+      const intruderDb = env.authenticatedContext(UID_INTRUDER).firestore();
+
+      const contribRefA = doc(dbA, `households/${HOUSEHOLD_ID}/goal_contributions/gc-edit-1`);
+      const contribRefB = doc(dbB, `households/${HOUSEHOLD_ID}/goal_contributions/gc-edit-1`);
+
+      await assertSucceeds(
+        setDoc(contribRefA, {
+          goalId: 'vault_shield',
+          amount: 500,
+          source: 'mandatory_10_percent',
+          contributorUid: UID_A,
+          date: '2026-11-20',
+          cycleId: CYCLE_ID,
+        })
+      );
+
+      await assertSucceeds(
+        updateDoc(contribRefB, {
+          amount: 750,
+          goalId: 'vault_wealth',
+        })
+      );
+
+      await assertFails(deleteDoc(doc(intruderDb, `households/${HOUSEHOLD_ID}/goal_contributions/gc-edit-1`)));
+      await assertSucceeds(deleteDoc(contribRefA));
+    });
+
+    it('validates goal_redemptions and pillar_transfers (enforces auth uid match, reason, distinct goals, and blocks intruder)', async () => {
+      const dbA = env.authenticatedContext(UID_A).firestore();
+      const dbB = env.authenticatedContext(UID_B).firestore();
+      const intruderDb = env.authenticatedContext(UID_INTRUDER).firestore();
+
+      const validRedemption = {
+        goalId: 'vault_shield',
+        pillar: 'shield',
+        amount: 2000,
+        reason: 'Emergência veterinária',
+        destination: 'cash_emergency',
+        isEmergencyFloorBreach: true,
+        opportunityCost30y: 20125.31,
+        redeemedByUid: UID_A,
+        date: '2026-11-22',
+        cycleId: CYCLE_ID,
+        createdAt: '2026-12-04T12:00:00.000Z',
+      };
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/goal_redemptions/red-1`), validRedemption)
+      );
+      await assertSucceeds(
+        getDoc(doc(dbB, `households/${HOUSEHOLD_ID}/goal_redemptions/red-1`))
+      );
+
+      // Falsificação de redeemedByUid, motivo vazio ou cycleId inválido
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/goal_redemptions/red-spoof`), {
+          ...validRedemption,
+          redeemedByUid: UID_B,
+        })
+      );
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/goal_redemptions/red-no-reason`), {
+          ...validRedemption,
+          reason: '',
+        })
+      );
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/goal_redemptions/red-bad-cycle`), {
+          ...validRedemption,
+          cycleId: '2026-11',
+        })
+      );
+      await assertFails(
+        setDoc(doc(intruderDb, `households/${HOUSEHOLD_ID}/goal_redemptions/red-intr`), {
+          ...validRedemption,
+          redeemedByUid: UID_INTRUDER,
+        })
+      );
+
+      const validTransfer = {
+        fromGoalId: 'vault_shield',
+        toGoalId: 'vault_wealth',
+        fromPillar: 'shield',
+        toPillar: 'wealth',
+        amount: 3000,
+        reason: 'Alocação de excesso',
+        transferredByUid: UID_B,
+        date: '2026-11-23',
+        cycleId: CYCLE_ID,
+        createdAt: '2026-12-04T12:05:00.000Z',
+      };
+
+      await assertSucceeds(
+        setDoc(doc(dbB, `households/${HOUSEHOLD_ID}/pillar_transfers/tr-1`), validTransfer)
+      );
+      await assertSucceeds(
+        getDoc(doc(dbA, `households/${HOUSEHOLD_ID}/pillar_transfers/tr-1`))
+      );
+
+      // Mesma origem e destino ou uid falsificado devem falhar
+      await assertFails(
+        setDoc(doc(dbB, `households/${HOUSEHOLD_ID}/pillar_transfers/tr-same`), {
+          ...validTransfer,
+          toGoalId: 'vault_shield',
+        })
+      );
+      await assertFails(
+        setDoc(doc(dbB, `households/${HOUSEHOLD_ID}/pillar_transfers/tr-spoof`), {
+          ...validTransfer,
+          transferredByUid: UID_A,
+        })
+      );
+      await assertFails(
+        getDoc(doc(intruderDb, `households/${HOUSEHOLD_ID}/pillar_transfers/tr-1`))
+      );
+    });
+  });
 });

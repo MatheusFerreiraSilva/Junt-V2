@@ -34,9 +34,16 @@ import {
   type ThemePresetId,
   type MotionPreference,
 } from '../lib/accountPreferences';
-import { normalizeV23VisualPreferences } from '../lib/v23Persistence';
+import {
+  clearV23LocalStorageCache,
+  confirmStagedTransactionRoute,
+  normalizeInvestmentPolicy,
+  normalizeV23VisualPreferences,
+  type ConfirmStagedTransactionResult,
+} from '../lib/v23Persistence';
 import { firebasePreferenceStore } from '../lib/firebasePreferences';
 import {
+  clearLegacyCoupleLocalCache,
   equalValue,
   validateCoupleProfilePatch,
   extractCoupleHeaderSnapshot,
@@ -131,8 +138,11 @@ import {
   InstallmentPlan,
   Goal,
   GoalContribution,
+  GoalRedemption,
   AllowanceWallet,
   AllowanceExpense,
+  InternalPillarTransfer,
+  InvestmentAllocationPolicy,
   SurplusRouting,
   V23CascadeDestination,
   V23WorkspacePreferences,
@@ -151,21 +161,33 @@ import {
   type WaterfallEvaluationResult,
 } from '../domain/waterfallEngine';
 import {
+  calculateShieldHealth,
   calculateShieldMetrics,
+  calculateSmartMonthlyRouting,
+  ensureSystemPillarVaults,
+  executeGoalRedemption,
+  executeInternalPillarTransfer,
+  recordInvestmentMarkToMarket,
   routeMonthlyInvestments,
+  type ExecuteGoalRedemptionResult,
+  type ExecuteInternalPillarTransferResult,
+  type MarkToMarketResult,
   type RouteInvestmentsResult,
+  type ShieldHealthResult,
   type ShieldMetricsResult,
+  type SmartMonthlyRoutingResult,
 } from '../domain/shieldEngine';
 import { calculateShiftNetBreakdown } from '../domain/taxShiftEngine';
-import {
-  confirmStagedTransactionRoute,
-  type ConfirmStagedTransactionResult,
-} from '../lib/v23Persistence';
 import {
   testFirestoreConnection,
   ensureHouseholdForCouple,
   subscribeHouseholdWorkspace,
   saveHouseholdConfigRemote,
+  saveInvestmentAllocationPolicyRemote,
+  recordMarkToMarketBalanceRemote,
+  recordGoalRedemptionRemote,
+  recordInternalPillarTransferRemote,
+  executeSmartMonthlyRoutingRemote,
   upsertBudgetCycleRemote,
   persistHouseholdTransactionRemote,
   updateHouseholdTransactionBucketRemote,
@@ -809,6 +831,7 @@ export interface FinanceContextType {
   setModeTheme: (mode: 'couple' | 'partner1' | 'partner2', theme: AccentTheme) => void;
   resetToSampleData: () => void;
   clearAllData: () => Promise<void> | void;
+  purgeAllHouseholdAndUserData: () => Promise<void>;
   clearExpenses: () => void;
   clearInstallments: () => void;
   clearPiggyBanks: () => void;
@@ -1064,6 +1087,42 @@ export interface FinanceContextType {
     amount: number,
     options?: { allowBelowShieldFloor?: boolean }
   ) => Promise<void>;
+  // v2.4 (Etapa 7) — Motor Trifásico de Investimentos nos 3 Pilares
+  investmentPolicy: InvestmentAllocationPolicy;
+  shieldRecoveryMode: boolean;
+  shieldHealth: ShieldHealthResult;
+  smartMonthlyRouting: SmartMonthlyRoutingResult;
+  goalRedemptions: GoalRedemption[];
+  pillarTransfers: InternalPillarTransfer[];
+  updateInvestmentPolicy: (
+    patch: Partial<InvestmentAllocationPolicy>,
+    options?: { shieldRecoveryMode?: boolean }
+  ) => Promise<void>;
+  activateTemporaryFocus: (goalId: string, ratio?: number, reason?: string) => Promise<void>;
+  clearTemporaryFocus: () => Promise<void>;
+  executeSmartMonthlyRouting: (
+    amount?: number,
+    source?: GoalContribution['source']
+  ) => Promise<SmartMonthlyRoutingResult>;
+  updateGoalMarketBalance: (
+    goalId: string,
+    newMarketBalance: number,
+    date?: string
+  ) => Promise<MarkToMarketResult>;
+  redeemFromGoal: (params: {
+    goalId: string;
+    amount: number;
+    reason: string;
+    destination?: GoalRedemption['destination'];
+    confirmedEmergency?: boolean;
+  }) => Promise<ExecuteGoalRedemptionResult>;
+  transferBetweenPillars: (params: {
+    fromGoalId: string;
+    toGoalId: string;
+    amount: number;
+    reason?: string;
+    confirmedBelowFloor?: boolean;
+  }) => Promise<ExecuteInternalPillarTransferResult>;
 
   // Auth & Cloud Sync & Couple Fusion
   currentUser: User | null;
@@ -4984,6 +5043,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     installmentPlans?: InstallmentPlan[];
     goals?: Goal[];
     goalContributions?: GoalContribution[];
+    goalRedemptions?: GoalRedemption[];
+    pillarTransfers?: InternalPillarTransfer[];
     myAllowanceWallets?: Record<string, AllowanceWallet>;
     myAllowanceExpenses?: AllowanceExpense[];
   }
@@ -5032,6 +5093,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [v23RemoteShifts, setV23RemoteShifts] = useState<MedicalShiftRecord[]>([]);
   const [v23RemoteGoals, setV23RemoteGoals] = useState<Goal[]>([]);
   const [v23RemoteGoalContributions, setV23RemoteGoalContributions] = useState<GoalContribution[]>([]);
+  const [v23RemoteGoalRedemptions, setV23RemoteGoalRedemptions] = useState<GoalRedemption[]>([]);
+  const [v23RemotePillarTransfers, setV23RemotePillarTransfers] = useState<InternalPillarTransfer[]>([]);
   const [v23RemoteWallets, setV23RemoteWallets] = useState<Record<string, AllowanceWallet>>({});
   const [v23RemoteMyExpenses, setV23RemoteMyExpenses] = useState<AllowanceExpense[]>([]);
 
@@ -5051,6 +5114,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       setV23RemoteShifts([]);
       setV23RemoteGoals([]);
       setV23RemoteGoalContributions([]);
+      setV23RemoteGoalRedemptions([]);
+      setV23RemotePillarTransfers([]);
       setV23RemoteWallets({});
       setV23RemoteMyExpenses([]);
       return;
@@ -5093,6 +5158,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         onMedicalShifts: setV23RemoteShifts,
         onGoals: setV23RemoteGoals,
         onGoalContributions: setV23RemoteGoalContributions,
+        onGoalRedemptions: setV23RemoteGoalRedemptions,
+        onPillarTransfers: setV23RemotePillarTransfers,
         onMyAllowanceWallets: setV23RemoteWallets,
         onMyAllowanceExpenses: setV23RemoteMyExpenses,
         onError: (err) => {
@@ -5199,6 +5266,21 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         ? {
             equalizationTransfers:
               remotePatch.equalizationTransfers ?? localPatch.equalizationTransfers,
+          }
+        : {}),
+      ...(remotePatch.investmentPolicy ?? localPatch.investmentPolicy
+        ? {
+            investmentPolicy:
+              normalizeInvestmentPolicy(
+                remotePatch.investmentPolicy ?? localPatch.investmentPolicy
+              ),
+          }
+        : {}),
+      ...(typeof (remotePatch.shieldRecoveryMode ?? localPatch.shieldRecoveryMode) === 'boolean'
+        ? {
+            shieldRecoveryMode: Boolean(
+              remotePatch.shieldRecoveryMode ?? localPatch.shieldRecoveryMode
+            ),
           }
         : {}),
     });
@@ -5354,6 +5436,54 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     return Array.from(byId.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [isV23CloudActive, v23RemoteGoalContributions, v23LocalStore.goalContributions]);
 
+  const goalRedemptions = useMemo<GoalRedemption[]>(() => {
+    const byId = new Map<string, GoalRedemption>();
+    for (const item of v23LocalStore.goalRedemptions || []) {
+      if (item.id) byId.set(item.id, item);
+    }
+    if (isV23CloudActive) {
+      for (const item of v23RemoteGoalRedemptions) {
+        if (item.id) byId.set(item.id, item);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || '')
+    );
+  }, [isV23CloudActive, v23RemoteGoalRedemptions, v23LocalStore.goalRedemptions]);
+
+  const pillarTransfers = useMemo<InternalPillarTransfer[]>(() => {
+    const byId = new Map<string, InternalPillarTransfer>();
+    for (const item of v23LocalStore.pillarTransfers || []) {
+      if (item.id) byId.set(item.id, item);
+    }
+    if (isV23CloudActive) {
+      for (const item of v23RemotePillarTransfers) {
+        if (item.id) byId.set(item.id, item);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || '')
+    );
+  }, [isV23CloudActive, v23RemotePillarTransfers, v23LocalStore.pillarTransfers]);
+
+  const investmentPolicy = useMemo<InvestmentAllocationPolicy>(
+    () =>
+      householdConfig.investmentPolicy || {
+        mode: 'auto_shield_phases',
+        dreamDistributionMode: 'sequential_priority',
+        temporaryFocusGoalId: null,
+        temporaryFocusRatio: null,
+        temporaryFocusReason: null,
+        updatedAt: new Date(0).toISOString(),
+      },
+    [householdConfig.investmentPolicy]
+  );
+
+  const shieldRecoveryMode = useMemo<boolean>(
+    () => Boolean(householdConfig.shieldRecoveryMode),
+    [householdConfig.shieldRecoveryMode]
+  );
+
   const activeCycleId = useMemo(
     () => monthKeyToCycleId(state.currentMonth),
     [state.currentMonth]
@@ -5482,6 +5612,50 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     currentUser?.uid,
     partnerUidForLedger,
   ]);
+
+  const v23PillarGoals = useMemo<Goal[]>(
+    () =>
+      ensureSystemPillarVaults(v23Goals, {
+        defaultShieldTarget: activeWorkspaceEval.shield.shieldTargetAmount,
+      }),
+    [v23Goals, activeWorkspaceEval.shield.shieldTargetAmount]
+  );
+
+  const shieldHealth = useMemo<ShieldHealthResult>(
+    () =>
+      calculateShieldHealth(
+        activeWorkspaceEval.shield.currentShieldBalance,
+        activeWorkspaceEval.shield.essentialMonthlyBase,
+        householdConfig.shieldFloorMonths,
+        householdConfig.shieldTargetMonths,
+        shieldRecoveryMode
+      ),
+    [
+      activeWorkspaceEval.shield.currentShieldBalance,
+      activeWorkspaceEval.shield.essentialMonthlyBase,
+      householdConfig.shieldFloorMonths,
+      householdConfig.shieldTargetMonths,
+      shieldRecoveryMode,
+    ]
+  );
+
+  const smartMonthlyRouting = useMemo<SmartMonthlyRoutingResult>(
+    () =>
+      calculateSmartMonthlyRouting({
+        investableAmount: activeWorkspaceEval.waterfall.mandatoryGoal.mandatoryGoalAmount,
+        goals: v23PillarGoals,
+        shieldHealth,
+        policy: investmentPolicy,
+        shieldRecoveryMode,
+      }),
+    [
+      activeWorkspaceEval.waterfall.mandatoryGoal.mandatoryGoalAmount,
+      v23PillarGoals,
+      shieldHealth,
+      investmentPolicy,
+      shieldRecoveryMode,
+    ]
+  );
 
   const myUidForLens = currentUser?.uid || 'local-user';
   const myPartnerRoleForLens: 'partner1' | 'partner2' = useMemo(() => {
@@ -6757,6 +6931,14 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       const updatedGoal: Goal = {
         ...targetGoal,
         currentAmount: roundMoney((targetGoal.currentAmount || 0) + amt),
+        totalPrincipalContributed: roundMoney(
+          (targetGoal.totalPrincipalContributed ?? targetGoal.currentAmount ?? 0) + amt
+        ),
+        totalYieldEarned: roundMoney(
+          (targetGoal.currentAmount || 0) +
+            amt -
+            ((targetGoal.totalPrincipalContributed ?? targetGoal.currentAmount ?? 0) + amt)
+        ),
       };
       const contribPayload: Omit<GoalContribution, 'id'> = {
         goalId,
@@ -7177,6 +7359,19 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       const updatedGoal: Goal = {
         ...targetGoal,
         currentAmount: roundMoney(Math.max(0, (targetGoal.currentAmount || 0) - amt)),
+        totalPrincipalContributed: roundMoney(
+          Math.max(
+            0,
+            (targetGoal.totalPrincipalContributed ?? targetGoal.currentAmount ?? 0) - amt
+          )
+        ),
+        totalYieldEarned: roundMoney(
+          Math.max(0, (targetGoal.currentAmount || 0) - amt) -
+            Math.max(
+              0,
+              (targetGoal.totalPrincipalContributed ?? targetGoal.currentAmount ?? 0) - amt
+            )
+        ),
       };
 
       if (isV23CloudActive && coupleAccount?.id) {
@@ -7215,6 +7410,490 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       activeWorkspaceEval.shield.currentShieldBalance,
       activeWorkspaceEval.shield.shieldFloorAmount,
       activeWorkspaceEval.shield.shieldFloorMonths,
+      isV23CloudActive,
+      coupleAccount?.id,
+    ]
+  );
+
+  // =========================================================================
+  // AÇÕES v2.4 (ETAPA 7): POLÍTICA 3 PILARES, MTM, RESGATES E REMANEJAMENTO
+  // =========================================================================
+  const updateInvestmentPolicy = useCallback(
+    async (
+      patch: Partial<InvestmentAllocationPolicy>,
+      options?: { shieldRecoveryMode?: boolean }
+    ): Promise<void> => {
+      const nextPolicy: InvestmentAllocationPolicy = {
+        ...investmentPolicy,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextRecovery =
+        options?.shieldRecoveryMode !== undefined
+          ? options.shieldRecoveryMode
+          : shieldRecoveryMode;
+
+      setV23LocalStore((prev) => ({
+        ...prev,
+        householdConfigPatch: {
+          ...(prev.householdConfigPatch || {}),
+          investmentPolicy: nextPolicy,
+          shieldRecoveryMode: nextRecovery,
+        },
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        const updatedConfig = await saveInvestmentAllocationPolicyRemote(
+          db,
+          coupleAccount.id,
+          householdConfig,
+          nextPolicy,
+          nextRecovery
+        );
+        setV23RemoteHousehold(updatedConfig);
+      }
+    },
+    [
+      investmentPolicy,
+      shieldRecoveryMode,
+      isV23CloudActive,
+      coupleAccount?.id,
+      householdConfig,
+    ]
+  );
+
+  const activateTemporaryFocus = useCallback(
+    async (goalId: string, ratio = 0.75, reason?: string): Promise<void> => {
+      const cleanId = goalId.trim();
+      if (!cleanId) throw new Error('Selecione um objetivo para ativar o Modo Foco.');
+      if (shieldHealth.isBelowEmergencyFloor || shieldRecoveryMode) {
+        throw new Error(
+          'O Escudo está abaixo do Chão Intocável de 4 meses. O Modo Foco não pode substituir a recuperação de emergência.'
+        );
+      }
+      await updateInvestmentPolicy({
+        mode: 'temporary_focus',
+        temporaryFocusGoalId: cleanId,
+        temporaryFocusRatio: Math.max(0.1, Math.min(1, ratio)),
+        temporaryFocusReason: reason?.trim().slice(0, 300) || null,
+      });
+    },
+    [shieldHealth.isBelowEmergencyFloor, shieldRecoveryMode, updateInvestmentPolicy]
+  );
+
+  const clearTemporaryFocus = useCallback(async (): Promise<void> => {
+    await updateInvestmentPolicy({
+      mode: 'auto_shield_phases',
+      temporaryFocusGoalId: null,
+      temporaryFocusRatio: null,
+      temporaryFocusReason: null,
+    });
+  }, [updateInvestmentPolicy]);
+
+  const executeSmartMonthlyRouting = useCallback(
+    async (
+      amount?: number,
+      source: GoalContribution['source'] = 'mandatory_10_percent'
+    ): Promise<SmartMonthlyRoutingResult> => {
+      const investAmount = roundMoney(
+        amount !== undefined
+          ? Math.max(0, amount)
+          : activeWorkspaceEval.waterfall.mandatoryGoal.mandatoryGoalAmount
+      );
+      if (investAmount <= 0) {
+        throw new Error('Nenhum valor disponível para rotear nos 3 Pilares.');
+      }
+
+      const routing = calculateSmartMonthlyRouting({
+        investableAmount: investAmount,
+        goals: v23PillarGoals,
+        shieldHealth,
+        policy: investmentPolicy,
+        shieldRecoveryMode,
+      });
+
+      const uid = currentUser?.uid || 'local-user';
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const deltaByGoalId = new Map<string, number>();
+      const pendingContribs: Array<{ id: string; contrib: Omit<GoalContribution, 'id'> }> = [];
+
+      routing.goalAllocations.forEach((alloc, idx) => {
+        if (alloc.amount <= 0) return;
+        deltaByGoalId.set(alloc.goalId, roundMoney((deltaByGoalId.get(alloc.goalId) ?? 0) + alloc.amount));
+        pendingContribs.push({
+          id: `smart_${Date.now()}_${idx}_${alloc.goalId.slice(0, 12)}`,
+          contrib: {
+            goalId: alloc.goalId,
+            amount: alloc.amount,
+            source,
+            contributorUid: uid,
+            date: todayIso,
+            cycleId: activeCycleId,
+          },
+        });
+      });
+
+      const updatedPillarGoals = v23PillarGoals.map((g) => {
+        const added = deltaByGoalId.get(g.id || '') || 0;
+        if (added <= 0) return g;
+        const nextCurrent = roundMoney((g.currentAmount || 0) + added);
+        const nextPrincipal = roundMoney(
+          (g.totalPrincipalContributed ?? g.currentAmount ?? 0) + added
+        );
+        return {
+          ...g,
+          currentAmount: nextCurrent,
+          totalPrincipalContributed: nextPrincipal,
+          totalYieldEarned: roundMoney(nextCurrent - nextPrincipal),
+        };
+      });
+
+      const shouldDeactivateRecovery =
+        shieldRecoveryMode &&
+        routing.projectedShieldBalanceAfter >= shieldHealth.shieldFloorAmount - 0.005;
+
+      const nextPolicy = routing.temporaryFocusAutoCompleted && routing.suggestedNextPolicy
+        ? routing.suggestedNextPolicy
+        : shouldDeactivateRecovery
+        ? {
+            ...investmentPolicy,
+            mode: 'auto_shield_phases' as const,
+            updatedAt: new Date().toISOString(),
+          }
+        : undefined;
+
+      const nextRecoveryFlag = shouldDeactivateRecovery ? false : shieldRecoveryMode;
+      const updatedHouseholdConfig: HouseholdConfig | undefined =
+        nextPolicy || shouldDeactivateRecovery
+          ? {
+              ...householdConfig,
+              ...(nextPolicy ? { investmentPolicy: nextPolicy } : {}),
+              shieldRecoveryMode: nextRecoveryFlag,
+            }
+          : undefined;
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        await executeSmartMonthlyRoutingRemote(db, coupleAccount.id, {
+          updatedGoals: updatedPillarGoals.filter(
+            (g) => (deltaByGoalId.get(g.id || '') || 0) > 0 || g.isSystemVault
+          ),
+          contributions: pendingContribs,
+          updatedHouseholdConfig,
+        });
+      }
+
+      const createdContribs: GoalContribution[] = pendingContribs.map((p) => ({
+        id: p.id,
+        ...p.contrib,
+      }));
+
+      setV23LocalStore((prev) => ({
+        ...prev,
+        goals: updatedPillarGoals,
+        goalContributions: [...createdContribs, ...(prev.goalContributions || [])],
+        ...(updatedHouseholdConfig
+          ? {
+              householdConfigPatch: {
+                ...(prev.householdConfigPatch || {}),
+                ...(nextPolicy ? { investmentPolicy: nextPolicy } : {}),
+                shieldRecoveryMode: nextRecoveryFlag,
+              },
+            }
+          : {}),
+      }));
+
+      const shieldDelta = routing.byPillar.shield;
+      setState((prev) => ({
+        ...prev,
+        protectionCurrentAmount:
+          shieldDelta > 0
+            ? roundMoney((prev.protectionCurrentAmount || 0) + shieldDelta)
+            : prev.protectionCurrentAmount,
+        piggyBanks: prev.piggyBanks.map((pb) => {
+          const added = deltaByGoalId.get(pb.id) || 0;
+          return added > 0
+            ? { ...pb, currentAmount: roundMoney((pb.currentAmount || 0) + added) }
+            : pb;
+        }),
+      }));
+
+      triggerCelebration();
+      return routing;
+    },
+    [
+      activeWorkspaceEval.waterfall.mandatoryGoal.mandatoryGoalAmount,
+      v23PillarGoals,
+      shieldHealth,
+      investmentPolicy,
+      shieldRecoveryMode,
+      currentUser?.uid,
+      activeCycleId,
+      householdConfig,
+      isV23CloudActive,
+      coupleAccount?.id,
+    ]
+  );
+
+  const updateGoalMarketBalance = useCallback(
+    async (
+      goalId: string,
+      newMarketBalance: number,
+      date: string = new Date().toISOString()
+    ): Promise<MarkToMarketResult> => {
+      const targetGoal =
+        v23Goals.find((g) => g.id === goalId) ||
+        v23PillarGoals.find((g) => g.id === goalId);
+      if (!targetGoal) throw new Error('Cofre ou meta não encontrado.');
+
+      const result = recordInvestmentMarkToMarket(targetGoal, newMarketBalance, date);
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        await recordMarkToMarketBalanceRemote(db, coupleAccount.id, result.updatedGoal);
+      }
+
+      setV23LocalStore((prev) => {
+        const baseGoals = prev.goals && prev.goals.length > 0 ? prev.goals : v23PillarGoals;
+        const exists = baseGoals.some((g) => g.id === goalId);
+        return {
+          ...prev,
+          goals: exists
+            ? baseGoals.map((g) => (g.id === goalId ? result.updatedGoal : g))
+            : [...baseGoals, result.updatedGoal],
+        };
+      });
+
+      if (targetGoal.pillar === 'shield' || goalId === 'goal_escudo_principal' || goalId === 'vault_shield') {
+        setState((prev) => ({
+          ...prev,
+          protectionCurrentAmount: result.updatedGoal.currentAmount,
+          protectionTotalInvested: result.principal,
+          protectionYieldAccumulated: result.yieldEarned,
+        }));
+      } else if (stateRef.current.piggyBanks.some((pb) => pb.id === goalId)) {
+        setState((prev) => ({
+          ...prev,
+          piggyBanks: prev.piggyBanks.map((pb) =>
+            pb.id === goalId
+              ? {
+                  ...pb,
+                  currentAmount: result.updatedGoal.currentAmount,
+                  totalInvested: result.principal,
+                  yieldAccumulated: result.yieldEarned,
+                }
+              : pb
+          ),
+        }));
+      }
+
+      return result;
+    },
+    [v23Goals, v23PillarGoals, isV23CloudActive, coupleAccount?.id]
+  );
+
+  const redeemFromGoal = useCallback(
+    async (params: {
+      goalId: string;
+      amount: number;
+      reason: string;
+      destination?: GoalRedemption['destination'];
+      confirmedEmergency?: boolean;
+    }): Promise<ExecuteGoalRedemptionResult> => {
+      const targetGoal =
+        v23Goals.find((g) => g.id === params.goalId) ||
+        v23PillarGoals.find((g) => g.id === params.goalId);
+      if (!targetGoal) throw new Error('Cofre ou meta não encontrado para resgate.');
+
+      const uid = currentUser?.uid || 'local-user';
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const result = executeGoalRedemption({
+        goal: targetGoal,
+        amount: params.amount,
+        reason: params.reason,
+        destination: params.destination,
+        shieldMetrics: shieldHealth,
+        confirmedEmergency: params.confirmedEmergency,
+        redeemedByUid: uid,
+        date: todayIso,
+        cycleId: activeCycleId,
+      });
+
+      const recoveryPolicy: InvestmentAllocationPolicy | undefined = result.triggerShieldRecoveryMode
+        ? {
+            mode: 'emergency_recovery',
+            dreamDistributionMode: investmentPolicy.dreamDistributionMode,
+            temporaryFocusGoalId: null,
+            temporaryFocusRatio: null,
+            temporaryFocusReason: null,
+            updatedAt: new Date().toISOString(),
+          }
+        : undefined;
+
+      const updatedHouseholdConfig: HouseholdConfig | undefined = result.triggerShieldRecoveryMode
+        ? {
+            ...householdConfig,
+            shieldRecoveryMode: true,
+            investmentPolicy: recoveryPolicy,
+          }
+        : undefined;
+
+      let redemptionId = `redeem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      if (isV23CloudActive && coupleAccount?.id) {
+        redemptionId = await recordGoalRedemptionRemote(db, coupleAccount.id, {
+          redemptionId,
+          updatedGoal: result.updatedGoal,
+          redemptionRecord: result.redemptionRecord,
+          triggerShieldRecoveryMode: result.triggerShieldRecoveryMode,
+          updatedHouseholdConfig,
+        });
+      }
+
+      const storedRedemption: GoalRedemption = {
+        id: redemptionId,
+        ...result.redemptionRecord,
+      };
+
+      setV23LocalStore((prev) => {
+        const baseGoals = prev.goals && prev.goals.length > 0 ? prev.goals : v23PillarGoals;
+        const exists = baseGoals.some((g) => g.id === params.goalId);
+        return {
+          ...prev,
+          goals: exists
+            ? baseGoals.map((g) => (g.id === params.goalId ? result.updatedGoal : g))
+            : [...baseGoals, result.updatedGoal],
+          goalRedemptions: [storedRedemption, ...(prev.goalRedemptions || [])],
+          ...(updatedHouseholdConfig
+            ? {
+                householdConfigPatch: {
+                  ...(prev.householdConfigPatch || {}),
+                  shieldRecoveryMode: true,
+                  investmentPolicy: recoveryPolicy,
+                },
+              }
+            : {}),
+        };
+      });
+
+      if (
+        targetGoal.pillar === 'shield' ||
+        params.goalId === 'goal_escudo_principal' ||
+        params.goalId === 'vault_shield'
+      ) {
+        setState((prev) => ({
+          ...prev,
+          protectionCurrentAmount: result.updatedGoal.currentAmount,
+        }));
+      } else if (stateRef.current.piggyBanks.some((pb) => pb.id === params.goalId)) {
+        setState((prev) => ({
+          ...prev,
+          piggyBanks: prev.piggyBanks.map((pb) =>
+            pb.id === params.goalId
+              ? { ...pb, currentAmount: result.updatedGoal.currentAmount }
+              : pb
+          ),
+        }));
+      }
+
+      return result;
+    },
+    [
+      v23Goals,
+      v23PillarGoals,
+      currentUser?.uid,
+      shieldHealth,
+      activeCycleId,
+      investmentPolicy.dreamDistributionMode,
+      householdConfig,
+      isV23CloudActive,
+      coupleAccount?.id,
+    ]
+  );
+
+  const transferBetweenPillars = useCallback(
+    async (params: {
+      fromGoalId: string;
+      toGoalId: string;
+      amount: number;
+      reason?: string;
+      confirmedBelowFloor?: boolean;
+    }): Promise<ExecuteInternalPillarTransferResult> => {
+      const fromGoal =
+        v23Goals.find((g) => g.id === params.fromGoalId) ||
+        v23PillarGoals.find((g) => g.id === params.fromGoalId);
+      const toGoal =
+        v23Goals.find((g) => g.id === params.toGoalId) ||
+        v23PillarGoals.find((g) => g.id === params.toGoalId);
+      if (!fromGoal || !toGoal) {
+        throw new Error('Cofres de origem ou destino não encontrados para remanejamento.');
+      }
+
+      const uid = currentUser?.uid || 'local-user';
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const result = executeInternalPillarTransfer({
+        fromGoal,
+        toGoal,
+        amount: params.amount,
+        reason: params.reason,
+        transferredByUid: uid,
+        date: todayIso,
+        cycleId: activeCycleId,
+        shieldMetrics: shieldHealth,
+        confirmedBelowFloor: params.confirmedBelowFloor,
+      });
+
+      let transferId = `ptrans_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      if (isV23CloudActive && coupleAccount?.id) {
+        transferId = await recordInternalPillarTransferRemote(db, coupleAccount.id, {
+          transferId,
+          updatedFromGoal: result.updatedFromGoal,
+          updatedToGoal: result.updatedToGoal,
+          transferRecord: result.transferRecord,
+        });
+      }
+
+      const storedTransfer: InternalPillarTransfer = {
+        id: transferId,
+        ...result.transferRecord,
+      };
+
+      setV23LocalStore((prev) => {
+        const baseGoals = prev.goals && prev.goals.length > 0 ? prev.goals : v23PillarGoals;
+        const mapById = new Map(baseGoals.map((g) => [g.id, g]));
+        if (result.updatedFromGoal.id) mapById.set(result.updatedFromGoal.id, result.updatedFromGoal);
+        if (result.updatedToGoal.id) mapById.set(result.updatedToGoal.id, result.updatedToGoal);
+        return {
+          ...prev,
+          goals: Array.from(mapById.values()),
+          pillarTransfers: [storedTransfer, ...(prev.pillarTransfers || [])],
+        };
+      });
+
+      setState((prev) => {
+        let nextProt = prev.protectionCurrentAmount || 0;
+        if (fromGoal.pillar === 'shield') nextProt = result.updatedFromGoal.currentAmount;
+        if (toGoal.pillar === 'shield') nextProt = result.updatedToGoal.currentAmount;
+        return {
+          ...prev,
+          protectionCurrentAmount: nextProt,
+          piggyBanks: prev.piggyBanks.map((pb) => {
+            if (pb.id === params.fromGoalId) {
+              return { ...pb, currentAmount: result.updatedFromGoal.currentAmount };
+            }
+            if (pb.id === params.toGoalId) {
+              return { ...pb, currentAmount: result.updatedToGoal.currentAmount };
+            }
+            return pb;
+          }),
+        };
+      });
+
+      return result;
+    },
+    [
+      v23Goals,
+      v23PillarGoals,
+      currentUser?.uid,
+      activeCycleId,
+      shieldHealth,
       isV23CloudActive,
       coupleAccount?.id,
     ]
@@ -8983,7 +9662,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     setState(INITIAL_STATE);
   };
 
-  const clearAllData = async () => {
+  const purgeAllHouseholdAndUserData = async () => {
     const prev = stateRef.current;
     const clearedFloors = {
       moradia: 0,
@@ -9074,6 +9753,17 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
             householdConfigPatch: {
               ...v23LocalStore.householdConfigPatch,
               equalizationTransfers: [],
+              shieldRecoveryMode: false,
+              investmentPolicy: {
+                mode: 'auto_shield_phases',
+                dreamDistributionMode:
+                  v23LocalStore.householdConfigPatch.investmentPolicy?.dreamDistributionMode ??
+                  'sequential_priority',
+                temporaryFocusGoalId: null,
+                temporaryFocusRatio: null,
+                temporaryFocusReason: null,
+                updatedAt: new Date().toISOString(),
+              },
             },
           }
         : {}),
@@ -9091,6 +9781,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       installmentPlans: [],
       goals: [],
       goalContributions: [],
+      goalRedemptions: [],
+      pillarTransfers: [],
       myAllowanceWallets: {},
       myAllowanceExpenses: [],
     };
@@ -9109,11 +9801,16 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     setV23RemoteShifts([]);
     setV23RemoteGoals([]);
     setV23RemoteGoalContributions([]);
+    setV23RemoteGoalRedemptions([]);
+    setV23RemotePillarTransfers([]);
     setV23RemoteWallets({});
     setV23RemoteMyExpenses([]);
     setV23RemoteHousehold((cur) =>
-      cur ? { ...cur, equalizationTransfers: [] } : null
+      cur ? { ...cur, equalizationTransfers: [], shieldRecoveryMode: false } : null
     );
+
+    clearV23LocalStorageCache(currentUser?.uid);
+    clearLegacyCoupleLocalCache(currentUser?.uid);
 
     try {
       localStorage.setItem(v23StorageKey, JSON.stringify(nextV23Store));
@@ -9184,6 +9881,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
     }
   };
+  const clearAllData = purgeAllHouseholdAndUserData;
 
   const clearExpenses = () => {
     setState(prev => ({ ...prev, expenses: [] }));
@@ -9856,6 +10554,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         setModeTheme,
         resetToSampleData,
         clearAllData,
+        purgeAllHouseholdAndUserData,
         clearExpenses,
         clearInstallments,
         clearPiggyBanks,
@@ -10060,6 +10759,19 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         updateV23GoalContribution,
         deleteV23GoalContribution,
         withdrawFromV23Goal,
+        investmentPolicy,
+        shieldRecoveryMode,
+        shieldHealth,
+        smartMonthlyRouting,
+        goalRedemptions,
+        pillarTransfers,
+        updateInvestmentPolicy,
+        activateTemporaryFocus,
+        clearTemporaryFocus,
+        executeSmartMonthlyRouting,
+        updateGoalMarketBalance,
+        redeemFromGoal,
+        transferBetweenPillars,
       }}
     >
       {isHydratingCloud ? (

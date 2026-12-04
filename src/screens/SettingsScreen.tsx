@@ -94,6 +94,7 @@ export const SettingsScreen: React.FC = () => {
     swapPartnerColors,
     setMotionPreference,
     clearAllData,
+    purgeAllHouseholdAndUserData,
     triggerCelebration,
     keywordRules,
     addKeywordRule,
@@ -804,7 +805,8 @@ export const SettingsScreen: React.FC = () => {
     setIsClearingData(true);
     setClearErrorMsg(null);
     try {
-      await clearAllData();
+      const executeReset = purgeAllHouseholdAndUserData || clearAllData;
+      await executeReset();
       setShowClearDataModal(false);
       setClearSuccessMsg(
         'Todo o conteúdo atual da conta foi apagado com sucesso! Seus parâmetros e categorizações foram preservados.'

@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, type Firestore } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, setDoc, type Firestore } from 'firebase/firestore';
 import { db } from './firebase';
 import type {
   AllowanceExpense,
@@ -8,11 +8,20 @@ import type {
   CareerCostCadence,
   CareerCostCategory,
   CreditCardConfig,
+  DreamDistributionMode,
   EqualizationTransfer,
+  Goal,
+  GoalContribution,
+  GoalPillar,
+  GoalRedemption,
+  GoalRedemptionDestination,
   HospitalConfig,
   HouseholdConfig,
   HouseholdTransaction,
   InstallmentPlan,
+  InternalPillarTransfer,
+  InvestmentAllocationPolicy,
+  InvestmentPolicyMode,
   MedicalCareerCostItem,
   MedicalCareerStage,
   MedicalShiftRecord,
@@ -33,6 +42,16 @@ import {
   roundMoney,
 } from '../domain/waterfallEngine';
 import {
+  executeGoalRedemption,
+  executeInternalPillarTransfer,
+  recordInvestmentMarkToMarket,
+  type ExecuteGoalRedemptionResult,
+  type ExecuteInternalPillarTransferResult,
+  type MarkToMarketResult,
+  type ShieldHealthResult,
+  type ShieldMetricsResult,
+} from '../domain/shieldEngine';
+import {
   reconcileShiftPayment,
   type ReconcileShiftPaymentParams,
 } from '../utils/shiftReconciliation';
@@ -44,6 +63,7 @@ import type {
 export interface PersistenceWriter {
   getDocData: <T = Record<string, unknown>>(path: string) => Promise<T | null>;
   setDocData: (path: string, data: Record<string, unknown>) => Promise<void>;
+  deleteDocData?: (path: string) => Promise<void>;
 }
 
 export function createFirestoreWriter(firestoreDb: Firestore = db): PersistenceWriter {
@@ -58,6 +78,11 @@ export function createFirestoreWriter(firestoreDb: Firestore = db): PersistenceW
       const segments = path.split('/').filter(Boolean);
       const ref = doc(firestoreDb, segments[0], ...segments.slice(1));
       await setDoc(ref, data);
+    },
+    deleteDocData: async (path: string): Promise<void> => {
+      const segments = path.split('/').filter(Boolean);
+      const ref = doc(firestoreDb, segments[0], ...segments.slice(1));
+      await deleteDoc(ref);
     },
   };
 }
@@ -698,6 +723,14 @@ export function normalizeHouseholdConfigV24(raw: unknown, id?: string): Househol
       .map((t, idx) => normalizeEqualizationTransfer(t, idx));
   }
 
+  const normalizedPolicy = normalizeInvestmentPolicy(r.investmentPolicy);
+  if (normalizedPolicy) {
+    base.investmentPolicy = normalizedPolicy;
+  }
+  if (typeof r.shieldRecoveryMode === 'boolean') {
+    base.shieldRecoveryMode = r.shieldRecoveryMode;
+  }
+
   return base;
 }
 
@@ -945,5 +978,556 @@ export function normalizeRuleProposal(raw: unknown, id?: string): SharedRuleProp
       ? { resolvedAt: typeof r.resolvedAt === 'string' ? r.resolvedAt : null }
       : {}),
     createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+  };
+}
+
+// =============================================================================
+// ETAPA 6 & ETAPA 7 — NORMALIZADORES E PERSISTÊNCIA DOS 3 PILARES (C.1 / D.2)
+// =============================================================================
+
+const VALID_POLICY_MODES = new Set<InvestmentPolicyMode>([
+  'auto_shield_phases',
+  'temporary_focus',
+  'emergency_recovery',
+]);
+
+const VALID_DREAM_MODES = new Set<DreamDistributionMode>([
+  'sequential_priority',
+  'weighted',
+]);
+
+const VALID_PILLARS = new Set<GoalPillar>(['shield', 'dreams', 'wealth']);
+
+const VALID_REDEMPTION_DESTINATIONS = new Set<GoalRedemptionDestination>([
+  'cash_emergency',
+  'dream_purchase',
+  'wealth_redemption',
+]);
+
+export function normalizeInvestmentPolicy(
+  raw: unknown
+): InvestmentAllocationPolicy | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const mode: InvestmentPolicyMode = VALID_POLICY_MODES.has(r.mode as InvestmentPolicyMode)
+    ? (r.mode as InvestmentPolicyMode)
+    : 'auto_shield_phases';
+  const dreamDistributionMode: DreamDistributionMode = VALID_DREAM_MODES.has(
+    r.dreamDistributionMode as DreamDistributionMode
+  )
+    ? (r.dreamDistributionMode as DreamDistributionMode)
+    : 'sequential_priority';
+
+  let customRatios: InvestmentAllocationPolicy['customRatios'] = null;
+  if (r.customRatios && typeof r.customRatios === 'object' && !Array.isArray(r.customRatios)) {
+    const cr = r.customRatios as Record<string, unknown>;
+    customRatios = {
+      shield: clampRate(Number(cr.shield) || 0),
+      dreams: clampRate(Number(cr.dreams) || 0),
+      wealth: clampRate(Number(cr.wealth) || 0),
+    };
+  }
+
+  return {
+    mode,
+    dreamDistributionMode,
+    temporaryFocusGoalId:
+      typeof r.temporaryFocusGoalId === 'string' && r.temporaryFocusGoalId.trim()
+        ? r.temporaryFocusGoalId.trim().slice(0, 128)
+        : null,
+    temporaryFocusRatio:
+      typeof r.temporaryFocusRatio === 'number' && Number.isFinite(r.temporaryFocusRatio)
+        ? clampRate(r.temporaryFocusRatio, 0.1, 1)
+        : null,
+    temporaryFocusReason:
+      typeof r.temporaryFocusReason === 'string' && r.temporaryFocusReason.trim()
+        ? r.temporaryFocusReason.trim().slice(0, 300)
+        : null,
+    ...(customRatios !== null ? { customRatios } : {}),
+    updatedAt:
+      typeof r.updatedAt === 'string' && r.updatedAt.trim()
+        ? r.updatedAt.trim().slice(0, 64)
+        : new Date().toISOString(),
+  };
+}
+
+export function normalizeGoalV24(raw: unknown, id?: string): Goal {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const pillar: GoalPillar = VALID_PILLARS.has(r.pillar as GoalPillar)
+    ? (r.pillar as GoalPillar)
+    : 'dreams';
+  const targetAmount = roundMoney(Math.max(1, Number(r.targetAmount) || 1));
+  const currentAmount = roundMoney(Math.max(0, Number(r.currentAmount) || 0));
+  const principal =
+    typeof r.totalPrincipalContributed === 'number' &&
+    Number.isFinite(r.totalPrincipalContributed) &&
+    r.totalPrincipalContributed >= 0
+      ? roundMoney(r.totalPrincipalContributed)
+      : currentAmount;
+  const yieldEarned =
+    typeof r.totalYieldEarned === 'number' && Number.isFinite(r.totalYieldEarned)
+      ? roundMoney(r.totalYieldEarned)
+      : roundMoney(currentAmount - principal);
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    title:
+      typeof r.title === 'string' && r.title.trim()
+        ? r.title.trim().slice(0, 160)
+        : 'Objetivo',
+    pillar,
+    targetAmount,
+    currentAmount,
+    deadline: typeof r.deadline === 'string' && r.deadline.trim() ? r.deadline.trim() : null,
+    autoAllocateWeight:
+      typeof r.autoAllocateWeight === 'number' && Number.isFinite(r.autoAllocateWeight)
+        ? Math.max(0, Math.min(1000, r.autoAllocateWeight))
+        : 25,
+    ...(typeof r.isSystemVault === 'boolean' ? { isSystemVault: r.isSystemVault } : {}),
+    totalPrincipalContributed: principal,
+    totalYieldEarned: yieldEarned,
+    ...(typeof r.priorityOrder === 'number' && Number.isFinite(r.priorityOrder) && r.priorityOrder >= 0
+      ? { priorityOrder: Math.trunc(r.priorityOrder) }
+      : {}),
+    ...(r.lastMarkToMarketAt !== undefined
+      ? {
+          lastMarkToMarketAt:
+            typeof r.lastMarkToMarketAt === 'string' && r.lastMarkToMarketAt.trim()
+              ? r.lastMarkToMarketAt.trim()
+              : null,
+        }
+      : {}),
+  };
+}
+
+export function normalizeGoalRedemption(raw: unknown, id?: string): GoalRedemption {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const pillar: GoalPillar = VALID_PILLARS.has(r.pillar as GoalPillar)
+    ? (r.pillar as GoalPillar)
+    : 'shield';
+  const destination: GoalRedemptionDestination = VALID_REDEMPTION_DESTINATIONS.has(
+    r.destination as GoalRedemptionDestination
+  )
+    ? (r.destination as GoalRedemptionDestination)
+    : 'cash_emergency';
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    goalId: typeof r.goalId === 'string' ? r.goalId.trim() : '',
+    pillar,
+    amount: Math.max(0, roundMoney(Number(r.amount) || 0)),
+    reason: typeof r.reason === 'string' ? r.reason.trim().slice(0, 300) : '',
+    destination,
+    isEmergencyFloorBreach: Boolean(r.isEmergencyFloorBreach),
+    ...(typeof r.opportunityCost30y === 'number' && Number.isFinite(r.opportunityCost30y)
+      ? { opportunityCost30y: Math.max(0, roundMoney(r.opportunityCost30y)) }
+      : {}),
+    redeemedByUid: typeof r.redeemedByUid === 'string' ? r.redeemedByUid.trim() : '',
+    date: typeof r.date === 'string' ? r.date : '',
+    cycleId: typeof r.cycleId === 'string' ? r.cycleId : '',
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+  };
+}
+
+export function normalizeInternalPillarTransfer(
+  raw: unknown,
+  id?: string
+): InternalPillarTransfer {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const fromPillar: GoalPillar = VALID_PILLARS.has(r.fromPillar as GoalPillar)
+    ? (r.fromPillar as GoalPillar)
+    : 'shield';
+  const toPillar: GoalPillar = VALID_PILLARS.has(r.toPillar as GoalPillar)
+    ? (r.toPillar as GoalPillar)
+    : 'dreams';
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    fromGoalId: typeof r.fromGoalId === 'string' ? r.fromGoalId.trim() : '',
+    toGoalId: typeof r.toGoalId === 'string' ? r.toGoalId.trim() : '',
+    fromPillar,
+    toPillar,
+    amount: Math.max(0, roundMoney(Number(r.amount) || 0)),
+    ...(r.reason !== undefined
+      ? { reason: typeof r.reason === 'string' ? r.reason.trim().slice(0, 300) : null }
+      : {}),
+    transferredByUid: typeof r.transferredByUid === 'string' ? r.transferredByUid.trim() : '',
+    date: typeof r.date === 'string' ? r.date : '',
+    cycleId: typeof r.cycleId === 'string' ? r.cycleId : '',
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+  };
+}
+
+export function clearV23LocalStorageCache(uid?: string | null): void {
+  if (typeof localStorage === 'undefined') return;
+  const candidateKeys = new Set<string>([
+    'junto_v23_workspace_v1:local',
+    'junto_v23_workspace_v1:guest-default-user',
+    ...(uid ? [`junto_v23_workspace_v1:${uid}`] : []),
+  ]);
+
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('junto_v23_workspace_v1:')) {
+        if (!uid || k.endsWith(`:${uid}`) || k.endsWith(':local') || k.endsWith(':guest-default-user')) {
+          candidateKeys.add(k);
+        }
+      }
+    }
+    for (const key of candidateKeys) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function serializeGoalDocRecord(goal: Goal): Record<string, unknown> {
+  const currentAmount = roundMoney(Math.max(0, goal.currentAmount || 0));
+  const principal = roundMoney(Math.max(0, goal.totalPrincipalContributed ?? currentAmount));
+  const yieldEarned = roundMoney(goal.totalYieldEarned ?? currentAmount - principal);
+  return {
+    title: goal.title.slice(0, 160),
+    pillar: goal.pillar,
+    targetAmount: roundMoney(Math.max(1, goal.targetAmount)),
+    currentAmount,
+    deadline: goal.deadline ?? null,
+    autoAllocateWeight: Number.isFinite(goal.autoAllocateWeight) ? goal.autoAllocateWeight : 25,
+    ...(typeof goal.isSystemVault === 'boolean' ? { isSystemVault: goal.isSystemVault } : {}),
+    totalPrincipalContributed: principal,
+    totalYieldEarned: yieldEarned,
+    ...(goal.priorityOrder !== undefined ? { priorityOrder: goal.priorityOrder } : {}),
+    ...(goal.lastMarkToMarketAt !== undefined
+      ? { lastMarkToMarketAt: goal.lastMarkToMarketAt ?? null }
+      : {}),
+  };
+}
+
+export async function updateGoalContribution(params: {
+  householdId: string;
+  contribId: string;
+  previousContrib: GoalContribution;
+  nextContrib: Omit<GoalContribution, 'id'>;
+  oldGoal?: Goal | null;
+  newGoal?: Goal | null;
+  writer?: PersistenceWriter;
+}): Promise<{ writtenPaths: string[] }> {
+  const writer = params.writer ?? createFirestoreWriter();
+  const hid = params.householdId.trim();
+  const writtenPaths: string[] = [];
+
+  const contribPath = `households/${hid}/goal_contributions/${params.contribId}`;
+  await writer.setDocData(contribPath, {
+    goalId: params.nextContrib.goalId,
+    amount: roundMoney(params.nextContrib.amount),
+    source: params.nextContrib.source,
+    contributorUid: params.nextContrib.contributorUid ?? null,
+    date: params.nextContrib.date,
+    cycleId: params.nextContrib.cycleId,
+  });
+  writtenPaths.push(contribPath);
+
+  if (params.oldGoal?.id && params.newGoal?.id && params.oldGoal.id !== params.newGoal.id) {
+    const oldNextAmount = roundMoney(Math.max(0, (params.oldGoal.currentAmount || 0) - params.previousContrib.amount));
+    const oldNextPrincipal = roundMoney(
+      Math.max(0, (params.oldGoal.totalPrincipalContributed ?? params.oldGoal.currentAmount ?? 0) - params.previousContrib.amount)
+    );
+    const oldPath = `households/${hid}/goals/${params.oldGoal.id}`;
+    await writer.setDocData(
+      oldPath,
+      serializeGoalDocRecord({
+        ...params.oldGoal,
+        currentAmount: oldNextAmount,
+        totalPrincipalContributed: oldNextPrincipal,
+        totalYieldEarned: roundMoney(oldNextAmount - oldNextPrincipal),
+      })
+    );
+    writtenPaths.push(oldPath);
+
+    const newNextAmount = roundMoney(Math.max(0, (params.newGoal.currentAmount || 0) + params.nextContrib.amount));
+    const newNextPrincipal = roundMoney(
+      Math.max(0, (params.newGoal.totalPrincipalContributed ?? params.newGoal.currentAmount ?? 0) + params.nextContrib.amount)
+    );
+    const newPath = `households/${hid}/goals/${params.newGoal.id}`;
+    await writer.setDocData(
+      newPath,
+      serializeGoalDocRecord({
+        ...params.newGoal,
+        currentAmount: newNextAmount,
+        totalPrincipalContributed: newNextPrincipal,
+        totalYieldEarned: roundMoney(newNextAmount - newNextPrincipal),
+      })
+    );
+    writtenPaths.push(newPath);
+  } else {
+    const targetGoal = params.newGoal || params.oldGoal;
+    if (targetGoal?.id) {
+      const delta = roundMoney(params.nextContrib.amount - params.previousContrib.amount);
+      const nextAmount = roundMoney(Math.max(0, (targetGoal.currentAmount || 0) + delta));
+      const nextPrincipal = roundMoney(
+        Math.max(0, (targetGoal.totalPrincipalContributed ?? targetGoal.currentAmount ?? 0) + delta)
+      );
+      const goalPath = `households/${hid}/goals/${targetGoal.id}`;
+      await writer.setDocData(
+        goalPath,
+        serializeGoalDocRecord({
+          ...targetGoal,
+          currentAmount: nextAmount,
+          totalPrincipalContributed: nextPrincipal,
+          totalYieldEarned: roundMoney(nextAmount - nextPrincipal),
+        })
+      );
+      writtenPaths.push(goalPath);
+    }
+  }
+
+  return { writtenPaths };
+}
+
+export async function deleteGoalContribution(params: {
+  householdId: string;
+  contribId: string;
+  contrib: GoalContribution;
+  goal?: Goal | null;
+  writer?: PersistenceWriter;
+}): Promise<{ writtenPaths: string[] }> {
+  const writer = params.writer ?? createFirestoreWriter();
+  const hid = params.householdId.trim();
+  const writtenPaths: string[] = [];
+
+  const contribPath = `households/${hid}/goal_contributions/${params.contribId}`;
+  if (writer.deleteDocData) {
+    await writer.deleteDocData(contribPath);
+  }
+  writtenPaths.push(contribPath);
+
+  if (params.goal?.id) {
+    const nextAmount = roundMoney(Math.max(0, (params.goal.currentAmount || 0) - params.contrib.amount));
+    const nextPrincipal = roundMoney(
+      Math.max(0, (params.goal.totalPrincipalContributed ?? params.goal.currentAmount ?? 0) - params.contrib.amount)
+    );
+    const goalPath = `households/${hid}/goals/${params.goal.id}`;
+    await writer.setDocData(
+      goalPath,
+      serializeGoalDocRecord({
+        ...params.goal,
+        currentAmount: nextAmount,
+        totalPrincipalContributed: nextPrincipal,
+        totalYieldEarned: roundMoney(nextAmount - nextPrincipal),
+      })
+    );
+    writtenPaths.push(goalPath);
+  }
+
+  return { writtenPaths };
+}
+
+export async function saveInvestmentAllocationPolicy(params: {
+  householdId: string;
+  householdConfig: HouseholdConfig;
+  policy: InvestmentAllocationPolicy;
+  shieldRecoveryMode?: boolean;
+  writer?: PersistenceWriter;
+}): Promise<{ writtenPaths: string[]; updatedConfig: HouseholdConfig }> {
+  const writer = params.writer ?? createFirestoreWriter();
+  const hid = params.householdId.trim();
+  const normalizedPolicy = normalizeInvestmentPolicy(params.policy) || {
+    mode: 'auto_shield_phases',
+    dreamDistributionMode: 'sequential_priority',
+    updatedAt: new Date().toISOString(),
+  };
+  const nextRecovery =
+    params.shieldRecoveryMode !== undefined
+      ? params.shieldRecoveryMode
+      : params.householdConfig.shieldRecoveryMode ?? false;
+
+  const updatedConfig: HouseholdConfig = {
+    ...resolveHouseholdConfig(params.householdConfig),
+    id: hid,
+    investmentPolicy: normalizedPolicy,
+    shieldRecoveryMode: nextRecovery,
+  };
+
+  const hhPath = `households/${hid}`;
+  await writer.setDocData(hhPath, {
+    ...updatedConfig,
+  });
+
+  return {
+    writtenPaths: [hhPath],
+    updatedConfig,
+  };
+}
+
+export async function recordMarkToMarketBalance(params: {
+  householdId: string;
+  goal: Goal;
+  newMarketBalance: number;
+  date?: string;
+  writer?: PersistenceWriter;
+}): Promise<MarkToMarketResult & { writtenPaths: string[] }> {
+  const writer = params.writer ?? createFirestoreWriter();
+  const hid = params.householdId.trim();
+  const goalId = params.goal.id;
+  if (!goalId) throw new Error('ID do cofre/objetivo obrigatório para marcação a mercado.');
+
+  const result = recordInvestmentMarkToMarket(params.goal, params.newMarketBalance, params.date);
+  const goalPath = `households/${hid}/goals/${goalId}`;
+  await writer.setDocData(goalPath, serializeGoalDocRecord(result.updatedGoal));
+
+  return {
+    ...result,
+    writtenPaths: [goalPath],
+  };
+}
+
+export async function recordGoalRedemption(params: {
+  householdId: string;
+  goal: Goal;
+  amount: number;
+  reason: string;
+  destination?: GoalRedemptionDestination;
+  redeemedByUid: string;
+  date: string;
+  cycleId: string;
+  shieldMetrics?: ShieldMetricsResult | ShieldHealthResult;
+  confirmedEmergency?: boolean;
+  householdConfig?: HouseholdConfig;
+  redemptionId?: string;
+  writer?: PersistenceWriter;
+}): Promise<ExecuteGoalRedemptionResult & { redemptionId: string; writtenPaths: string[] }> {
+  const writer = params.writer ?? createFirestoreWriter();
+  const hid = params.householdId.trim();
+  const goalId = params.goal.id;
+  if (!goalId) throw new Error('ID do cofre/objetivo obrigatório para resgate.');
+
+  const result = executeGoalRedemption({
+    goal: params.goal,
+    amount: params.amount,
+    reason: params.reason,
+    destination: params.destination,
+    redeemedByUid: params.redeemedByUid,
+    date: params.date,
+    cycleId: params.cycleId,
+    shieldMetrics: params.shieldMetrics,
+    confirmedEmergency: params.confirmedEmergency,
+  });
+
+  const redemptionId =
+    params.redemptionId || `redeem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const goalPath = `households/${hid}/goals/${goalId}`;
+  const redemptionPath = `households/${hid}/goal_redemptions/${redemptionId}`;
+  const writtenPaths: string[] = [];
+
+  await writer.setDocData(goalPath, serializeGoalDocRecord(result.updatedGoal));
+  writtenPaths.push(goalPath);
+
+  const r = result.redemptionRecord;
+  await writer.setDocData(redemptionPath, {
+    goalId: r.goalId,
+    pillar: r.pillar,
+    amount: r.amount,
+    reason: r.reason,
+    destination: r.destination,
+    isEmergencyFloorBreach: r.isEmergencyFloorBreach,
+    ...(r.opportunityCost30y !== undefined ? { opportunityCost30y: r.opportunityCost30y } : {}),
+    redeemedByUid: r.redeemedByUid,
+    date: r.date,
+    cycleId: r.cycleId,
+    createdAt: r.createdAt,
+  });
+  writtenPaths.push(redemptionPath);
+
+  if (result.triggerShieldRecoveryMode && params.householdConfig) {
+    const hhPath = `households/${hid}`;
+    const resolved = resolveHouseholdConfig(params.householdConfig);
+    await writer.setDocData(hhPath, {
+      ...resolved,
+      id: hid,
+      shieldRecoveryMode: true,
+      investmentPolicy: {
+        mode: 'emergency_recovery',
+        dreamDistributionMode:
+          resolved.investmentPolicy?.dreamDistributionMode ?? 'sequential_priority',
+        temporaryFocusGoalId: null,
+        temporaryFocusRatio: null,
+        temporaryFocusReason: null,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    writtenPaths.push(hhPath);
+  }
+
+  return {
+    ...result,
+    redemptionId,
+    writtenPaths,
+  };
+}
+
+export async function recordInternalPillarTransfer(params: {
+  householdId: string;
+  fromGoal: Goal;
+  toGoal: Goal;
+  amount: number;
+  reason?: string;
+  transferredByUid: string;
+  date: string;
+  cycleId: string;
+  shieldMetrics?: ShieldMetricsResult | ShieldHealthResult;
+  confirmedBelowFloor?: boolean;
+  transferId?: string;
+  writer?: PersistenceWriter;
+}): Promise<ExecuteInternalPillarTransferResult & { transferId: string; writtenPaths: string[] }> {
+  const writer = params.writer ?? createFirestoreWriter();
+  const hid = params.householdId.trim();
+  const fromId = params.fromGoal.id;
+  const toId = params.toGoal.id;
+  if (!fromId || !toId) {
+    throw new Error('IDs de origem e destino obrigatórios para remanejamento.');
+  }
+
+  const result = executeInternalPillarTransfer({
+    fromGoal: params.fromGoal,
+    toGoal: params.toGoal,
+    amount: params.amount,
+    reason: params.reason,
+    transferredByUid: params.transferredByUid,
+    date: params.date,
+    cycleId: params.cycleId,
+    shieldMetrics: params.shieldMetrics,
+    confirmedBelowFloor: params.confirmedBelowFloor,
+  });
+
+  const transferId =
+    params.transferId || `ptrans_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const fromPath = `households/${hid}/goals/${fromId}`;
+  const toPath = `households/${hid}/goals/${toId}`;
+  const transferPath = `households/${hid}/pillar_transfers/${transferId}`;
+
+  await writer.setDocData(fromPath, serializeGoalDocRecord(result.updatedFromGoal));
+  await writer.setDocData(toPath, serializeGoalDocRecord(result.updatedToGoal));
+  const t = result.transferRecord;
+  await writer.setDocData(transferPath, {
+    fromGoalId: t.fromGoalId,
+    toGoalId: t.toGoalId,
+    fromPillar: t.fromPillar,
+    toPillar: t.toPillar,
+    amount: t.amount,
+    ...(t.reason !== undefined ? { reason: t.reason } : {}),
+    transferredByUid: t.transferredByUid,
+    date: t.date,
+    cycleId: t.cycleId,
+    createdAt: t.createdAt,
+  });
+
+  return {
+    ...result,
+    transferId,
+    writtenPaths: [fromPath, toPath, transferPath],
   };
 }

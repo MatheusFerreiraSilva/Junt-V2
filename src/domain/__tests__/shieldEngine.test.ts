@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SYSTEM_SHIELD_VAULT_ID,
+  SYSTEM_WEALTH_VAULT_ID,
+  calculateShieldHealth,
   calculateShieldMetrics,
+  calculateSmartMonthlyRouting,
+  ensureSystemPillarVaults,
+  executeGoalRedemption,
+  executeInternalPillarTransfer,
+  projectWealthCompoundCurve,
+  recordInvestmentMarkToMarket,
   routeMonthlyInvestments,
   simulateBigPurchase,
 } from '../shieldEngine';
@@ -245,5 +254,378 @@ describe('shieldEngine (Protocolos C.0 e C.1)', () => {
     expect(
       carRed.violations.some((v) => v.code === 'INSTALLMENT_CAP_EXCEEDED')
     ).toBe(true);
+  });
+});
+
+describe('shieldEngine v2 (Etapa 7 — Motor Trifásico dos 3 Pilares)', () => {
+  it('1. ensureSystemPillarVaults provisiona vault_shield e vault_wealth e consolida escudo legado sem perder saldo', () => {
+    const emptyProvisioned = ensureSystemPillarVaults([], { defaultShieldTarget: 80000 });
+    expect(emptyProvisioned.map((g) => g.id)).toEqual([
+      SYSTEM_SHIELD_VAULT_ID,
+      SYSTEM_WEALTH_VAULT_ID,
+    ]);
+    expect(emptyProvisioned[0].isSystemVault).toBe(true);
+    expect(emptyProvisioned[0].targetAmount).toBe(80000);
+    expect(emptyProvisioned[1].isSystemVault).toBe(true);
+
+    const legacyProvisioned = ensureSystemPillarVaults([
+      {
+        id: 'goal_escudo_principal',
+        title: 'Escudo Antigo',
+        pillar: 'shield',
+        targetAmount: 60000,
+        currentAmount: 25000,
+        totalPrincipalContributed: 23000,
+        totalYieldEarned: 2000,
+        autoAllocateWeight: 50,
+      },
+      {
+        id: 'dream_carro',
+        title: 'Carro',
+        pillar: 'dreams',
+        targetAmount: 70000,
+        currentAmount: 10000,
+        autoAllocateWeight: 30,
+      },
+    ]);
+
+    const shieldVault = legacyProvisioned.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID);
+    const dreamGoal = legacyProvisioned.find((g) => g.id === 'dream_carro');
+    const wealthVault = legacyProvisioned.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID);
+
+    expect(shieldVault?.currentAmount).toBe(25000);
+    expect(shieldVault?.totalPrincipalContributed).toBe(23000);
+    expect(shieldVault?.totalYieldEarned).toBe(2000);
+    expect(dreamGoal?.priorityOrder).toBe(1);
+    expect(wealthVault?.isSystemVault).toBe(true);
+  });
+
+  it('2. Fase 1 (< 4m): envia 100% para o Escudo (0% Sonhos / 0% Riqueza)', () => {
+    const goals = ensureSystemPillarVaults([
+      {
+        id: 'dream-1',
+        title: 'Viagem',
+        pillar: 'dreams',
+        targetAmount: 20000,
+        currentAmount: 5000,
+        autoAllocateWeight: 50,
+      },
+    ]);
+    const health = calculateShieldHealth(15000, 10000, 4, 10); // 1.5m < 4m
+    expect(health.phase).toBe('emergency_floor_building');
+    expect(health.isBelowEmergencyFloor).toBe(true);
+
+    const routing = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals,
+      shieldHealth: health,
+    });
+    expect(routing.phase).toBe('emergency_floor_building');
+    expect(routing.byPillar).toEqual({ shield: 4000, dreams: 0, wealth: 0 });
+  });
+
+  it('3. Fase 2 (4m–10m): 50/25/25 com Sonhos ativos e fallback automático 75/0/25 sem Sonhos', () => {
+    const health = calculateShieldHealth(60000, 10000, 4, 10); // 6m
+    expect(health.phase).toBe('shield_building');
+
+    const withDreams = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals: ensureSystemPillarVaults([
+        {
+          id: 'dream-1',
+          title: 'Carro',
+          pillar: 'dreams',
+          targetAmount: 80000,
+          currentAmount: 10000,
+          autoAllocateWeight: 50,
+        },
+      ]),
+      shieldHealth: health,
+    });
+    expect(withDreams.usedDreamsFallback).toBe(false);
+    expect(withDreams.byPillar).toEqual({ shield: 2000, dreams: 1000, wealth: 1000 });
+
+    const withoutDreams = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals: ensureSystemPillarVaults([]),
+      shieldHealth: health,
+    });
+    expect(withoutDreams.usedDreamsFallback).toBe(true);
+    expect(withoutDreams.byPillar).toEqual({ shield: 3000, dreams: 0, wealth: 1000 });
+  });
+
+  it('4. Fase 3 (>= 10m): 0/75/25 com Sonhos ativos e fallback automático 0/0/100 sem Sonhos', () => {
+    const health = calculateShieldHealth(100000, 10000, 4, 10); // 10m
+    expect(health.phase).toBe('shield_complete_wealth_focus');
+    expect(health.isTankFull).toBe(true);
+
+    const withDreams = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals: ensureSystemPillarVaults([
+        {
+          id: 'dream-1',
+          title: 'Entrada Apto',
+          pillar: 'dreams',
+          targetAmount: 150000,
+          currentAmount: 20000,
+          autoAllocateWeight: 50,
+        },
+      ]),
+      shieldHealth: health,
+    });
+    expect(withDreams.usedDreamsFallback).toBe(false);
+    expect(withDreams.byPillar).toEqual({ shield: 0, dreams: 3000, wealth: 1000 });
+
+    const withoutDreams = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals: ensureSystemPillarVaults([]),
+      shieldHealth: health,
+    });
+    expect(withoutDreams.usedDreamsFallback).toBe(true);
+    expect(withoutDreams.byPillar).toEqual({ shield: 0, dreams: 0, wealth: 4000 });
+  });
+
+  it('5. Sub-distribuição de Sonhos: sequencial por prioridade com spillover vs. ponderada', () => {
+    const health = calculateShieldHealth(100000, 10000, 4, 10); // 75% Dreams -> R$ 3.000 de R$ 4.000
+    const goals = ensureSystemPillarVaults([
+      {
+        id: 'dream-a',
+        title: 'Notebook',
+        pillar: 'dreams',
+        targetAmount: 10000,
+        currentAmount: 9000, // Faltam só R$ 1.000!
+        priorityOrder: 1,
+        autoAllocateWeight: 1,
+      },
+      {
+        id: 'dream-b',
+        title: 'Viagem Itália',
+        pillar: 'dreams',
+        targetAmount: 30000,
+        currentAmount: 0,
+        priorityOrder: 2,
+        autoAllocateWeight: 3,
+      },
+    ]);
+
+    const seq = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals,
+      shieldHealth: health,
+      policy: {
+        mode: 'auto_shield_phases',
+        dreamDistributionMode: 'sequential_priority',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+
+    expect(seq.goalAllocations.find((g) => g.goalId === 'dream-a')?.amount).toBe(1000);
+    expect(seq.goalAllocations.find((g) => g.goalId === 'dream-b')?.amount).toBe(2000);
+    expect(seq.byPillar.wealth).toBe(1000);
+
+    const weighted = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals,
+      shieldHealth: health,
+      policy: {
+        mode: 'auto_shield_phases',
+        dreamDistributionMode: 'weighted',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    // Pesos 1:3 sobre 3000 = 750 para dream-a e 2250 para dream-b
+    expect(weighted.goalAllocations.find((g) => g.goalId === 'dream-a')?.amount).toBe(750);
+    expect(weighted.goalAllocations.find((g) => g.goalId === 'dream-b')?.amount).toBe(2250);
+  });
+
+  it('6. Modo Foco Temporário: completa meta, sugere retorno ao automático e é bloqueado abaixo de 4m', () => {
+    const healthyShield = calculateShieldHealth(60000, 10000, 4, 10);
+    const goals = ensureSystemPillarVaults([
+      {
+        id: 'dream-focus',
+        title: 'Casamento',
+        pillar: 'dreams',
+        targetAmount: 20000,
+        currentAmount: 18500, // Faltam 1.500
+        autoAllocateWeight: 50,
+      },
+    ]);
+
+    const focused = calculateSmartMonthlyRouting({
+      investableAmount: 4000, // 75% desejado = 3.000, limitado a 1.500 que faltam; restante 2.500 -> Wealth
+      goals,
+      shieldHealth: healthyShield,
+      policy: {
+        mode: 'temporary_focus',
+        dreamDistributionMode: 'sequential_priority',
+        temporaryFocusGoalId: 'dream-focus',
+        temporaryFocusRatio: 0.75,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+
+    expect(focused.appliedMode).toBe('temporary_focus');
+    expect(focused.goalAllocations.find((g) => g.goalId === 'dream-focus')?.amount).toBe(1500);
+    expect(focused.goalAllocations.find((g) => g.goalId === SYSTEM_WEALTH_VAULT_ID)?.amount).toBe(2500);
+    expect(focused.temporaryFocusAutoCompleted).toBe(true);
+    expect(focused.suggestedNextPolicy?.mode).toBe('auto_shield_phases');
+
+    // Abaixo de 4m: recovery sobrescreve Modo Foco
+    const criticalShield = calculateShieldHealth(25000, 10000, 4, 10);
+    const blockedByEmergency = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals,
+      shieldHealth: criticalShield,
+      policy: {
+        mode: 'temporary_focus',
+        dreamDistributionMode: 'sequential_priority',
+        temporaryFocusGoalId: 'dream-focus',
+        temporaryFocusRatio: 0.75,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    expect(blockedByEmergency.appliedMode).toBe('emergency_recovery');
+    expect(blockedByEmergency.byPillar).toEqual({ shield: 4000, dreams: 0, wealth: 0 });
+  });
+
+  it('7. recordInvestmentMarkToMarket separa principal aportado e juros acumulados reais', () => {
+    const goal: Goal = {
+      id: SYSTEM_WEALTH_VAULT_ID,
+      title: 'Riqueza',
+      pillar: 'wealth',
+      targetAmount: 1000000,
+      currentAmount: 50000,
+      totalPrincipalContributed: 50000,
+      totalYieldEarned: 0,
+      autoAllocateWeight: 25,
+    };
+
+    const mtm = recordInvestmentMarkToMarket(goal, 54250, '2026-12-04T12:00:00.000Z');
+    expect(mtm.principal).toBe(50000);
+    expect(mtm.yieldEarned).toBe(4250);
+    expect(mtm.yieldDelta).toBe(4250);
+    expect(mtm.updatedGoal.currentAmount).toBe(54250);
+    expect(mtm.updatedGoal.totalPrincipalContributed).toBe(50000);
+    expect(mtm.updatedGoal.totalYieldEarned).toBe(4250);
+  });
+
+  it('8. executeGoalRedemption exige confirmação ao perfurar chão de 4m, dispara recovery e calcula custo 30a', () => {
+    const shieldVault: Goal = {
+      id: SYSTEM_SHIELD_VAULT_ID,
+      title: 'Escudo',
+      pillar: 'shield',
+      targetAmount: 100000,
+      currentAmount: 45000, // Chão 4m = 40.000
+      totalPrincipalContributed: 42000,
+      totalYieldEarned: 3000,
+      autoAllocateWeight: 50,
+    };
+    const health = calculateShieldHealth(45000, 10000, 4, 10);
+
+    expect(() =>
+      executeGoalRedemption({
+        goal: shieldVault,
+        amount: 10000, // Cairia para 35.000 < 40.000
+        reason: 'Emergência médica',
+        shieldMetrics: health,
+        confirmedEmergency: false,
+        redeemedByUid: 'uid-a',
+        date: '2026-12-04',
+        cycleId: '2026_12',
+      })
+    ).toThrow(/Chão Intocável/i);
+
+    const confirmed = executeGoalRedemption({
+      goal: shieldVault,
+      amount: 10000,
+      reason: 'Emergência médica',
+      shieldMetrics: health,
+      confirmedEmergency: true,
+      redeemedByUid: 'uid-a',
+      date: '2026-12-04',
+      cycleId: '2026_12',
+    });
+
+    expect(confirmed.isEmergencyFloorBreach).toBe(true);
+    expect(confirmed.triggerShieldRecoveryMode).toBe(true);
+    expect(confirmed.freeCashInAccountImpact).toBe(0);
+    expect(confirmed.updatedGoal.currentAmount).toBe(35000);
+    expect(confirmed.opportunityCost30y).toBeCloseTo(10000 * Math.pow(1.08, 30), 2);
+  });
+
+  it('9. executeInternalPillarTransfer conserva totais sem afetar Livre na Conta e projectWealthCompoundCurve projeta 10/20/30/50 anos', () => {
+    const shieldVault: Goal = {
+      id: SYSTEM_SHIELD_VAULT_ID,
+      title: 'Escudo',
+      pillar: 'shield',
+      targetAmount: 100000,
+      currentAmount: 65000,
+      totalPrincipalContributed: 60000,
+      totalYieldEarned: 5000,
+      autoAllocateWeight: 50,
+    };
+    const wealthVault: Goal = {
+      id: SYSTEM_WEALTH_VAULT_ID,
+      title: 'Riqueza',
+      pillar: 'wealth',
+      targetAmount: 1000000,
+      currentAmount: 30000,
+      totalPrincipalContributed: 25000,
+      totalYieldEarned: 5000,
+      autoAllocateWeight: 25,
+    };
+    const health = calculateShieldHealth(65000, 10000, 4, 10);
+
+    // Bloqueia se perfurar chão 4m (65k - 30k = 35k < 40k)
+    expect(() =>
+      executeInternalPillarTransfer({
+        fromGoal: shieldVault,
+        toGoal: wealthVault,
+        amount: 30000,
+        transferredByUid: 'uid-a',
+        date: '2026-12-04',
+        cycleId: '2026_12',
+        shieldMetrics: health,
+      })
+    ).toThrow(/Chão Intocável/i);
+
+    const transfer = executeInternalPillarTransfer({
+      fromGoal: shieldVault,
+      toGoal: wealthVault,
+      amount: 15000,
+      reason: 'Realocação estratégica de gordura',
+      transferredByUid: 'uid-a',
+      date: '2026-12-04',
+      cycleId: '2026_12',
+      shieldMetrics: health,
+    });
+
+    expect(transfer.freeCashImpact).toBe(0);
+    expect(transfer.updatedFromGoal.currentAmount).toBe(50000);
+    expect(transfer.updatedToGoal.currentAmount).toBe(45000);
+    expect(
+      transfer.updatedFromGoal.currentAmount + transfer.updatedToGoal.currentAmount
+    ).toBe(shieldVault.currentAmount + wealthVault.currentAmount);
+    expect(
+      (transfer.updatedFromGoal.totalPrincipalContributed ?? 0) +
+        (transfer.updatedToGoal.totalPrincipalContributed ?? 0)
+    ).toBe(
+      (shieldVault.totalPrincipalContributed ?? 0) +
+        (wealthVault.totalPrincipalContributed ?? 0)
+    );
+
+    const curve = projectWealthCompoundCurve({
+      initialBalance: 45000,
+      initialPrincipal: 40000,
+      monthlyContribution: 2500,
+    });
+    expect(curve.milestones[10].principalAccumulated).toBe(40000 + 2500 * 120);
+    expect(curve.milestones[10].totalBalance).toBeGreaterThan(
+      curve.milestones[10].principalAccumulated
+    );
+    expect(curve.milestones[30].interestEarned).toBeGreaterThan(
+      curve.milestones[30].principalAccumulated
+    );
+    expect(curve.milestones[50].passiveMonthlyIncomeEstimate).toBeGreaterThan(50000);
   });
 });

@@ -21,9 +21,12 @@ import type {
   BudgetCycle,
   Goal,
   GoalContribution,
+  GoalRedemption,
   HouseholdConfig,
   HouseholdTransaction,
   InstallmentPlan,
+  InternalPillarTransfer,
+  InvestmentAllocationPolicy,
   MedicalCareerCostItem,
   MedicalShiftRecord,
   SharedAllowanceExpense,
@@ -34,9 +37,13 @@ import type {
 import { resolveHouseholdConfig, roundMoney } from '../domain/waterfallEngine';
 import {
   normalizeCareerCostItem,
+  normalizeGoalRedemption,
+  normalizeGoalV24,
   normalizeHouseholdConfigV24,
   normalizeHouseholdTransactionV24,
   normalizeInstallmentPlanV24,
+  normalizeInternalPillarTransfer,
+  normalizeInvestmentPolicy,
   normalizeMedicalShiftV24,
   normalizeRuleProposal,
 } from './v23Persistence';
@@ -153,6 +160,12 @@ function serializeHouseholdPayload(
     ...(resolved.equalizationTransfers !== undefined
       ? { equalizationTransfers: resolved.equalizationTransfers.slice(0, 200) }
       : {}),
+    ...(resolved.investmentPolicy !== undefined
+      ? { investmentPolicy: normalizeInvestmentPolicy(resolved.investmentPolicy) ?? null }
+      : {}),
+    ...(typeof resolved.shieldRecoveryMode === 'boolean'
+      ? { shieldRecoveryMode: resolved.shieldRecoveryMode }
+      : {}),
   };
 }
 
@@ -217,6 +230,8 @@ export interface HouseholdWorkspaceSnapshotCallbacks {
   onMedicalShifts?: (shifts: MedicalShiftRecord[]) => void;
   onGoals?: (goals: Goal[]) => void;
   onGoalContributions?: (contributions: GoalContribution[]) => void;
+  onGoalRedemptions?: (redemptions: GoalRedemption[]) => void;
+  onPillarTransfers?: (transfers: InternalPillarTransfer[]) => void;
   onCareerCosts?: (costs: MedicalCareerCostItem[]) => void;
   onRuleProposals?: (proposals: SharedRuleProposal[]) => void;
   onMyAllowanceWallets?: (wallets: Record<string, AllowanceWallet>) => void;
@@ -341,10 +356,7 @@ export function subscribeHouseholdWorkspace(
       onSnapshot(
         collection(firestore, goalsPath),
         (snap) => {
-          const items: Goal[] = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<Goal, 'id'>),
-          }));
+          const items: Goal[] = snap.docs.map((d) => normalizeGoalV24(d.data(), d.id));
           callbacks.onGoals?.(items);
         },
         (err) => reportError(err, OperationType.LIST, goalsPath)
@@ -366,6 +378,44 @@ export function subscribeHouseholdWorkspace(
         (err) => reportError(err, OperationType.LIST, contribPath)
       )
     );
+
+    if (callbacks.onGoalRedemptions) {
+      const redemptionsPath = `households/${householdId}/goal_redemptions`;
+      unsubscribers.push(
+        onSnapshot(
+          collection(firestore, redemptionsPath),
+          (snap) => {
+            const items: GoalRedemption[] = snap.docs.map((d) =>
+              normalizeGoalRedemption(d.data(), d.id)
+            );
+            items.sort((a, b) =>
+              (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || '')
+            );
+            callbacks.onGoalRedemptions?.(items);
+          },
+          (err) => reportError(err, OperationType.LIST, redemptionsPath)
+        )
+      );
+    }
+
+    if (callbacks.onPillarTransfers) {
+      const transfersPath = `households/${householdId}/pillar_transfers`;
+      unsubscribers.push(
+        onSnapshot(
+          collection(firestore, transfersPath),
+          (snap) => {
+            const items: InternalPillarTransfer[] = snap.docs.map((d) =>
+              normalizeInternalPillarTransfer(d.data(), d.id)
+            );
+            items.sort((a, b) =>
+              (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || '')
+            );
+            callbacks.onPillarTransfers?.(items);
+          },
+          (err) => reportError(err, OperationType.LIST, transfersPath)
+        )
+      );
+    }
 
     if (callbacks.onCareerCosts) {
       const careerCostsPath = `households/${householdId}/career_costs`;
@@ -656,14 +706,7 @@ export async function persistGoalRemote(
   const id = goalId || goal.id || safeDocId('goal');
   const path = `households/${householdId}/goals/${id}`;
   try {
-    await setDoc(doc(firestore, path), {
-      title: goal.title.slice(0, 160),
-      pillar: goal.pillar,
-      targetAmount: roundMoney(goal.targetAmount),
-      currentAmount: roundMoney(goal.currentAmount),
-      deadline: goal.deadline ?? null,
-      autoAllocateWeight: Number.isFinite(goal.autoAllocateWeight) ? goal.autoAllocateWeight : 1,
-    });
+    await setDoc(doc(firestore, path), serializeGoalDocPayload(goal));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -706,14 +749,34 @@ export async function persistGoalContributionRemote(
   return id;
 }
 
-function serializeGoalDocPayload(goal: Goal, nextCurrentAmount: number) {
+function serializeGoalDocPayload(
+  goal: Goal,
+  nextCurrentAmount?: number,
+  nextPrincipalOverride?: number
+) {
+  const currentAmount = roundMoney(Math.max(0, nextCurrentAmount ?? goal.currentAmount ?? 0));
+  const principal = roundMoney(
+    Math.max(0, nextPrincipalOverride ?? goal.totalPrincipalContributed ?? currentAmount)
+  );
+  const yieldEarned =
+    nextCurrentAmount !== undefined && nextPrincipalOverride === undefined
+      ? roundMoney(currentAmount - principal)
+      : roundMoney(goal.totalYieldEarned ?? currentAmount - principal);
+
   return {
     title: goal.title.slice(0, 160),
     pillar: goal.pillar,
     targetAmount: roundMoney(Math.max(1, goal.targetAmount)),
-    currentAmount: roundMoney(Math.max(0, nextCurrentAmount)),
+    currentAmount,
     deadline: goal.deadline ?? null,
-    autoAllocateWeight: Number.isFinite(goal.autoAllocateWeight) ? goal.autoAllocateWeight : 1,
+    autoAllocateWeight: Number.isFinite(goal.autoAllocateWeight) ? goal.autoAllocateWeight : 25,
+    ...(typeof goal.isSystemVault === 'boolean' ? { isSystemVault: goal.isSystemVault } : {}),
+    totalPrincipalContributed: principal,
+    totalYieldEarned: yieldEarned,
+    ...(goal.priorityOrder !== undefined ? { priorityOrder: goal.priorityOrder } : {}),
+    ...(goal.lastMarkToMarketAt !== undefined
+      ? { lastMarkToMarketAt: goal.lastMarkToMarketAt ?? null }
+      : {}),
   };
 }
 
@@ -745,27 +808,46 @@ export async function updateGoalContributionRemote(
     params.newGoal?.id &&
     params.oldGoal.id !== params.newGoal.id
   ) {
+    const oldNextAmount = roundMoney(
+      Math.max(0, (params.oldGoal.currentAmount || 0) - params.previousContrib.amount)
+    );
+    const oldNextPrincipal = roundMoney(
+      Math.max(
+        0,
+        (params.oldGoal.totalPrincipalContributed ?? params.oldGoal.currentAmount ?? 0) -
+          params.previousContrib.amount
+      )
+    );
     batch.set(
       doc(firestore, `households/${householdId}/goals/${params.oldGoal.id}`),
-      serializeGoalDocPayload(
-        params.oldGoal,
-        (params.oldGoal.currentAmount || 0) - params.previousContrib.amount
+      serializeGoalDocPayload(params.oldGoal, oldNextAmount, oldNextPrincipal)
+    );
+
+    const newNextAmount = roundMoney(
+      Math.max(0, (params.newGoal.currentAmount || 0) + params.nextContrib.amount)
+    );
+    const newNextPrincipal = roundMoney(
+      Math.max(
+        0,
+        (params.newGoal.totalPrincipalContributed ?? params.newGoal.currentAmount ?? 0) +
+          params.nextContrib.amount
       )
     );
     batch.set(
       doc(firestore, `households/${householdId}/goals/${params.newGoal.id}`),
-      serializeGoalDocPayload(
-        params.newGoal,
-        (params.newGoal.currentAmount || 0) + params.nextContrib.amount
-      )
+      serializeGoalDocPayload(params.newGoal, newNextAmount, newNextPrincipal)
     );
   } else {
     const targetGoal = params.newGoal || params.oldGoal;
     if (targetGoal?.id) {
       const delta = roundMoney(params.nextContrib.amount - params.previousContrib.amount);
+      const nextAmount = roundMoney(Math.max(0, (targetGoal.currentAmount || 0) + delta));
+      const nextPrincipal = roundMoney(
+        Math.max(0, (targetGoal.totalPrincipalContributed ?? targetGoal.currentAmount ?? 0) + delta)
+      );
       batch.set(
         doc(firestore, `households/${householdId}/goals/${targetGoal.id}`),
-        serializeGoalDocPayload(targetGoal, (targetGoal.currentAmount || 0) + delta)
+        serializeGoalDocPayload(targetGoal, nextAmount, nextPrincipal)
       );
     }
   }
@@ -800,12 +882,19 @@ export async function deleteGoalContributionRemote(
   batch.delete(doc(firestore, contribPath));
 
   if (params.goal?.id) {
+    const nextAmount = roundMoney(
+      Math.max(0, (params.goal.currentAmount || 0) - params.contrib.amount)
+    );
+    const nextPrincipal = roundMoney(
+      Math.max(
+        0,
+        (params.goal.totalPrincipalContributed ?? params.goal.currentAmount ?? 0) -
+          params.contrib.amount
+      )
+    );
     batch.set(
       doc(firestore, `households/${householdId}/goals/${params.goal.id}`),
-      serializeGoalDocPayload(
-        params.goal,
-        (params.goal.currentAmount || 0) - params.contrib.amount
-      )
+      serializeGoalDocPayload(params.goal, nextAmount, nextPrincipal)
     );
   }
 
@@ -841,6 +930,10 @@ export async function clearHouseholdFinancialDataRemote(
     `households/${householdId}/shifts`,
     `households/${householdId}/goals`,
     `households/${householdId}/goal_contributions`,
+    `households/${householdId}/goal_redemptions`,
+    `households/${householdId}/pillar_transfers`,
+    `households/${householdId}/career_costs`,
+    `households/${householdId}/rule_proposals`,
   ];
 
   if (uid) {
@@ -881,12 +974,36 @@ export async function clearHouseholdFinancialDataRemote(
     const hhSnap = await getDoc(hhRef);
     if (hhSnap.exists()) {
       const data = hhSnap.data() as Record<string, unknown>;
+      const patch: Record<string, unknown> = {};
       if (Array.isArray(data.equalizationTransfers) && data.equalizationTransfers.length > 0) {
-        await updateDoc(hhRef, { equalizationTransfers: [] });
+        patch.equalizationTransfers = [];
+      }
+      if (data.shieldRecoveryMode === true) {
+        patch.shieldRecoveryMode = false;
+      }
+      if (
+        data.investmentPolicy &&
+        typeof data.investmentPolicy === 'object' &&
+        (data.investmentPolicy as Record<string, unknown>).mode !== 'auto_shield_phases'
+      ) {
+        patch.investmentPolicy = {
+          mode: 'auto_shield_phases',
+          dreamDistributionMode:
+            (data.investmentPolicy as Record<string, unknown>).dreamDistributionMode === 'weighted'
+              ? 'weighted'
+              : 'sequential_priority',
+          temporaryFocusGoalId: null,
+          temporaryFocusRatio: null,
+          temporaryFocusReason: null,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      if (Object.keys(patch).length > 0) {
+        await updateDoc(hhRef, patch);
       }
     }
   } catch (error) {
-    console.warn('[clearHouseholdFinancialDataRemote] Não foi possível limpar equalizationTransfers do household:', error);
+    console.warn('[clearHouseholdFinancialDataRemote] Não foi possível resetar campos do household:', error);
   }
 }
 
@@ -939,16 +1056,17 @@ export async function sweepAllowanceToGoalsRemote(
     date: params.date,
     cycleId: params.cycleId,
   });
-  batch.set(doc(firestore, goalPath), {
-    title: params.goal.title.slice(0, 160),
-    pillar: params.goal.pillar,
-    targetAmount: roundMoney(params.goal.targetAmount),
-    currentAmount: roundMoney((params.goal.currentAmount || 0) + amt),
-    deadline: params.goal.deadline ?? null,
-    autoAllocateWeight: Number.isFinite(params.goal.autoAllocateWeight)
-      ? params.goal.autoAllocateWeight
-      : 1,
-  });
+  const nextPrincipal = roundMoney(
+    Math.max(0, (params.goal.totalPrincipalContributed ?? params.goal.currentAmount ?? 0) + amt)
+  );
+  batch.set(
+    doc(firestore, goalPath),
+    serializeGoalDocPayload(
+      params.goal,
+      roundMoney((params.goal.currentAmount || 0) + amt),
+      nextPrincipal
+    )
+  );
   batch.set(
     doc(firestore, walletPath),
     serializeWalletPayload({
@@ -1005,14 +1123,10 @@ export async function closeCycleAndRouteSurplusRemote(
     }
     for (const g of params.goals ?? []) {
       if (!g.id) continue;
-      batch.set(doc(firestore, `households/${params.householdId}/goals/${g.id}`), {
-        title: g.title.slice(0, 160),
-        pillar: g.pillar,
-        targetAmount: roundMoney(g.targetAmount),
-        currentAmount: roundMoney(g.currentAmount),
-        deadline: g.deadline ?? null,
-        autoAllocateWeight: Number.isFinite(g.autoAllocateWeight) ? g.autoAllocateWeight : 1,
-      });
+      batch.set(
+        doc(firestore, `households/${params.householdId}/goals/${g.id}`),
+        serializeGoalDocPayload(g)
+      );
     }
   }
 
@@ -1316,5 +1430,210 @@ export async function deleteRuleProposalRemote(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+// =============================================================================
+// CRUD v2.4 (ETAPA 7): POLÍTICA 3 PILARES, MTM, RESGATES E REMANEJAMENTO
+// =============================================================================
+
+export async function saveInvestmentAllocationPolicyRemote(
+  firestore: Firestore,
+  householdId: string,
+  currentConfig: HouseholdConfig,
+  policy: InvestmentAllocationPolicy,
+  shieldRecoveryMode?: boolean
+): Promise<HouseholdConfig> {
+  const normalizedPolicy = normalizeInvestmentPolicy(policy) || {
+    mode: 'auto_shield_phases',
+    dreamDistributionMode: 'sequential_priority',
+    updatedAt: new Date().toISOString(),
+  };
+  const nextConfig: HouseholdConfig = {
+    ...resolveHouseholdConfig(currentConfig),
+    id: householdId,
+    investmentPolicy: normalizedPolicy,
+    ...(shieldRecoveryMode !== undefined
+      ? { shieldRecoveryMode }
+      : currentConfig.shieldRecoveryMode !== undefined
+      ? { shieldRecoveryMode: currentConfig.shieldRecoveryMode }
+      : {}),
+  };
+
+  const path = `households/${householdId}`;
+  try {
+    await setDoc(doc(firestore, path), serializeHouseholdPayload(householdId, nextConfig));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+  return nextConfig;
+}
+
+export async function recordMarkToMarketBalanceRemote(
+  firestore: Firestore,
+  householdId: string,
+  updatedGoal: Goal
+): Promise<void> {
+  const goalId = updatedGoal.id;
+  if (!goalId) throw new Error('Goal ID obrigatório para marcação a mercado.');
+  const path = `households/${householdId}/goals/${goalId}`;
+  try {
+    await setDoc(doc(firestore, path), serializeGoalDocPayload(updatedGoal));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function recordGoalRedemptionRemote(
+  firestore: Firestore,
+  householdId: string,
+  params: {
+    redemptionId?: string;
+    updatedGoal: Goal;
+    redemptionRecord: GoalRedemption;
+    triggerShieldRecoveryMode: boolean;
+    updatedHouseholdConfig?: HouseholdConfig;
+  }
+): Promise<string> {
+  const goalId = params.updatedGoal.id;
+  if (!goalId) throw new Error('Goal ID obrigatório para registrar resgate.');
+  const redemptionId = params.redemptionId || safeDocId('redeem');
+  const redemptionPath = `households/${householdId}/goal_redemptions/${redemptionId}`;
+
+  const batch = writeBatch(firestore);
+  batch.set(
+    doc(firestore, `households/${householdId}/goals/${goalId}`),
+    serializeGoalDocPayload(params.updatedGoal)
+  );
+
+  const r = params.redemptionRecord;
+  batch.set(doc(firestore, redemptionPath), {
+    goalId: r.goalId,
+    pillar: r.pillar,
+    amount: roundMoney(r.amount),
+    reason: r.reason.slice(0, 300),
+    destination: r.destination,
+    isEmergencyFloorBreach: Boolean(r.isEmergencyFloorBreach),
+    ...(r.opportunityCost30y !== undefined
+      ? { opportunityCost30y: roundMoney(r.opportunityCost30y) }
+      : {}),
+    redeemedByUid: r.redeemedByUid,
+    date: r.date,
+    cycleId: r.cycleId,
+    createdAt: r.createdAt || new Date().toISOString(),
+  });
+
+  if (params.triggerShieldRecoveryMode && params.updatedHouseholdConfig) {
+    batch.set(
+      doc(firestore, `households/${householdId}`),
+      serializeHouseholdPayload(householdId, params.updatedHouseholdConfig)
+    );
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, redemptionPath);
+  }
+  return redemptionId;
+}
+
+export async function recordInternalPillarTransferRemote(
+  firestore: Firestore,
+  householdId: string,
+  params: {
+    transferId?: string;
+    updatedFromGoal: Goal;
+    updatedToGoal: Goal;
+    transferRecord: InternalPillarTransfer;
+  }
+): Promise<string> {
+  const fromId = params.updatedFromGoal.id;
+  const toId = params.updatedToGoal.id;
+  if (!fromId || !toId) throw new Error('IDs de origem e destino obrigatórios.');
+  const transferId = params.transferId || safeDocId('ptrans');
+  const transferPath = `households/${householdId}/pillar_transfers/${transferId}`;
+
+  const batch = writeBatch(firestore);
+  batch.set(
+    doc(firestore, `households/${householdId}/goals/${fromId}`),
+    serializeGoalDocPayload(params.updatedFromGoal)
+  );
+  batch.set(
+    doc(firestore, `households/${householdId}/goals/${toId}`),
+    serializeGoalDocPayload(params.updatedToGoal)
+  );
+  const t = params.transferRecord;
+  batch.set(doc(firestore, transferPath), {
+    fromGoalId: t.fromGoalId,
+    toGoalId: t.toGoalId,
+    fromPillar: t.fromPillar,
+    toPillar: t.toPillar,
+    amount: roundMoney(t.amount),
+    ...(t.reason !== undefined ? { reason: t.reason ? t.reason.slice(0, 300) : null } : {}),
+    transferredByUid: t.transferredByUid,
+    date: t.date,
+    cycleId: t.cycleId,
+    createdAt: t.createdAt || new Date().toISOString(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, transferPath);
+  }
+  return transferId;
+}
+
+export async function executeSmartMonthlyRoutingRemote(
+  firestore: Firestore,
+  householdId: string,
+  params: {
+    updatedGoals: Goal[];
+    contributions: Array<{ id?: string; contrib: Omit<GoalContribution, 'id'> }>;
+    updatedHouseholdConfig?: HouseholdConfig;
+  }
+): Promise<string[]> {
+  const batch = writeBatch(firestore);
+  const createdIds: string[] = [];
+
+  for (const g of params.updatedGoals) {
+    if (!g.id) continue;
+    batch.set(
+      doc(firestore, `households/${householdId}/goals/${g.id}`),
+      serializeGoalDocPayload(g)
+    );
+  }
+
+  for (const item of params.contributions) {
+    const id = item.id || safeDocId('contrib');
+    createdIds.push(id);
+    batch.set(doc(firestore, `households/${householdId}/goal_contributions/${id}`), {
+      goalId: item.contrib.goalId,
+      amount: roundMoney(item.contrib.amount),
+      source: item.contrib.source,
+      contributorUid: item.contrib.contributorUid ?? null,
+      date: item.contrib.date,
+      cycleId: item.contrib.cycleId,
+    });
+  }
+
+  if (params.updatedHouseholdConfig) {
+    batch.set(
+      doc(firestore, `households/${householdId}`),
+      serializeHouseholdPayload(householdId, params.updatedHouseholdConfig)
+    );
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `households/${householdId}/goal_contributions`
+    );
+  }
+
+  return createdIds;
 }
 

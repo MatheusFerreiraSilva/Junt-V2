@@ -831,3 +831,19 @@ export function parseFinancialParametersBackup(rawJson: string): FinancialParame
   }
   return validateFinancialBackupParameters(envelope.parameters);
 }
+
+/**
+ * Remove vestígios locais legados do cache do casal no navegador durante o reset integral da conta.
+ */
+export function clearLegacyCoupleLocalCache(uid?: string | null): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const owner = uid && uid.trim() ? uid.trim() : 'local';
+    localStorage.removeItem(`junto_app_financeiro_state_v5:${owner}`);
+    localStorage.removeItem('junto_app_financeiro_state_v5:local');
+    localStorage.removeItem('junto_app_financeiro_state_v4');
+  } catch {
+    // Ignorar restrições de storage
+  }
+}
+

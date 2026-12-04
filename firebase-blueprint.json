@@ -48,6 +48,14 @@
         "equalizationTransfers": {
           "type": "array",
           "description": "Direct equalization transfers between partners without inflating net income (D.6)"
+        },
+        "investmentPolicy": {
+          "type": "object",
+          "description": "Three-pillar smart routing policy, temporary focus mode, and dreams distribution preference (C.1)"
+        },
+        "shieldRecoveryMode": {
+          "type": "boolean",
+          "description": "Activated automatically when emergency shield balance falls below the 4-month floor"
         }
       },
       "required": [
@@ -226,7 +234,12 @@
         "targetAmount": { "type": "number" },
         "currentAmount": { "type": "number" },
         "deadline": { "type": "string", "maxLength": 64 },
-        "autoAllocateWeight": { "type": "number" }
+        "autoAllocateWeight": { "type": "number" },
+        "isSystemVault": { "type": "boolean" },
+        "totalPrincipalContributed": { "type": "number" },
+        "totalYieldEarned": { "type": "number" },
+        "priorityOrder": { "type": "number" },
+        "lastMarkToMarketAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["title", "pillar", "targetAmount", "currentAmount", "autoAllocateWeight"]
     },
@@ -246,6 +259,43 @@
         "cycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" }
       },
       "required": ["goalId", "amount", "source", "date", "cycleId"]
+    },
+    "GoalRedemption": {
+      "title": "GoalRedemption",
+      "description": "Real redemption ledger from Shield, Dreams, or Wealth including 4-month emergency breach tracking and 30y opportunity cost",
+      "type": "object",
+      "properties": {
+        "goalId": { "type": "string", "maxLength": 128 },
+        "pillar": { "type": "string", "enum": ["shield", "dreams", "wealth"] },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "destination": { "type": "string", "enum": ["cash_emergency", "dream_purchase", "wealth_redemption"] },
+        "isEmergencyFloorBreach": { "type": "boolean" },
+        "opportunityCost30y": { "type": "number" },
+        "redeemedByUid": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 64 },
+        "cycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["goalId", "pillar", "amount", "reason", "destination", "isEmergencyFloorBreach", "redeemedByUid", "date", "cycleId", "createdAt"]
+    },
+    "InternalPillarTransfer": {
+      "title": "InternalPillarTransfer",
+      "description": "Internal transfer between investment goals/pillars without altering current month cash liquidity",
+      "type": "object",
+      "properties": {
+        "fromGoalId": { "type": "string", "maxLength": 128 },
+        "toGoalId": { "type": "string", "maxLength": 128 },
+        "fromPillar": { "type": "string", "enum": ["shield", "dreams", "wealth"] },
+        "toPillar": { "type": "string", "enum": ["shield", "dreams", "wealth"] },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "transferredByUid": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 64 },
+        "cycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["fromGoalId", "toGoalId", "fromPillar", "toPillar", "amount", "transferredByUid", "date", "cycleId", "createdAt"]
     },
     "UserProfile": {
       "title": "UserProfile",
@@ -460,6 +510,14 @@
     "/households/{householdId}/goal_contributions/{contribId}": {
       "schema": "GoalContribution",
       "description": "Goal contribution ledger including mandatory 10%, cycle surplus, and partner allowance sweeps"
+    },
+    "/households/{householdId}/goal_redemptions/{redemptionId}": {
+      "schema": "GoalRedemption",
+      "description": "Redemption ledger across Shield, Dreams, and Wealth including floor-breach tracking"
+    },
+    "/households/{householdId}/pillar_transfers/{transferId}": {
+      "schema": "InternalPillarTransfer",
+      "description": "Internal transfer ledger between pillars without impacting monthly household liquidity"
     },
     "/households/{householdId}/career_costs/{costId}": {
       "schema": "MedicalCareerCostItem",

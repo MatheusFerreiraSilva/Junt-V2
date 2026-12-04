@@ -645,3 +645,989 @@ export function simulateBigPurchase(
     summary,
   };
 }
+
+// =============================================================================
+// ETAPA 7 (PROTOCOLO C.1 / D.5) — MOTOR COMPLETO DE INVESTIMENTOS NOS 3 PILARES
+// =============================================================================
+
+import type {
+  DreamDistributionMode,
+  GoalRedemption,
+  InternalPillarTransfer,
+  InvestmentAllocationPolicy,
+  InvestmentPolicyMode,
+  ShieldPhase,
+} from '../types/finance';
+
+export const SYSTEM_SHIELD_VAULT_ID = 'vault_shield';
+export const SYSTEM_WEALTH_VAULT_ID = 'vault_wealth';
+export const DEFAULT_REAL_ANNUAL_RETURN_RATE = 0.08;
+
+export interface EnsureSystemPillarVaultsOptions {
+  defaultShieldTarget?: number;
+  defaultWealthTarget?: number;
+}
+
+/**
+ * Provisiona os cofres estruturais obrigatórios `vault_shield` (Escudo) e `vault_wealth`
+ * (Patrimônio & Liberdade), migrando cofres legados sem perder nenhum centavo de saldo.
+ */
+export function ensureSystemPillarVaults(
+  goals: Goal[],
+  options?: EnsureSystemPillarVaultsOptions
+): Goal[] {
+  const safeGoals = (goals ?? []).filter(Boolean);
+  const defaultShieldTarget = roundMoney(Math.max(1000, options?.defaultShieldTarget ?? 60000));
+  const defaultWealthTarget = roundMoney(Math.max(1000, options?.defaultWealthTarget ?? 500000));
+
+  let shieldVault = safeGoals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID);
+  const legacyShieldGoals = safeGoals.filter(
+    (g) => g.id !== SYSTEM_SHIELD_VAULT_ID && g.pillar === 'shield'
+  );
+
+  if (!shieldVault) {
+    const consolidatedShieldCurrent = roundMoney(
+      legacyShieldGoals.reduce((sum, g) => sum + Math.max(0, g.currentAmount || 0), 0)
+    );
+    const consolidatedShieldPrincipal = roundMoney(
+      legacyShieldGoals.reduce(
+        (sum, g) =>
+          sum +
+          Math.max(
+            0,
+            g.totalPrincipalContributed ?? g.currentAmount ?? 0
+          ),
+        0
+      )
+    );
+    const consolidatedShieldYield = roundMoney(
+      consolidatedShieldCurrent - consolidatedShieldPrincipal
+    );
+    const highestShieldTarget = legacyShieldGoals.reduce(
+      (maxT, g) => Math.max(maxT, g.targetAmount || 0),
+      defaultShieldTarget
+    );
+    const firstLegacy = legacyShieldGoals[0];
+
+    shieldVault = {
+      id: SYSTEM_SHIELD_VAULT_ID,
+      title: firstLegacy?.title || 'Escudo de Segurança',
+      pillar: 'shield',
+      targetAmount: roundMoney(Math.max(highestShieldTarget, consolidatedShieldCurrent, 1000)),
+      currentAmount: consolidatedShieldCurrent,
+      deadline: firstLegacy?.deadline ?? null,
+      autoAllocateWeight: firstLegacy?.autoAllocateWeight ?? 50,
+      isSystemVault: true,
+      totalPrincipalContributed: consolidatedShieldPrincipal,
+      totalYieldEarned: consolidatedShieldYield,
+      lastMarkToMarketAt: firstLegacy?.lastMarkToMarketAt ?? null,
+    };
+  } else {
+    const principal = roundMoney(
+      Math.max(0, shieldVault.totalPrincipalContributed ?? shieldVault.currentAmount ?? 0)
+    );
+    const current = roundMoney(Math.max(0, shieldVault.currentAmount ?? 0));
+    shieldVault = {
+      ...shieldVault,
+      id: SYSTEM_SHIELD_VAULT_ID,
+      pillar: 'shield',
+      isSystemVault: true,
+      totalPrincipalContributed: principal,
+      totalYieldEarned: roundMoney(shieldVault.totalYieldEarned ?? current - principal),
+    };
+  }
+
+  const legacyWealthMatchIds = new Set(['goal_liberdade', 'freedom_block', 'goal-wealth']);
+  let wealthVault = safeGoals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID);
+  const legacyWealthToMigrate = !wealthVault
+    ? safeGoals.filter(
+        (g) =>
+          g.pillar === 'wealth' &&
+          (legacyWealthMatchIds.has(g.id || '') || g.isSystemVault === true)
+      )
+    : [];
+
+  if (!wealthVault) {
+    const consolidatedWealthCurrent = roundMoney(
+      legacyWealthToMigrate.reduce((sum, g) => sum + Math.max(0, g.currentAmount || 0), 0)
+    );
+    const consolidatedWealthPrincipal = roundMoney(
+      legacyWealthToMigrate.reduce(
+        (sum, g) => sum + Math.max(0, g.totalPrincipalContributed ?? g.currentAmount ?? 0),
+        0
+      )
+    );
+    const firstLegacyWealth = legacyWealthToMigrate[0];
+    const highestWealthTarget = legacyWealthToMigrate.reduce(
+      (maxT, g) => Math.max(maxT, g.targetAmount || 0),
+      defaultWealthTarget
+    );
+
+    wealthVault = {
+      id: SYSTEM_WEALTH_VAULT_ID,
+      title: firstLegacyWealth?.title || 'Patrimônio & Liberdade Financeira',
+      pillar: 'wealth',
+      targetAmount: roundMoney(Math.max(highestWealthTarget, consolidatedWealthCurrent, 1000)),
+      currentAmount: consolidatedWealthCurrent,
+      deadline: null,
+      autoAllocateWeight: firstLegacyWealth?.autoAllocateWeight ?? 25,
+      isSystemVault: true,
+      totalPrincipalContributed: consolidatedWealthPrincipal,
+      totalYieldEarned: roundMoney(consolidatedWealthCurrent - consolidatedWealthPrincipal),
+      lastMarkToMarketAt: firstLegacyWealth?.lastMarkToMarketAt ?? null,
+    };
+  } else {
+    const principal = roundMoney(
+      Math.max(0, wealthVault.totalPrincipalContributed ?? wealthVault.currentAmount ?? 0)
+    );
+    const current = roundMoney(Math.max(0, wealthVault.currentAmount ?? 0));
+    wealthVault = {
+      ...wealthVault,
+      id: SYSTEM_WEALTH_VAULT_ID,
+      pillar: 'wealth',
+      isSystemVault: true,
+      totalPrincipalContributed: principal,
+      totalYieldEarned: roundMoney(wealthVault.totalYieldEarned ?? current - principal),
+    };
+  }
+
+  const migratedIds = new Set<string>([
+    SYSTEM_SHIELD_VAULT_ID,
+    SYSTEM_WEALTH_VAULT_ID,
+    ...legacyShieldGoals.map((g) => g.id || '').filter(Boolean),
+    ...legacyWealthToMigrate.map((g) => g.id || '').filter(Boolean),
+  ]);
+
+  const remainingGoals = safeGoals
+    .filter((g) => !migratedIds.has(g.id || '') && g.pillar !== 'shield')
+    .map((g, idx) => {
+      const current = roundMoney(Math.max(0, g.currentAmount || 0));
+      const principal = roundMoney(Math.max(0, g.totalPrincipalContributed ?? current));
+      return {
+        ...g,
+        currentAmount: current,
+        totalPrincipalContributed: principal,
+        totalYieldEarned: roundMoney(g.totalYieldEarned ?? current - principal),
+        ...(g.pillar === 'dreams'
+          ? { priorityOrder: g.priorityOrder ?? idx + 1 }
+          : {}),
+      };
+    });
+
+  return [shieldVault, ...remainingGoals, wealthVault];
+}
+
+export interface ShieldHealthResult {
+  shieldBalance: number;
+  essentialMonthlyCost: number;
+  shieldFloorMonths: number;
+  shieldTargetMonths: number;
+  shieldFloorAmount: number;
+  shieldTargetAmount: number;
+  coverageMonths: number;
+  phase: ShieldPhase;
+  isBelowEmergencyFloor: boolean;
+  isFloorSecured: boolean;
+  isTankFull: boolean;
+  usableFatAmount: number;
+  missingToFloorAmount: number;
+  missingToTargetAmount: number;
+  effectiveRecoveryMode: boolean;
+  pillarRatios: { shield: number; dreams: number; wealth: number };
+}
+
+/**
+ * Calcula a saúde trifásica do Escudo de Segurança:
+ * - Fase 1 (< 4m ou modo recuperação): `emergency_floor_building` -> 100% Shield / 0% Dreams / 0% Wealth
+ * - Fase 2 (4m – 10m): `shield_building` -> 50% Shield / 25% Dreams / 25% Wealth
+ * - Fase 3 (>= 10m): `shield_complete_wealth_focus` -> 0% Shield / 75% Dreams / 25% Wealth
+ */
+export function calculateShieldHealth(
+  shieldVaultOrBalance: Goal | number | null | undefined,
+  monthlyEssentialCost: number,
+  shieldFloorMonths = DEFAULT_HOUSEHOLD_CONFIG.shieldFloorMonths,
+  shieldTargetMonths = DEFAULT_HOUSEHOLD_CONFIG.shieldTargetMonths,
+  shieldRecoveryMode = false
+): ShieldHealthResult {
+  const shieldBalance = roundMoney(
+    Math.max(
+      0,
+      typeof shieldVaultOrBalance === 'number'
+        ? shieldVaultOrBalance
+        : shieldVaultOrBalance?.currentAmount ?? 0
+    )
+  );
+  const essentialMonthlyCost = roundMoney(Math.max(0, monthlyEssentialCost || 0));
+  const floorMonths = Math.max(0, shieldFloorMonths);
+  const targetMonths = Math.max(floorMonths, shieldTargetMonths);
+
+  const shieldFloorAmount = roundMoney(essentialMonthlyCost * floorMonths);
+  const shieldTargetAmount = roundMoney(essentialMonthlyCost * targetMonths);
+
+  const coverageMonths =
+    essentialMonthlyCost > 0
+      ? Number((shieldBalance / essentialMonthlyCost).toFixed(2))
+      : shieldBalance > 0
+      ? targetMonths
+      : 0;
+
+  const isBelowEmergencyFloor =
+    essentialMonthlyCost > 0
+      ? shieldBalance < shieldFloorAmount - 0.005
+      : shieldBalance <= 0;
+
+  const isFloorSecured = !isBelowEmergencyFloor;
+  const isTankFull =
+    essentialMonthlyCost > 0 && shieldTargetAmount > 0
+      ? shieldBalance >= shieldTargetAmount - 0.005
+      : false;
+
+  const effectiveRecoveryMode = Boolean(shieldRecoveryMode || isBelowEmergencyFloor);
+
+  let phase: ShieldPhase;
+  let pillarRatios: { shield: number; dreams: number; wealth: number };
+
+  if (effectiveRecoveryMode) {
+    phase = 'emergency_floor_building';
+    pillarRatios = { shield: 1, dreams: 0, wealth: 0 };
+  } else if (!isTankFull) {
+    phase = 'shield_building';
+    pillarRatios = { shield: 0.5, dreams: 0.25, wealth: 0.25 };
+  } else {
+    phase = 'shield_complete_wealth_focus';
+    pillarRatios = { shield: 0, dreams: 0.75, wealth: 0.25 };
+  }
+
+  return {
+    shieldBalance,
+    essentialMonthlyCost,
+    shieldFloorMonths: floorMonths,
+    shieldTargetMonths: targetMonths,
+    shieldFloorAmount,
+    shieldTargetAmount,
+    coverageMonths,
+    phase,
+    isBelowEmergencyFloor,
+    isFloorSecured,
+    isTankFull,
+    usableFatAmount: roundMoney(Math.max(0, shieldBalance - shieldFloorAmount)),
+    missingToFloorAmount: roundMoney(Math.max(0, shieldFloorAmount - shieldBalance)),
+    missingToTargetAmount: roundMoney(Math.max(0, shieldTargetAmount - shieldBalance)),
+    effectiveRecoveryMode,
+    pillarRatios,
+  };
+}
+
+export interface SmartMonthlyRoutingInput {
+  investableAmount: number;
+  goals: Goal[];
+  shieldHealth: ShieldHealthResult;
+  policy?: Partial<InvestmentAllocationPolicy> | null;
+  shieldRecoveryMode?: boolean;
+}
+
+export interface SmartMonthlyRoutingResult {
+  totalInvestableAmount: number;
+  phase: ShieldPhase;
+  appliedMode: InvestmentPolicyMode;
+  appliedPillarRatios: { shield: number; dreams: number; wealth: number };
+  byPillar: Record<GoalPillar, number>;
+  goalAllocations: RoutedGoalAllocation[];
+  usedDreamsFallback: boolean;
+  temporaryFocusAutoCompleted: boolean;
+  suggestedNextPolicy: InvestmentAllocationPolicy | null;
+  shieldOverflowRedirected: number;
+  projectedShieldBalanceAfter: number;
+  projectedShieldTankFullAfter: boolean;
+}
+
+function distributeDreamsCents(
+  dreamsCents: number,
+  activeDreams: Array<{ goal: Goal; originalIdx: number }>,
+  mode: DreamDistributionMode
+): { centsByGoalIdx: Map<number, number>; leftoverCents: number } {
+  const centsByGoalIdx = new Map<number, number>();
+  if (dreamsCents <= 0 || activeDreams.length === 0) {
+    return { centsByGoalIdx, leftoverCents: Math.max(0, dreamsCents) };
+  }
+
+  const ordered = [...activeDreams].sort((a, b) => {
+    const pa = a.goal.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+    const pb = b.goal.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+    if (pa !== pb) return pa - pb;
+    const da = a.goal.deadline || '9999-12-31';
+    const db = b.goal.deadline || '9999-12-31';
+    if (da !== db) return da.localeCompare(db);
+    return a.originalIdx - b.originalIdx;
+  });
+
+  if (mode === 'sequential_priority') {
+    let remaining = dreamsCents;
+    for (const item of ordered) {
+      if (remaining <= 0) break;
+      const roomCents =
+        item.goal.targetAmount > 0
+          ? Math.max(0, Math.round((item.goal.targetAmount - item.goal.currentAmount) * 100))
+          : remaining;
+      const give = Math.min(remaining, roomCents);
+      if (give > 0) {
+        centsByGoalIdx.set(item.originalIdx, give);
+        remaining -= give;
+      }
+    }
+    return { centsByGoalIdx, leftoverCents: remaining };
+  }
+
+  // Weighted distribution with cap-aware spillover
+  let remaining = dreamsCents;
+  let eligible = ordered.filter(
+    (item) =>
+      item.goal.targetAmount <= 0 ||
+      Math.round((item.goal.targetAmount - item.goal.currentAmount) * 100) > 0
+  );
+
+  while (remaining > 0 && eligible.length > 0) {
+    const weights = eligible.map((item) =>
+      Number.isFinite(item.goal.autoAllocateWeight) && item.goal.autoAllocateWeight > 0
+        ? item.goal.autoAllocateWeight
+        : 1
+    );
+    const shares = allocateCentsByWeights(remaining, weights);
+    let distributedThisPass = 0;
+    const nextEligible: typeof eligible = [];
+
+    eligible.forEach((item, pos) => {
+      const already = centsByGoalIdx.get(item.originalIdx) ?? 0;
+      const maxRoom =
+        item.goal.targetAmount > 0
+          ? Math.max(0, Math.round((item.goal.targetAmount - item.goal.currentAmount) * 100) - already)
+          : shares[pos];
+      const give = Math.min(shares[pos], maxRoom);
+      if (give > 0) {
+        centsByGoalIdx.set(item.originalIdx, already + give);
+        distributedThisPass += give;
+      }
+      if (
+        item.goal.targetAmount <= 0 ||
+        already + give < Math.round((item.goal.targetAmount - item.goal.currentAmount) * 100)
+      ) {
+        nextEligible.push(item);
+      }
+    });
+
+    remaining -= distributedThisPass;
+    if (distributedThisPass === 0) break;
+    eligible = nextEligible;
+  }
+
+  return { centsByGoalIdx, leftoverCents: remaining };
+}
+
+/**
+ * Roteador inteligente dos 3 Pilares com:
+ * - Fallbacks automáticos quando o casal não possui Sonhos ativos (75/0/25 na fase 4m–10m; 0/0/100 no Tanque Cheio)
+ * - Trava absoluta de recuperação abaixo de 4 meses (100% Escudo)
+ * - Modo Foco Temporário com desativação sugerida ao completar a meta
+ * - Sub-distribuição sequencial por prioridade ou ponderada entre Sonhos
+ */
+export function calculateSmartMonthlyRouting(
+  input: SmartMonthlyRoutingInput
+): SmartMonthlyRoutingResult {
+  const totalInvestableAmount = roundMoney(Math.max(0, input.investableAmount || 0));
+  const totalCents = Math.round(totalInvestableAmount * 100);
+  const goals = (input.goals ?? []).filter(Boolean);
+  const dreamMode: DreamDistributionMode =
+    input.policy?.dreamDistributionMode === 'weighted' ? 'weighted' : 'sequential_priority';
+  const recoveryActive = Boolean(
+    input.shieldRecoveryMode ||
+      input.shieldHealth.effectiveRecoveryMode ||
+      input.policy?.mode === 'emergency_recovery'
+  );
+
+  const shieldGoals = goals
+    .map((goal, originalIdx) => ({ goal, originalIdx }))
+    .filter((item) => item.goal.pillar === 'shield');
+  const activeDreamGoals = goals
+    .map((goal, originalIdx) => ({ goal, originalIdx }))
+    .filter(
+      (item) =>
+        item.goal.pillar === 'dreams' &&
+        (item.goal.targetAmount <= 0 || item.goal.currentAmount < item.goal.targetAmount - 0.005)
+    );
+  const wealthGoals = goals
+    .map((goal, originalIdx) => ({ goal, originalIdx }))
+    .filter((item) => item.goal.pillar === 'wealth');
+
+  const hasActiveDreams = activeDreamGoals.length > 0;
+  let usedDreamsFallback = false;
+  let temporaryFocusAutoCompleted = false;
+  let suggestedNextPolicy: InvestmentAllocationPolicy | null = null;
+  let appliedMode: InvestmentPolicyMode = recoveryActive
+    ? 'emergency_recovery'
+    : input.policy?.mode === 'temporary_focus'
+    ? 'temporary_focus'
+    : 'auto_shield_phases';
+
+  let ratios = { ...input.shieldHealth.pillarRatios };
+
+  if (recoveryActive || input.shieldHealth.phase === 'emergency_floor_building') {
+    appliedMode = recoveryActive ? 'emergency_recovery' : 'auto_shield_phases';
+    ratios = { shield: 1, dreams: 0, wealth: 0 };
+  } else {
+    if (input.shieldHealth.phase === 'shield_building') {
+      if (hasActiveDreams) {
+        ratios = { shield: 0.5, dreams: 0.25, wealth: 0.25 };
+      } else {
+        usedDreamsFallback = true;
+        ratios = { shield: 0.75, dreams: 0, wealth: 0.25 };
+      }
+    } else {
+      // shield_complete_wealth_focus (>= 10m)
+      if (hasActiveDreams) {
+        ratios = { shield: 0, dreams: 0.75, wealth: 0.25 };
+      } else {
+        usedDreamsFallback = true;
+        ratios = { shield: 0, dreams: 0, wealth: 1 };
+      }
+    }
+  }
+
+  const allocatedCents = new Array<number>(goals.length).fill(0);
+  const overflowFromShieldCents = new Array<number>(goals.length).fill(0);
+  let shieldOverflowCents = 0;
+
+  if (totalCents > 0 && goals.length > 0) {
+    const distributeNonShield = (nonShieldCents: number, shieldWasCapped = false) => {
+      if (nonShieldCents <= 0) return;
+
+      const dRatio = ratios.dreams;
+      const wRatio = ratios.wealth;
+      let targetDreamsCents = 0;
+      let targetWealthCents = 0;
+
+      if (hasActiveDreams) {
+        const sumRatio = dRatio + wRatio;
+        if (sumRatio > 0) {
+          targetDreamsCents = Math.round((dRatio / sumRatio) * nonShieldCents);
+          targetWealthCents = nonShieldCents - targetDreamsCents;
+        } else {
+          targetWealthCents = nonShieldCents;
+        }
+      } else {
+        targetWealthCents = nonShieldCents;
+      }
+
+      if (targetDreamsCents > 0) {
+        const { centsByGoalIdx, leftoverCents } = distributeDreamsCents(
+          targetDreamsCents,
+          activeDreamGoals,
+          dreamMode
+        );
+        centsByGoalIdx.forEach((c, idx) => {
+          allocatedCents[idx] += c;
+          if (shieldWasCapped) overflowFromShieldCents[idx] += c;
+        });
+        targetWealthCents += leftoverCents;
+      }
+
+      if (targetWealthCents > 0) {
+        const wealthTargets = wealthGoals.length > 0 ? wealthGoals : shieldGoals;
+        const wShares = allocateCentsByWeights(
+          targetWealthCents,
+          wealthTargets.map((item) => item.goal.autoAllocateWeight || 1)
+        );
+        wealthTargets.forEach((item, pos) => {
+          allocatedCents[item.originalIdx] += wShares[pos];
+          if (shieldWasCapped) overflowFromShieldCents[item.originalIdx] += wShares[pos];
+        });
+      }
+    };
+
+    const focusGoalIdx =
+      appliedMode === 'temporary_focus' && input.policy?.temporaryFocusGoalId
+        ? goals.findIndex((g) => g.id === input.policy!.temporaryFocusGoalId)
+        : -1;
+
+    if (appliedMode === 'temporary_focus' && focusGoalIdx >= 0) {
+      const focusGoal = goals[focusGoalIdx];
+      const remainingNeedCents =
+        focusGoal.targetAmount > 0
+          ? Math.max(0, Math.round((focusGoal.targetAmount - focusGoal.currentAmount) * 100))
+          : totalCents;
+
+      if (remainingNeedCents <= 0) {
+        temporaryFocusAutoCompleted = true;
+        appliedMode = 'auto_shield_phases';
+        suggestedNextPolicy = {
+          mode: 'auto_shield_phases',
+          dreamDistributionMode: dreamMode,
+          temporaryFocusGoalId: null,
+          temporaryFocusRatio: null,
+          temporaryFocusReason: null,
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        const focusShare = clampRate(input.policy?.temporaryFocusRatio ?? 0.75, 0.1, 1);
+        const desiredFocusCents = Math.round(totalCents * focusShare);
+        const grantedFocusCents = Math.min(desiredFocusCents, remainingNeedCents);
+        allocatedCents[focusGoalIdx] += grantedFocusCents;
+
+        if (grantedFocusCents >= remainingNeedCents) {
+          temporaryFocusAutoCompleted = true;
+          suggestedNextPolicy = {
+            mode: 'auto_shield_phases',
+            dreamDistributionMode: dreamMode,
+            temporaryFocusGoalId: null,
+            temporaryFocusRatio: null,
+            temporaryFocusReason: null,
+            updatedAt: new Date().toISOString(),
+          };
+        }
+
+        const remainderCents = totalCents - grantedFocusCents;
+        if (remainderCents > 0) {
+          const fallbackWealth = wealthGoals.filter((w) => w.originalIdx !== focusGoalIdx);
+          const fallbackTargets =
+            fallbackWealth.length > 0
+              ? fallbackWealth
+              : shieldGoals.filter((s) => s.originalIdx !== focusGoalIdx);
+          if (fallbackTargets.length > 0) {
+            const remShares = allocateCentsByWeights(
+              remainderCents,
+              fallbackTargets.map((item) => item.goal.autoAllocateWeight || 1)
+            );
+            fallbackTargets.forEach((item, pos) => {
+              allocatedCents[item.originalIdx] += remShares[pos];
+            });
+          } else {
+            allocatedCents[focusGoalIdx] += remainderCents;
+          }
+        }
+      }
+    }
+
+    if (appliedMode !== 'temporary_focus') {
+      const rawShieldCents =
+        shieldGoals.length > 0 ? Math.round(totalCents * ratios.shield) : 0;
+      const remainingShieldRoomCents =
+        input.shieldHealth.shieldTargetAmount > 0
+          ? Math.max(0, Math.round(input.shieldHealth.missingToTargetAmount * 100))
+          : rawShieldCents;
+
+      const grantedShieldCents =
+        ratios.shield >= 1 && recoveryActive
+          ? rawShieldCents
+          : Math.min(rawShieldCents, remainingShieldRoomCents);
+
+      if (rawShieldCents > grantedShieldCents) {
+        shieldOverflowCents = rawShieldCents - grantedShieldCents;
+      }
+
+      if (grantedShieldCents > 0 && shieldGoals.length > 0) {
+        const sShares = allocateCentsByWeights(
+          grantedShieldCents,
+          shieldGoals.map((item) => item.goal.autoAllocateWeight || 1)
+        );
+        shieldGoals.forEach((item, pos) => {
+          allocatedCents[item.originalIdx] += sShares[pos];
+        });
+      }
+
+      const nonShieldCents = totalCents - grantedShieldCents;
+      distributeNonShield(nonShieldCents, shieldOverflowCents > 0);
+    }
+  }
+
+  const byPillar: Record<GoalPillar, number> = {
+    shield: 0,
+    dreams: 0,
+    wealth: 0,
+  };
+
+  const goalAllocations: RoutedGoalAllocation[] = goals.map((g, idx) => {
+    const amount = roundMoney(allocatedCents[idx] / 100);
+    byPillar[g.pillar] = roundMoney(byPillar[g.pillar] + amount);
+    return {
+      goalId: g.id ?? `goal-${idx}`,
+      title: g.title,
+      pillar: g.pillar,
+      amount,
+      overflowedFromShield: roundMoney(overflowFromShieldCents[idx] / 100),
+    };
+  });
+
+  const projectedShieldBalanceAfter = roundMoney(
+    input.shieldHealth.shieldBalance + byPillar.shield
+  );
+  const projectedShieldTankFullAfter =
+    input.shieldHealth.shieldTargetAmount > 0 &&
+    projectedShieldBalanceAfter >= input.shieldHealth.shieldTargetAmount - 0.005;
+
+  const actualRatios =
+    totalInvestableAmount > 0
+      ? {
+          shield: Number((byPillar.shield / totalInvestableAmount).toFixed(4)),
+          dreams: Number((byPillar.dreams / totalInvestableAmount).toFixed(4)),
+          wealth: Number((byPillar.wealth / totalInvestableAmount).toFixed(4)),
+        }
+      : ratios;
+
+  return {
+    totalInvestableAmount,
+    phase: input.shieldHealth.phase,
+    appliedMode,
+    appliedPillarRatios: actualRatios,
+    byPillar,
+    goalAllocations,
+    usedDreamsFallback,
+    temporaryFocusAutoCompleted,
+    suggestedNextPolicy,
+    shieldOverflowRedirected: roundMoney(shieldOverflowCents / 100),
+    projectedShieldBalanceAfter,
+    projectedShieldTankFullAfter,
+  };
+}
+
+export interface MarkToMarketResult {
+  updatedGoal: Goal;
+  principal: number;
+  yieldEarned: number;
+  yieldDelta: number;
+}
+
+/**
+ * Registra marcação a mercado mensal de um cofre/meta sem alterar o principal aportado:
+ * `totalYieldEarned = newMarketBalance - totalPrincipalContributed`.
+ */
+export function recordInvestmentMarkToMarket(
+  goal: Goal,
+  newMarketBalance: number,
+  date: string = new Date().toISOString()
+): MarkToMarketResult {
+  const safeBalance = roundMoney(Math.max(0, newMarketBalance));
+  const principal = roundMoney(
+    Math.max(0, goal.totalPrincipalContributed ?? goal.currentAmount ?? 0)
+  );
+  const previousYield = roundMoney(goal.totalYieldEarned ?? 0);
+  const yieldEarned = roundMoney(safeBalance - principal);
+  const yieldDelta = roundMoney(yieldEarned - previousYield);
+
+  return {
+    updatedGoal: {
+      ...goal,
+      currentAmount: safeBalance,
+      totalPrincipalContributed: principal,
+      totalYieldEarned: yieldEarned,
+      lastMarkToMarketAt: date,
+    },
+    principal,
+    yieldEarned,
+    yieldDelta,
+  };
+}
+
+export interface ExecuteGoalRedemptionInput {
+  goal: Goal;
+  amount: number;
+  reason: string;
+  destination?: GoalRedemption['destination'];
+  shieldMetrics?: ShieldMetricsResult | ShieldHealthResult;
+  confirmedEmergency?: boolean;
+  redeemedByUid: string;
+  date: string;
+  cycleId: string;
+  createdAt?: string;
+}
+
+export interface ExecuteGoalRedemptionResult {
+  updatedGoal: Goal;
+  redemptionRecord: GoalRedemption;
+  isEmergencyFloorBreach: boolean;
+  triggerShieldRecoveryMode: boolean;
+  opportunityCost30y: number;
+  freeCashInAccountImpact: 0;
+}
+
+/**
+ * Executa resgate real de qualquer pilar com auditoria:
+ * - Protege o Chão Intocável de 4 meses exigindo confirmação explícita de emergência
+ * - Dispara `triggerShieldRecoveryMode` se o resgate deixar o Escudo abaixo de 4 meses
+ * - Calcula o custo de oportunidade em 30 anos (8% a.a. real)
+ */
+export function executeGoalRedemption(
+  input: ExecuteGoalRedemptionInput
+): ExecuteGoalRedemptionResult {
+  const amt = roundMoney(Math.abs(input.amount));
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new Error('Informe um valor positivo válido para o resgate.');
+  }
+  const cleanReason = (input.reason || '').trim().slice(0, 300);
+  if (!cleanReason) {
+    throw new Error('Informe o motivo do resgate para manter a auditoria patrimonial.');
+  }
+  const currentBalance = roundMoney(Math.max(0, input.goal.currentAmount || 0));
+  if (amt > currentBalance + 0.005) {
+    throw new Error('Saldo insuficiente no cofre selecionado para este resgate.');
+  }
+
+  const floorAmount = input.shieldMetrics?.shieldFloorAmount ?? 0;
+  const currentShieldBalance = input.shieldMetrics
+    ? 'currentShieldBalance' in input.shieldMetrics
+      ? input.shieldMetrics.currentShieldBalance
+      : input.shieldMetrics.shieldBalance
+    : currentBalance;
+  const isShield = input.goal.pillar === 'shield';
+  const projectedShieldAfter = isShield
+    ? roundMoney(currentShieldBalance - amt)
+    : currentShieldBalance;
+
+  const isEmergencyFloorBreach =
+    isShield && floorAmount > 0 && projectedShieldAfter < floorAmount - 0.005;
+
+  if (isEmergencyFloorBreach && !input.confirmedEmergency) {
+    throw new Error(
+      'Este resgate perfura o Chão Intocável de 4 meses do Escudo. Confirme explicitamente que se trata de uma emergência real.'
+    );
+  }
+
+  const opportunityCost30y = roundMoney(
+    amt * Math.pow(1 + DEFAULT_REAL_ANNUAL_RETURN_RATE, 30)
+  );
+
+  const nextCurrent = roundMoney(Math.max(0, currentBalance - amt));
+  const prevPrincipal = roundMoney(
+    Math.max(0, input.goal.totalPrincipalContributed ?? currentBalance)
+  );
+  const nextPrincipal = roundMoney(Math.max(0, prevPrincipal - amt));
+  const nextYield = roundMoney(nextCurrent - nextPrincipal);
+
+  const updatedGoal: Goal = {
+    ...input.goal,
+    currentAmount: nextCurrent,
+    totalPrincipalContributed: nextPrincipal,
+    totalYieldEarned: nextYield,
+  };
+
+  const resolvedDestination: GoalRedemption['destination'] =
+    input.destination ??
+    (input.goal.pillar === 'shield'
+      ? 'cash_emergency'
+      : input.goal.pillar === 'dreams'
+      ? 'dream_purchase'
+      : 'wealth_redemption');
+
+  const createdAt = input.createdAt || new Date().toISOString();
+  const redemptionRecord: GoalRedemption = {
+    goalId: input.goal.id || '',
+    pillar: input.goal.pillar,
+    amount: amt,
+    reason: cleanReason,
+    destination: resolvedDestination,
+    isEmergencyFloorBreach,
+    opportunityCost30y,
+    redeemedByUid: input.redeemedByUid,
+    date: input.date,
+    cycleId: input.cycleId,
+    createdAt,
+  };
+
+  return {
+    updatedGoal,
+    redemptionRecord,
+    isEmergencyFloorBreach,
+    triggerShieldRecoveryMode: isEmergencyFloorBreach,
+    opportunityCost30y,
+    freeCashInAccountImpact: 0,
+  };
+}
+
+export interface ExecuteInternalPillarTransferInput {
+  fromGoal: Goal;
+  toGoal: Goal;
+  amount: number;
+  reason?: string;
+  transferredByUid: string;
+  date: string;
+  cycleId: string;
+  shieldMetrics?: ShieldMetricsResult | ShieldHealthResult;
+  confirmedBelowFloor?: boolean;
+  createdAt?: string;
+}
+
+export interface ExecuteInternalPillarTransferResult {
+  updatedFromGoal: Goal;
+  updatedToGoal: Goal;
+  transferRecord: InternalPillarTransfer;
+  freeCashImpact: 0;
+}
+
+/**
+ * Remanejamento interno entre cofres/pilares sem alterar Bolo do Mês nem Livre na Conta Agora.
+ * Conserva exatamente a soma total de saldo, principal aportado e rendimento acumulado.
+ */
+export function executeInternalPillarTransfer(
+  input: ExecuteInternalPillarTransferInput
+): ExecuteInternalPillarTransferResult {
+  const fromId = input.fromGoal.id || '';
+  const toId = input.toGoal.id || '';
+  if (!fromId || !toId || fromId === toId) {
+    throw new Error('Selecione dois cofres diferentes para o remanejamento interno.');
+  }
+
+  const amt = roundMoney(Math.abs(input.amount));
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new Error('Informe um valor positivo válido para o remanejamento.');
+  }
+
+  const fromBalance = roundMoney(Math.max(0, input.fromGoal.currentAmount || 0));
+  if (amt > fromBalance + 0.005) {
+    throw new Error('Saldo insuficiente no cofre de origem para o remanejamento.');
+  }
+
+  if (input.fromGoal.pillar === 'shield' && !input.confirmedBelowFloor && input.shieldMetrics) {
+    const floorAmount = input.shieldMetrics.shieldFloorAmount ?? 0;
+    const curShield =
+      'currentShieldBalance' in input.shieldMetrics
+        ? input.shieldMetrics.currentShieldBalance
+        : input.shieldMetrics.shieldBalance;
+    if (floorAmount > 0 && curShield - amt < floorAmount - 0.005) {
+      throw new Error(
+        'Remanejar esse valor do Escudo viola o Chão Intocável de 4 meses.'
+      );
+    }
+  }
+
+  const fromPrincipal = roundMoney(
+    Math.max(0, input.fromGoal.totalPrincipalContributed ?? fromBalance)
+  );
+  const principalMoved = roundMoney(Math.min(fromPrincipal, amt));
+
+  const nextFromBalance = roundMoney(Math.max(0, fromBalance - amt));
+  const nextFromPrincipal = roundMoney(Math.max(0, fromPrincipal - principalMoved));
+  const nextFromYield = roundMoney(nextFromBalance - nextFromPrincipal);
+
+  const toBalance = roundMoney(Math.max(0, input.toGoal.currentAmount || 0));
+  const toPrincipal = roundMoney(
+    Math.max(0, input.toGoal.totalPrincipalContributed ?? toBalance)
+  );
+  const nextToBalance = roundMoney(toBalance + amt);
+  const nextToPrincipal = roundMoney(toPrincipal + principalMoved);
+  const nextToYield = roundMoney(nextToBalance - nextToPrincipal);
+
+  const updatedFromGoal: Goal = {
+    ...input.fromGoal,
+    currentAmount: nextFromBalance,
+    totalPrincipalContributed: nextFromPrincipal,
+    totalYieldEarned: nextFromYield,
+  };
+
+  const updatedToGoal: Goal = {
+    ...input.toGoal,
+    currentAmount: nextToBalance,
+    totalPrincipalContributed: nextToPrincipal,
+    totalYieldEarned: nextToYield,
+  };
+
+  const createdAt = input.createdAt || new Date().toISOString();
+  const transferRecord: InternalPillarTransfer = {
+    fromGoalId: fromId,
+    toGoalId: toId,
+    fromPillar: input.fromGoal.pillar,
+    toPillar: input.toGoal.pillar,
+    amount: amt,
+    reason: input.reason ? input.reason.trim().slice(0, 300) : null,
+    transferredByUid: input.transferredByUid,
+    date: input.date,
+    cycleId: input.cycleId,
+    createdAt,
+  };
+
+  return {
+    updatedFromGoal,
+    updatedToGoal,
+    transferRecord,
+    freeCashImpact: 0,
+  };
+}
+
+export interface WealthCompoundCurveInput {
+  initialBalance: number;
+  initialPrincipal?: number;
+  monthlyContribution: number;
+  annualRealRate?: number;
+  horizonsYears?: number[];
+}
+
+export interface WealthCompoundPoint {
+  year: number;
+  month: number;
+  totalBalance: number;
+  principalAccumulated: number;
+  interestEarned: number;
+  passiveMonthlyIncomeEstimate: number;
+}
+
+export interface WealthCompoundCurveResult {
+  annualRealRate: number;
+  monthlyEffectiveRate: number;
+  yearlySeries: WealthCompoundPoint[];
+  milestones: Record<number, WealthCompoundPoint>;
+}
+
+/**
+ * Simulador composto em horizonte de longo prazo (10, 20, 30 e 50 anos)
+ * separando explicitamente capital principal acumulado vs. juros compostos reais.
+ */
+export function projectWealthCompoundCurve(
+  input: WealthCompoundCurveInput
+): WealthCompoundCurveResult {
+  const annualRealRate = Math.max(
+    0,
+    input.annualRealRate ?? DEFAULT_REAL_ANNUAL_RETURN_RATE
+  );
+  const monthlyEffectiveRate = Math.pow(1 + annualRealRate, 1 / 12) - 1;
+  const horizons = Array.from(
+    new Set((input.horizonsYears ?? [10, 20, 30, 50]).filter((y) => y > 0))
+  ).sort((a, b) => a - b);
+  const maxYear = horizons.length > 0 ? Math.max(...horizons) : 50;
+  const totalMonths = Math.trunc(maxYear * 12);
+
+  let balance = Math.max(0, input.initialBalance || 0);
+  let principal = Math.max(0, input.initialPrincipal ?? balance);
+  const monthlyContrib = Math.max(0, input.monthlyContribution || 0);
+
+  const yearlySeries: WealthCompoundPoint[] = [];
+  const horizonSet = new Set(horizons);
+  const milestones: Record<number, WealthCompoundPoint> = {};
+
+  for (let month = 1; month <= totalMonths; month++) {
+    balance = balance * (1 + monthlyEffectiveRate) + monthlyContrib;
+    principal += monthlyContrib;
+
+    if (month % 12 === 0) {
+      const year = month / 12;
+      const totalBalance = roundMoney(balance);
+      const principalAccumulated = roundMoney(principal);
+      const point: WealthCompoundPoint = {
+        year,
+        month,
+        totalBalance,
+        principalAccumulated,
+        interestEarned: roundMoney(totalBalance - principalAccumulated),
+        passiveMonthlyIncomeEstimate: roundMoney(totalBalance * monthlyEffectiveRate),
+      };
+      yearlySeries.push(point);
+      if (horizonSet.has(year)) {
+        milestones[year] = point;
+      }
+    }
+  }
+
+  return {
+    annualRealRate,
+    monthlyEffectiveRate,
+    yearlySeries,
+    milestones,
+  };
+}
+

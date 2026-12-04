@@ -50,6 +50,29 @@ service cloud.firestore {
     // =========================================================================
     // VALIDATION BLUEPRINTS (v2.3 / v2.4)
     // =========================================================================
+    function isValidInvestmentPolicy(policy) {
+      return policy is map
+        && policy.keys().hasAll(['mode', 'dreamDistributionMode', 'updatedAt'])
+        && policy.keys().hasOnly([
+          'mode', 'temporaryFocusGoalId', 'temporaryFocusRatio',
+          'temporaryFocusReason', 'dreamDistributionMode', 'customRatios', 'updatedAt'
+        ])
+        && policy.mode in ['auto_shield_phases', 'temporary_focus', 'emergency_recovery']
+        && policy.dreamDistributionMode in ['sequential_priority', 'weighted']
+        && (!('temporaryFocusGoalId' in policy) || policy.temporaryFocusGoalId == null || isValidId(policy.temporaryFocusGoalId))
+        && (!('temporaryFocusRatio' in policy) || policy.temporaryFocusRatio == null || isRate(policy.temporaryFocusRatio))
+        && (!('temporaryFocusReason' in policy) || policy.temporaryFocusReason == null || (policy.temporaryFocusReason is string && policy.temporaryFocusReason.size() <= 300))
+        && (!('customRatios' in policy) || policy.customRatios == null || (
+          policy.customRatios is map
+          && policy.customRatios.keys().hasAll(['shield', 'dreams', 'wealth'])
+          && policy.customRatios.keys().hasOnly(['shield', 'dreams', 'wealth'])
+          && isRate(policy.customRatios.shield)
+          && isRate(policy.customRatios.dreams)
+          && isRate(policy.customRatios.wealth)
+        ))
+        && policy.updatedAt is string && policy.updatedAt.size() > 0 && policy.updatedAt.size() <= 64;
+    }
+
     function isValidHousehold(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll([
@@ -63,7 +86,8 @@ service cloud.firestore {
           'housingCapRate', 'structureCapRate', 'installmentCapMin', 'installmentCapMax',
           'installmentCapTarget', 'allowanceFloor', 'allowanceCap', 'shieldFloorMonths',
           'shieldTargetMonths', 'monthlyNetYieldRate', 'defaultShiftTaxRate', 'goalAllocationRules',
-          'creditCards', 'hospitals', 'partnerCareerProfiles', 'equalizationTransfers'
+          'creditCards', 'hospitals', 'partnerCareerProfiles', 'equalizationTransfers',
+          'investmentPolicy', 'shieldRecoveryMode'
         ])
         && (!('id' in data) || isValidId(data.id))
         && (!('ownerUid' in data) || isValidId(data.ownerUid))
@@ -90,7 +114,9 @@ service cloud.firestore {
         && (!('creditCards' in data) || (data.creditCards is list && data.creditCards.size() <= 30 && (data.creditCards.size() == 0 || data.creditCards[0] is map)))
         && (!('hospitals' in data) || (data.hospitals is list && data.hospitals.size() <= 50 && (data.hospitals.size() == 0 || data.hospitals[0] is map)))
         && (!('partnerCareerProfiles' in data) || (data.partnerCareerProfiles is map && data.partnerCareerProfiles.keys().size() <= 4))
-        && (!('equalizationTransfers' in data) || (data.equalizationTransfers is list && data.equalizationTransfers.size() <= 200 && (data.equalizationTransfers.size() == 0 || data.equalizationTransfers[0] is map)));
+        && (!('equalizationTransfers' in data) || (data.equalizationTransfers is list && data.equalizationTransfers.size() <= 200 && (data.equalizationTransfers.size() == 0 || data.equalizationTransfers[0] is map)))
+        && (!('investmentPolicy' in data) || data.investmentPolicy == null || isValidInvestmentPolicy(data.investmentPolicy))
+        && (!('shieldRecoveryMode' in data) || data.shieldRecoveryMode is bool);
     }
 
     function isValidBudgetCycle(data) {
@@ -255,13 +281,21 @@ service cloud.firestore {
     function isValidGoal(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll(['title', 'pillar', 'targetAmount', 'currentAmount', 'autoAllocateWeight'])
-        && data.keys().hasOnly(['title', 'pillar', 'targetAmount', 'currentAmount', 'deadline', 'autoAllocateWeight'])
+        && data.keys().hasOnly([
+          'title', 'pillar', 'targetAmount', 'currentAmount', 'deadline', 'autoAllocateWeight',
+          'isSystemVault', 'totalPrincipalContributed', 'totalYieldEarned', 'priorityOrder', 'lastMarkToMarketAt'
+        ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 160
         && data.pillar in ['shield', 'dreams', 'wealth']
         && isPositiveMoney(data.targetAmount)
         && isNonNegativeMoney(data.currentAmount)
         && (!('deadline' in data) || data.deadline == null || (data.deadline is string && data.deadline.size() <= 64))
-        && data.autoAllocateWeight is number && data.autoAllocateWeight >= 0 && data.autoAllocateWeight <= 1000;
+        && data.autoAllocateWeight is number && data.autoAllocateWeight >= 0 && data.autoAllocateWeight <= 1000
+        && (!('isSystemVault' in data) || data.isSystemVault is bool)
+        && (!('totalPrincipalContributed' in data) || data.totalPrincipalContributed == null || isNonNegativeMoney(data.totalPrincipalContributed))
+        && (!('totalYieldEarned' in data) || data.totalYieldEarned == null || isSignedMoney(data.totalYieldEarned))
+        && (!('priorityOrder' in data) || data.priorityOrder == null || (data.priorityOrder is number && data.priorityOrder >= 0 && data.priorityOrder <= 10000))
+        && (!('lastMarkToMarketAt' in data) || data.lastMarkToMarketAt == null || (data.lastMarkToMarketAt is string && data.lastMarkToMarketAt.size() <= 64));
     }
 
     function isValidGoalContribution(data) {
@@ -278,6 +312,54 @@ service cloud.firestore {
         && (!('contributorUid' in data) || data.contributorUid == null || (data.contributorUid is string && data.contributorUid.size() <= 128))
         && data.date is string && data.date.size() > 0 && data.date.size() <= 64
         && isCycleId(data.cycleId);
+    }
+
+    function isValidGoalRedemption(data) {
+      return hasNoSecrets(data)
+        && data.keys().hasAll([
+          'goalId', 'pillar', 'amount', 'reason', 'destination',
+          'isEmergencyFloorBreach', 'redeemedByUid', 'date', 'cycleId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'goalId', 'pillar', 'amount', 'reason', 'destination',
+          'isEmergencyFloorBreach', 'opportunityCost30y', 'redeemedByUid', 'date', 'cycleId', 'createdAt'
+        ])
+        && isValidId(data.goalId)
+        && data.pillar in ['shield', 'dreams', 'wealth']
+        && isPositiveMoney(data.amount)
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 300
+        && data.destination in ['cash_emergency', 'dream_purchase', 'wealth_redemption']
+        && data.isEmergencyFloorBreach is bool
+        && (!('opportunityCost30y' in data) || data.opportunityCost30y == null || isNonNegativeMoney(data.opportunityCost30y))
+        && isValidId(data.redeemedByUid)
+        && data.redeemedByUid == request.auth.uid
+        && data.date is string && data.date.size() > 0 && data.date.size() <= 64
+        && isCycleId(data.cycleId)
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    function isValidInternalPillarTransfer(data) {
+      return hasNoSecrets(data)
+        && data.keys().hasAll([
+          'fromGoalId', 'toGoalId', 'fromPillar', 'toPillar',
+          'amount', 'transferredByUid', 'date', 'cycleId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fromGoalId', 'toGoalId', 'fromPillar', 'toPillar',
+          'amount', 'reason', 'transferredByUid', 'date', 'cycleId', 'createdAt'
+        ])
+        && isValidId(data.fromGoalId)
+        && isValidId(data.toGoalId)
+        && data.fromGoalId != data.toGoalId
+        && data.fromPillar in ['shield', 'dreams', 'wealth']
+        && data.toPillar in ['shield', 'dreams', 'wealth']
+        && isPositiveMoney(data.amount)
+        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 300))
+        && isValidId(data.transferredByUid)
+        && data.transferredByUid == request.auth.uid
+        && data.date is string && data.date.size() > 0 && data.date.size() <= 64
+        && isCycleId(data.cycleId)
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
     }
 
     function isValidUserProfile(data, uid) {
@@ -510,6 +592,20 @@ service cloud.firestore {
         allow list: if isHouseholdMember(hid);
         allow create, update: if isValidId(contribId) && isHouseholdMember(hid) && isValidGoalContribution(request.resource.data);
         allow delete: if isValidId(contribId) && isHouseholdMember(hid);
+      }
+
+      match /goal_redemptions/{redemptionId} {
+        allow get: if isValidId(redemptionId) && isHouseholdMember(hid);
+        allow list: if isHouseholdMember(hid);
+        allow create, update: if isValidId(redemptionId) && isHouseholdMember(hid) && isValidGoalRedemption(request.resource.data);
+        allow delete: if isValidId(redemptionId) && isHouseholdMember(hid);
+      }
+
+      match /pillar_transfers/{transferId} {
+        allow get: if isValidId(transferId) && isHouseholdMember(hid);
+        allow list: if isHouseholdMember(hid);
+        allow create, update: if isValidId(transferId) && isHouseholdMember(hid) && isValidInternalPillarTransfer(request.resource.data);
+        allow delete: if isValidId(transferId) && isHouseholdMember(hid);
       }
 
       match /career_costs/{costId} {

@@ -217,6 +217,8 @@ export interface HouseholdConfig {
   hospitals?: HospitalConfig[];
   partnerCareerProfiles?: Record<string, PartnerCareerProfile>;
   equalizationTransfers?: EqualizationTransfer[];
+  investmentPolicy?: InvestmentAllocationPolicy;
+  shieldRecoveryMode?: boolean;
 }
 
 export interface BoostTransfer {
@@ -332,6 +334,32 @@ export interface MedicalShiftRecord {
 
 export type GoalPillar = 'shield' | 'dreams' | 'wealth';
 
+export type ShieldPhase =
+  | 'emergency_floor_building'
+  | 'shield_building'
+  | 'shield_complete_wealth_focus';
+
+export type DreamDistributionMode = 'sequential_priority' | 'weighted';
+
+export type InvestmentPolicyMode =
+  | 'auto_shield_phases'
+  | 'temporary_focus'
+  | 'emergency_recovery';
+
+export interface InvestmentAllocationPolicy {
+  mode: InvestmentPolicyMode;
+  temporaryFocusGoalId?: string | null;
+  temporaryFocusRatio?: number | null;
+  temporaryFocusReason?: string | null;
+  dreamDistributionMode: DreamDistributionMode;
+  customRatios?: {
+    shield: number;
+    dreams: number;
+    wealth: number;
+  } | null;
+  updatedAt: string;
+}
+
 export interface Goal {
   id?: string;
   title: string;
@@ -340,6 +368,11 @@ export interface Goal {
   currentAmount: number;
   deadline?: string | null;
   autoAllocateWeight: number;
+  isSystemVault?: boolean;
+  totalPrincipalContributed?: number;
+  totalYieldEarned?: number;
+  priorityOrder?: number;
+  lastMarkToMarketAt?: string | null;
 }
 
 export type GoalContributionSource =
@@ -355,6 +388,40 @@ export interface GoalContribution {
   contributorUid?: string | null;
   date: string;
   cycleId: string;
+}
+
+export type GoalRedemptionDestination =
+  | 'cash_emergency'
+  | 'dream_purchase'
+  | 'wealth_redemption';
+
+export interface GoalRedemption {
+  id?: string;
+  goalId: string;
+  pillar: GoalPillar;
+  amount: number;
+  reason: string;
+  destination: GoalRedemptionDestination;
+  isEmergencyFloorBreach: boolean;
+  opportunityCost30y?: number | null;
+  redeemedByUid: string;
+  date: string;
+  cycleId: string;
+  createdAt: string;
+}
+
+export interface InternalPillarTransfer {
+  id?: string;
+  fromGoalId: string;
+  toGoalId: string;
+  fromPillar: GoalPillar;
+  toPillar: GoalPillar;
+  amount: number;
+  reason?: string | null;
+  transferredByUid: string;
+  date: string;
+  cycleId: string;
+  createdAt: string;
 }
 
 export interface UserProfile {
