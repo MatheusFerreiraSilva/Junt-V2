@@ -1,10 +1,20 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GoalsScreen } from '../GoalsScreen';
-import { calculateShieldMetrics, routeMonthlyInvestments } from '../../domain/shieldEngine';
+import {
+  calculateInvestmentTimelineETA,
+  calculateShieldHealth,
+  calculateShieldMetrics,
+  calculateSmartMonthlyRouting,
+  calculateThreePotsSummary,
+  calculateWealthCpfAndRebalanceCompass,
+  ensureSystemPillarVaults,
+  recordPotMarkToMarket,
+  routeMonthlyInvestments,
+} from '../../domain/shieldEngine';
 import type { WaterfallEvaluationResult } from '../../domain/waterfallEngine';
-import type { Goal, HouseholdConfig } from '../../types/finance';
+import type { Goal, GoalPillar, HouseholdConfig, InvestmentAllocationPolicy } from '../../types/finance';
 
 const mockActions = vi.hoisted(() => ({
   createV23Goal: vi.fn(),
@@ -14,6 +24,9 @@ const mockActions = vi.hoisted(() => ({
   updateV23GoalContribution: vi.fn().mockResolvedValue(undefined),
   deleteV23GoalContribution: vi.fn().mockResolvedValue(undefined),
   withdrawFromV23Goal: vi.fn().mockResolvedValue(undefined),
+  updatePotMarketBalance: vi.fn(),
+  transferBetweenPillars: vi.fn().mockResolvedValue(undefined),
+  setCurrentMonth: vi.fn(),
 }));
 
 const mockState = vi.hoisted(() => ({
@@ -24,7 +37,10 @@ vi.mock('../../context/FinanceContext', () => ({
   useFinance: () => mockState.current,
 }));
 
-function buildBaseScenario(shieldBalance: number) {
+function buildBaseScenario(
+  shieldBalance: number,
+  options?: { shieldPrincipal?: number; skipLegacyOverrides?: boolean }
+) {
   const householdConfig: HouseholdConfig = {
     memberUids: ['uid-a', 'uid-b'],
     memberTaxIds: [],
@@ -44,6 +60,7 @@ function buildBaseScenario(shieldBalance: number) {
     goalAllocationRules: [],
   };
 
+  const shieldPrincipal = options?.shieldPrincipal ?? shieldBalance;
   const goals: Goal[] = [
     {
       id: 'goal_escudo_principal',
@@ -51,6 +68,8 @@ function buildBaseScenario(shieldBalance: number) {
       pillar: 'shield',
       targetAmount: 60000,
       currentAmount: shieldBalance,
+      totalPrincipalContributed: shieldPrincipal,
+      totalYieldEarned: shieldBalance - shieldPrincipal,
       deadline: null,
       autoAllocateWeight: 50,
     },
@@ -60,8 +79,11 @@ function buildBaseScenario(shieldBalance: number) {
       pillar: 'dreams',
       targetAmount: 30000,
       currentAmount: 5000,
+      totalPrincipalContributed: 5000,
+      totalYieldEarned: 0,
       deadline: '2027-10-01',
       autoAllocateWeight: 25,
+      priorityOrder: 1,
     },
     {
       id: 'goal_liberdade',
@@ -69,6 +91,8 @@ function buildBaseScenario(shieldBalance: number) {
       pillar: 'wealth',
       targetAmount: 500000,
       currentAmount: 15000,
+      totalPrincipalContributed: 15000,
+      totalYieldEarned: 0,
       deadline: null,
       autoAllocateWeight: 25,
     },
@@ -198,6 +222,42 @@ function buildBaseScenario(shieldBalance: number) {
     },
   } as unknown as WaterfallEvaluationResult;
 
+  const policy: InvestmentAllocationPolicy = {
+    mode: 'auto_shield_phases',
+    dreamDistributionMode: 'sequential_priority',
+    yieldRoutingStrategy: 'accelerate_dreams',
+    potMode: 'three_real_pots',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+  };
+  const pillarGoals = ensureSystemPillarVaults(goals, {
+    defaultShieldTarget: shieldMetrics.shieldTargetAmount,
+  });
+  const shieldHealth = calculateShieldHealth(
+    shieldBalance,
+    shieldMetrics.essentialMonthlyBase,
+    householdConfig.shieldFloorMonths,
+    householdConfig.shieldTargetMonths,
+    false
+  );
+  const smartMonthlyRouting = calculateSmartMonthlyRouting({
+    investableAmount: 2000,
+    goals: pillarGoals,
+    shieldHealth,
+    policy,
+  });
+  const threePotsSummary = calculateThreePotsSummary(pillarGoals, shieldHealth, policy);
+  const investmentTimelineETA = calculateInvestmentTimelineETA({
+    goals: pillarGoals,
+    shieldHealth,
+    monthlyInvestableAmount: 2000,
+    policy,
+  });
+  const wealthCompass = calculateWealthCpfAndRebalanceCompass(
+    pillarGoals.filter((g) => g.pillar === 'wealth'),
+    policy,
+    { partnerAName: 'Ana', partnerBName: 'Bruno' }
+  );
+
   return {
     state: {
       appMode: 'casal',
@@ -237,11 +297,19 @@ function buildBaseScenario(shieldBalance: number) {
       sweptToSharedGoals: 0,
       closingBalance: 600,
     },
+    investmentPolicy: policy,
+    shieldRecoveryMode: false,
+    shieldHealth,
+    smartMonthlyRouting,
+    threePotsSummary,
+    investmentTimelineETA,
+    wealthCompass,
+    rollingEssentialCost: shieldMetrics.essentialMonthlyBase,
     ...mockActions,
   };
 }
 
-describe('GoalsScreen Protocolo C.1 & Simulador Posso Comprar', () => {
+describe('GoalsScreen Protocolo X / C.1 & Simulador Posso Comprar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockActions.createV23Goal.mockImplementation(async (input: any) => ({
@@ -254,17 +322,89 @@ describe('GoalsScreen Protocolo C.1 & Simulador Posso Comprar', () => {
     cleanup();
   });
 
-  it('exibe Escudo com Chão de 4m, Tanque Cheio de 10m, Gordura Aproveitável e exclusão dos Fixos Canceláveis', () => {
+  it('exibe novo header, Banner da fase 4m–10m com ETA, Tanque do Escudo, 3 Potes Reais e exclusão dos Fixos Canceláveis', () => {
     mockState.current = buildBaseScenario(36000);
     render(<GoalsScreen />);
 
-    expect(screen.getByText('Investimentos nos 3 Pilares')).toBeInTheDocument();
+    expect(screen.getByText('Investimentos & Patrimônio')).toBeInTheDocument();
+    expect(screen.getByText(/Fase de Crescimento \(4m–10m\)/i)).toBeInTheDocument();
+    expect(screen.getByTestId('pain-free-liquidity-value')).toHaveTextContent(/R\$\s*12\.000/);
     expect(screen.getByTestId('shield-usable-fat')).toHaveTextContent(/R\$\s*12\.000/);
     expect(screen.getByText(/Chão Intocável \(4m\):/i)).toBeInTheDocument();
     expect(screen.getByText(/Tanque Cheio \(10m\):/i)).toBeInTheDocument();
     expect(screen.getByText(/R\$\s*350.*de Fixos Canceláveis/i)).toBeInTheDocument();
-    expect(screen.getByText('Ativos Guardados')).toBeInTheDocument();
+    expect(screen.getByTestId('pot-card-shield')).toBeInTheDocument();
+    expect(screen.getByTestId('pot-card-dreams')).toBeInTheDocument();
+    expect(screen.getByTestId('pot-card-wealth')).toBeInTheDocument();
+    expect(screen.getByText(/Acelerador de Juros Ativo/i)).toBeInTheDocument();
     expect(screen.queryByTestId('shield-full-tank-banner')).not.toBeInTheDocument();
+  });
+
+  it('alterna as 3 abas interativas do painel de gráficos (Bolso vs. Juros, Distribuição 3 Potes e Curva 10–50 Anos)', () => {
+    mockState.current = buildBaseScenario(36000);
+    render(<GoalsScreen />);
+
+    // Tab 1 active by default
+    expect(screen.getByText('Do Nosso Bolso (Principal)')).toBeInTheDocument();
+
+    // Tab 2: Distribuição 3 Potes (shows DonutChart "Ativos Guardados")
+    fireEvent.click(screen.getByRole('tab', { name: /Distribuição 3 Potes/i }));
+    expect(
+      screen.getByText(/Distribuição Atual vs\. Alvo de Aporte da Fase Ativa/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ativos Guardados')).toBeInTheDocument();
+
+    // Tab 3: Curva 10-50 Anos
+    fireEvent.click(screen.getByRole('tab', { name: /Curva 10–50 Anos/i }));
+    expect(screen.getByText('50 Anos')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Rentabilidade Real Anual/i)).toBeInTheDocument();
+  });
+
+  it('permite atualizar Saldo Real no Modal MTM por Pote (700 -> 706 = +R$ 6,00 de juros sem alterar Do Nosso Bolso)', async () => {
+    const scenario = buildBaseScenario(700, { shieldPrincipal: 700 });
+    // Force proportional routing on a <4m shield so yield stays inside Pote 1
+    mockState.current = scenario;
+
+    function ReactiveWrapper() {
+      const [, setTick] = useState(0);
+      mockState.current.updatePotMarketBalance = async (potType: GoalPillar, newBal: number) => {
+        const res = recordPotMarkToMarket(
+          ensureSystemPillarVaults(mockState.current.v23Goals, {
+            defaultShieldTarget: mockState.current.shieldMetrics.shieldTargetAmount,
+          }),
+          potType,
+          newBal,
+          mockState.current.shieldHealth,
+          mockState.current.investmentPolicy
+        );
+        mockState.current = {
+          ...mockState.current,
+          v23Goals: res.updatedGoals,
+          threePotsSummary: res.threePotsSummary,
+        };
+        setTick((t) => t + 1);
+        return res;
+      };
+      return <GoalsScreen />;
+    }
+
+    render(<ReactiveWrapper />);
+
+    expect(screen.getByTestId('pot-principal-shield')).toHaveTextContent(/700,00/);
+    expect(screen.getByTestId('pot-yield-shield')).toHaveTextContent(/\+R\$\s*0,00/);
+
+    fireEvent.click(screen.getByTestId('mtm-btn-shield'));
+    const input = screen.getByLabelText(/Saldo Líquido para Resgate Hoje/i);
+    fireEvent.change(input, { target: { value: '706' } });
+    expect(screen.getByTestId('mtm-preview-total-yield')).toHaveTextContent(/\+R\$\s*6,00/);
+
+    fireEvent.click(screen.getByRole('button', { name: /Salvar Saldo Real/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pot-balance-shield')).toHaveTextContent(/706,00/);
+      expect(screen.getByTestId('pot-principal-shield')).toHaveTextContent(/700,00/);
+      expect(screen.getByTestId('pot-yield-shield')).toHaveTextContent(/\+R\$\s*6,00/);
+    });
   });
 
   it('celebra Tanque Cheio (10m) e redireciona 100% dos 10% obrigatórios para Sonhos e Patrimônio', () => {
