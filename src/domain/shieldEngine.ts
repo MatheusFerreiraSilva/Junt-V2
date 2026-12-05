@@ -657,6 +657,8 @@ import type {
   InvestmentAllocationPolicy,
   InvestmentPolicyMode,
   ShieldPhase,
+  UnifiedInvestmentPotSummary,
+  YieldRoutingStrategy,
 } from '../types/finance';
 
 export const SYSTEM_SHIELD_VAULT_ID = 'vault_shield';
@@ -1630,4 +1632,390 @@ export function projectWealthCompoundCurve(
     milestones,
   };
 }
+
+// =============================================================================
+// ETAPA 8 — MOTOR POTE ÚNICO DE LIQUIDEZ DIÁRIA + FATIAS VIRTUAIS + ACELERADOR
+// =============================================================================
+
+export interface UnifiedPotMarkToMarketResult {
+  updatedGoals: Goal[];
+  summary: UnifiedInvestmentPotSummary;
+  deltaYield: number;
+  previousTotalMarketBalance: number;
+  newTotalMarketBalance: number;
+  yieldBeneficiaryGoalId: string | null;
+  yieldBeneficiaryLabel: string;
+}
+
+function getSortedActiveDreamItems(
+  goals: Goal[]
+): Array<{ goal: Goal; originalIdx: number }> {
+  return goals
+    .map((goal, originalIdx) => ({ goal, originalIdx }))
+    .filter(
+      (item) =>
+        item.goal.pillar === 'dreams' &&
+        (item.goal.targetAmount <= 0 ||
+          roundMoney(item.goal.currentAmount || 0) < roundMoney(item.goal.targetAmount) - 0.005)
+    )
+    .sort((a, b) => {
+      const pa = a.goal.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+      const pb = b.goal.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+      if (pa !== pb) return pa - pb;
+      const da = a.goal.deadline || '9999-12-31';
+      const db = b.goal.deadline || '9999-12-31';
+      if (da !== db) return da.localeCompare(db);
+      return a.originalIdx - b.originalIdx;
+    });
+}
+
+function resolveYieldStrategy(
+  policy?: Partial<InvestmentAllocationPolicy> | null
+): YieldRoutingStrategy {
+  if (
+    policy?.yieldRoutingStrategy === 'shield_first' ||
+    policy?.yieldRoutingStrategy === 'proportional'
+  ) {
+    return policy.yieldRoutingStrategy;
+  }
+  return 'accelerate_dreams';
+}
+
+function resolveYieldBeneficiaryInfo(
+  goals: Goal[],
+  shieldHealth: ShieldHealthResult,
+  policy?: Partial<InvestmentAllocationPolicy> | null
+): { goalId: string | null; label: string } {
+  const strategy = resolveYieldStrategy(policy);
+  const shieldGoal =
+    goals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID) ||
+    goals.find((g) => g.pillar === 'shield') ||
+    null;
+  const wealthGoal =
+    goals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID) ||
+    goals.find((g) => g.pillar === 'wealth') ||
+    null;
+  const activeDreams = getSortedActiveDreamItems(goals);
+  const topDream = activeDreams[0]?.goal ?? null;
+
+  if (strategy === 'proportional') {
+    return {
+      goalId: null,
+      label: 'Rateio proporcional entre fatias',
+    };
+  }
+
+  if (strategy === 'shield_first') {
+    if (!shieldHealth.isTankFull && shieldGoal) {
+      return {
+        goalId: shieldGoal.id ?? SYSTEM_SHIELD_VAULT_ID,
+        label: `${shieldGoal.title} (completando 10 meses)`,
+      };
+    }
+    if (topDream) {
+      return {
+        goalId: topDream.id ?? null,
+        label: `Acelerador: ${topDream.title}`,
+      };
+    }
+    if (wealthGoal) {
+      return {
+        goalId: wealthGoal.id ?? SYSTEM_WEALTH_VAULT_ID,
+        label: wealthGoal.title,
+      };
+    }
+  }
+
+  // Default: 'accelerate_dreams'
+  if (shieldHealth.isBelowEmergencyFloor || shieldHealth.effectiveRecoveryMode) {
+    return {
+      goalId: shieldGoal?.id ?? SYSTEM_SHIELD_VAULT_ID,
+      label: `${shieldGoal?.title || 'Escudo de Segurança'} (Proteção < ${shieldHealth.shieldFloorMonths}m)`,
+    };
+  }
+
+  if (topDream) {
+    return {
+      goalId: topDream.id ?? null,
+      label: `Acelerador: ${topDream.title}`,
+    };
+  }
+
+  if (!shieldHealth.isTankFull && shieldGoal) {
+    return {
+      goalId: shieldGoal.id ?? SYSTEM_SHIELD_VAULT_ID,
+      label: `${shieldGoal.title} (${shieldHealth.shieldFloorMonths}m–${shieldHealth.shieldTargetMonths}m)`,
+    };
+  }
+
+  return {
+    goalId: wealthGoal?.id ?? SYSTEM_WEALTH_VAULT_ID,
+    label: wealthGoal?.title || 'Patrimônio & Liberdade',
+  };
+}
+
+/**
+ * Consolida todos os cofres e objetivos (Escudo, Sonhos e Patrimônio) na visão
+ * de "Pote Único de Liquidez Diária" preservando `totalMarketBalance === principal + yield`.
+ */
+export function calculateUnifiedPotSummary(
+  goals: Goal[],
+  shieldHealth: ShieldHealthResult,
+  policy?: Partial<InvestmentAllocationPolicy> | null
+): UnifiedInvestmentPotSummary {
+  const safeGoals = (goals ?? []).filter(Boolean);
+
+  let shieldSliceBalance = 0;
+  let dreamsSliceBalance = 0;
+  let wealthSliceBalance = 0;
+  let totalPrincipalContributed = 0;
+  let lastMarkToMarketAt: string | null = null;
+
+  for (const g of safeGoals) {
+    const cur = roundMoney(Math.max(0, g.currentAmount || 0));
+    const principal = roundMoney(
+      Math.max(0, g.totalPrincipalContributed ?? g.currentAmount ?? 0)
+    );
+    totalPrincipalContributed = roundMoney(totalPrincipalContributed + principal);
+
+    if (g.pillar === 'shield') {
+      shieldSliceBalance = roundMoney(shieldSliceBalance + cur);
+    } else if (g.pillar === 'dreams') {
+      dreamsSliceBalance = roundMoney(dreamsSliceBalance + cur);
+    } else {
+      wealthSliceBalance = roundMoney(wealthSliceBalance + cur);
+    }
+
+    if (
+      typeof g.lastMarkToMarketAt === 'string' &&
+      g.lastMarkToMarketAt.trim() &&
+      (!lastMarkToMarketAt || g.lastMarkToMarketAt > lastMarkToMarketAt)
+    ) {
+      lastMarkToMarketAt = g.lastMarkToMarketAt.trim();
+    }
+  }
+
+  const totalMarketBalance = roundMoney(
+    shieldSliceBalance + dreamsSliceBalance + wealthSliceBalance
+  );
+  const totalYieldEarned = roundMoney(totalMarketBalance - totalPrincipalContributed);
+  const beneficiary = resolveYieldBeneficiaryInfo(safeGoals, shieldHealth, policy);
+
+  return {
+    totalMarketBalance,
+    totalPrincipalContributed,
+    totalYieldEarned,
+    shieldSliceBalance,
+    dreamsSliceBalance,
+    wealthSliceBalance,
+    activeYieldBeneficiaryLabel: beneficiary.label,
+    lastMarkToMarketAt,
+  };
+}
+
+/**
+ * Marcação a mercado unificada do Pote Único:
+ * Compara o saldo real informado da conta/CDB contra a soma atual das fatias,
+ * apura `deltaYield` e roteia o rendimento para o beneficiário estratégico sem alterar o Principal.
+ */
+export function recordUnifiedPotMarkToMarket(
+  goals: Goal[],
+  newConsolidatedMarketBalance: number,
+  shieldHealth: ShieldHealthResult,
+  policy?: Partial<InvestmentAllocationPolicy> | null,
+  recordedAtISO: string = new Date().toISOString()
+): UnifiedPotMarkToMarketResult {
+  const safeGoals: Goal[] = (goals ?? []).filter(Boolean).map((g) => {
+    const cur = roundMoney(Math.max(0, g.currentAmount || 0));
+    const principal = roundMoney(
+      Math.max(0, g.totalPrincipalContributed ?? g.currentAmount ?? 0)
+    );
+    return {
+      ...g,
+      currentAmount: cur,
+      totalPrincipalContributed: principal,
+      totalYieldEarned: roundMoney(g.totalYieldEarned ?? cur - principal),
+    };
+  });
+
+  const previousTotalMarketBalance = roundMoney(
+    safeGoals.reduce((sum, g) => sum + (g.currentAmount || 0), 0)
+  );
+  const newTotalMarketBalance = roundMoney(Math.max(0, newConsolidatedMarketBalance));
+  const deltaYield = roundMoney(newTotalMarketBalance - previousTotalMarketBalance);
+  const deltaCents = Math.round(deltaYield * 100);
+
+  const deltaCentsByIdx = new Array<number>(safeGoals.length).fill(0);
+  const strategy = resolveYieldStrategy(policy);
+  const beneficiaryBefore = resolveYieldBeneficiaryInfo(safeGoals, shieldHealth, policy);
+
+  if (safeGoals.length > 0 && deltaCents !== 0) {
+    const shieldIdx = (() => {
+      const sysIdx = safeGoals.findIndex((g) => g.id === SYSTEM_SHIELD_VAULT_ID);
+      if (sysIdx >= 0) return sysIdx;
+      return safeGoals.findIndex((g) => g.pillar === 'shield');
+    })();
+    const wealthIdx = (() => {
+      const sysIdx = safeGoals.findIndex((g) => g.id === SYSTEM_WEALTH_VAULT_ID);
+      if (sysIdx >= 0) return sysIdx;
+      return safeGoals.findIndex((g) => g.pillar === 'wealth');
+    })();
+    const activeDreams = getSortedActiveDreamItems(safeGoals);
+
+    if (deltaCents > 0) {
+      let remaining = deltaCents;
+
+      const allocateToActiveDreams = (cents: number): number => {
+        let left = cents;
+        for (const item of activeDreams) {
+          if (left <= 0) break;
+          const roomCents =
+            item.goal.targetAmount > 0
+              ? Math.max(
+                  0,
+                  Math.round((item.goal.targetAmount - (item.goal.currentAmount || 0)) * 100)
+                )
+              : left;
+          const give = Math.min(left, roomCents);
+          if (give > 0) {
+            deltaCentsByIdx[item.originalIdx] += give;
+            left -= give;
+          }
+        }
+        return left;
+      };
+
+      const allocateToShieldUpToTarget = (cents: number, unlimited = false): number => {
+        if (cents <= 0 || shieldIdx < 0) return cents;
+        const roomCents =
+          !unlimited && shieldHealth.shieldTargetAmount > 0
+            ? Math.max(0, Math.round(shieldHealth.missingToTargetAmount * 100))
+            : cents;
+        const give = Math.min(cents, roomCents);
+        if (give > 0) {
+          deltaCentsByIdx[shieldIdx] += give;
+          return cents - give;
+        }
+        return cents;
+      };
+
+      const allocateRemainderFallback = (cents: number) => {
+        if (cents <= 0) return;
+        const targetIdx = wealthIdx >= 0 ? wealthIdx : shieldIdx >= 0 ? shieldIdx : 0;
+        deltaCentsByIdx[targetIdx] += cents;
+      };
+
+      if (strategy === 'proportional') {
+        const weights = safeGoals.map((g) => Math.max(0, Math.round((g.currentAmount || 0) * 100)));
+        const hasPositiveWeight = weights.some((w) => w > 0);
+        const shares = allocateCentsByWeights(
+          remaining,
+          hasPositiveWeight ? weights : safeGoals.map(() => 1)
+        );
+        shares.forEach((s, idx) => {
+          deltaCentsByIdx[idx] += s;
+        });
+        remaining = 0;
+      } else if (strategy === 'shield_first') {
+        if (!shieldHealth.isTankFull) {
+          remaining = allocateToShieldUpToTarget(remaining, false);
+        }
+        if (remaining > 0 && activeDreams.length > 0) {
+          remaining = allocateToActiveDreams(remaining);
+        }
+        allocateRemainderFallback(remaining);
+      } else {
+        // 'accelerate_dreams'
+        if (shieldHealth.isBelowEmergencyFloor || shieldHealth.effectiveRecoveryMode) {
+          if (shieldIdx >= 0) {
+            deltaCentsByIdx[shieldIdx] += remaining;
+            remaining = 0;
+          } else {
+            allocateRemainderFallback(remaining);
+            remaining = 0;
+          }
+        } else if (activeDreams.length > 0) {
+          remaining = allocateToActiveDreams(remaining);
+          if (remaining > 0 && !shieldHealth.isTankFull) {
+            remaining = allocateToShieldUpToTarget(remaining, false);
+          }
+          allocateRemainderFallback(remaining);
+        } else if (!shieldHealth.isTankFull) {
+          remaining = allocateToShieldUpToTarget(remaining, false);
+          allocateRemainderFallback(remaining);
+        } else {
+          allocateRemainderFallback(remaining);
+        }
+      }
+    } else {
+      // Negative mark-to-market adjustment: reduce proportionally without any slice going negative
+      let lossToAbsorb = Math.abs(deltaCents);
+      const balancesCents = safeGoals.map((g) =>
+        Math.max(0, Math.round((g.currentAmount || 0) * 100))
+      );
+      const totalAvail = balancesCents.reduce((s, c) => s + c, 0);
+      if (totalAvail > 0) {
+        const shares = allocateCentsByWeights(
+          Math.min(lossToAbsorb, totalAvail),
+          balancesCents
+        );
+        shares.forEach((s, idx) => {
+          const take = Math.min(s, balancesCents[idx]);
+          deltaCentsByIdx[idx] -= take;
+          balancesCents[idx] -= take;
+          lossToAbsorb -= take;
+        });
+        for (let idx = 0; idx < safeGoals.length && lossToAbsorb > 0; idx++) {
+          const take = Math.min(lossToAbsorb, balancesCents[idx]);
+          deltaCentsByIdx[idx] -= take;
+          balancesCents[idx] -= take;
+          lossToAbsorb -= take;
+        }
+      }
+    }
+  }
+
+  const updatedGoals: Goal[] = safeGoals.map((g, idx) => {
+    const principal = roundMoney(
+      Math.max(0, g.totalPrincipalContributed ?? g.currentAmount ?? 0)
+    );
+    const nextCurrent = roundMoney(
+      Math.max(0, ((g.currentAmount || 0) * 100 + deltaCentsByIdx[idx]) / 100)
+    );
+    return {
+      ...g,
+      currentAmount: nextCurrent,
+      totalPrincipalContributed: principal,
+      totalYieldEarned: roundMoney(nextCurrent - principal),
+      lastMarkToMarketAt: recordedAtISO,
+    };
+  });
+
+  const nextShieldBalance = roundMoney(
+    updatedGoals
+      .filter((g) => g.pillar === 'shield')
+      .reduce((sum, g) => sum + (g.currentAmount || 0), 0)
+  );
+  const nextShieldHealth = calculateShieldHealth(
+    nextShieldBalance,
+    shieldHealth.essentialMonthlyCost,
+    shieldHealth.shieldFloorMonths,
+    shieldHealth.shieldTargetMonths,
+    shieldHealth.effectiveRecoveryMode &&
+      nextShieldBalance < shieldHealth.shieldFloorAmount - 0.005
+  );
+
+  const summary = calculateUnifiedPotSummary(updatedGoals, nextShieldHealth, policy);
+
+  return {
+    updatedGoals,
+    summary,
+    deltaYield,
+    previousTotalMarketBalance,
+    newTotalMarketBalance,
+    yieldBeneficiaryGoalId: beneficiaryBefore.goalId,
+    yieldBeneficiaryLabel: beneficiaryBefore.label,
+  };
+}
+
 

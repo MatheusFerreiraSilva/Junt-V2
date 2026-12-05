@@ -80,8 +80,13 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     contributeToV23Goal,
     updateV23GoalContribution,
     deleteV23GoalContribution,
+    updateGoalContribution,
+    deleteGoalContribution,
     withdrawFromV23Goal,
   } = useFinance();
+
+  const editGoalContribution = updateGoalContribution ?? updateV23GoalContribution;
+  const removeGoalContribution = deleteGoalContribution ?? deleteV23GoalContribution;
 
   const [activePillar, setActivePillar] = useState<GoalPillar>('shield');
 
@@ -118,8 +123,10 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
   const [editContribSource, setEditContribSource] =
     useState<GoalContribution['source']>('mandatory_10_percent');
   const [editContribDate, setEditContribDate] = useState('');
+  const [editContribNote, setEditContribNote] = useState('');
   const [editContribError, setEditContribError] = useState<string | null>(null);
   const [confirmDeleteContribId, setConfirmDeleteContribId] = useState<string | null>(null);
+  const [busyContribId, setBusyContribId] = useState<string | null>(null);
 
   const goalsByPillar = useMemo(() => {
     const grouped: Record<GoalPillar, Goal[]> = {
@@ -154,6 +161,17 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     const map = new Map<string, string>();
     for (const g of v23Goals) {
       if (g.id) map.set(g.id, g.title);
+    }
+    const shieldGoal = v23Goals.find((g) => g.pillar === 'shield');
+    if (shieldGoal) {
+      if (!map.has('goal_escudo_principal')) map.set('goal_escudo_principal', shieldGoal.title);
+      if (!map.has('vault_shield')) map.set('vault_shield', shieldGoal.title);
+    } else {
+      map.set('vault_shield', 'Escudo de Segurança');
+    }
+    const wealthGoal = v23Goals.find((g) => g.pillar === 'wealth');
+    if (wealthGoal) {
+      if (!map.has('vault_wealth')) map.set('vault_wealth', wealthGoal.title);
     }
     return map;
   }, [v23Goals]);
@@ -272,10 +290,16 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     setEditContribError(null);
     setConfirmDeleteContribId(null);
     setEditingContrib(contrib);
-    setEditContribGoalId(contrib.goalId);
+    const hasExactGoal = v23Goals.some((g) => g.id === contrib.goalId);
+    const shieldFallback =
+      contrib.goalId === 'goal_escudo_principal' || contrib.goalId === 'vault_shield'
+        ? v23Goals.find((g) => g.pillar === 'shield')?.id
+        : undefined;
+    setEditContribGoalId(hasExactGoal ? contrib.goalId : shieldFallback || contrib.goalId);
     setEditContribAmountStr(String(contrib.amount));
     setEditContribSource(contrib.source);
     setEditContribDate(contrib.date || new Date().toISOString().slice(0, 10));
+    setEditContribNote(contrib.note || '');
   };
 
   const handleSubmitEditContrib = async (e: React.FormEvent) => {
@@ -293,12 +317,19 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
       return;
     }
     setBusyAction(true);
+    setBusyContribId(editingContrib.id);
     try {
-      await updateV23GoalContribution(editingContrib.id, {
+      const trimmedNote = editContribNote.trim();
+      await editGoalContribution(editingContrib.id, {
         goalId: editContribGoalId,
         amount: parsedAmt,
         source: editContribSource,
         date: editContribDate,
+        ...(trimmedNote
+          ? { note: trimmedNote }
+          : editingContrib.note
+            ? { note: null }
+            : {}),
       });
       setEditingContrib(null);
       setFeedbackMsg('Aporte atualizado e saldo das metas sincronizado.');
@@ -308,6 +339,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
       );
     } finally {
       setBusyAction(false);
+      setBusyContribId(null);
     }
   };
 
@@ -315,9 +347,9 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     if (!contrib.id) return;
     setFeedbackError(null);
     setFeedbackMsg(null);
-    setBusyAction(true);
+    setBusyContribId(contrib.id);
     try {
-      await deleteV23GoalContribution(contrib.id);
+      await removeGoalContribution(contrib.id);
       setConfirmDeleteContribId(null);
       setFeedbackMsg(
         `Aporte de ${formatCurrency(contrib.amount)} excluído e saldo revertido.`
@@ -327,7 +359,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         err instanceof Error ? err.message : 'Não foi possível excluir o aporte.'
       );
     } finally {
-      setBusyAction(false);
+      setBusyContribId(null);
     }
   };
 
@@ -983,6 +1015,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
 
               const goalTitle = goalTitleById.get(contrib.goalId) || 'Objetivo do Casal';
               const isConfirmingDelete = Boolean(contrib.id && confirmDeleteContribId === contrib.id);
+              const isBusyRow = Boolean(contrib.id && busyContribId === contrib.id);
 
               return (
                 <div
@@ -1002,6 +1035,9 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                         <p className="text-[11px] text-[#9CA3AF] tabular-nums">
                           {formatContributionSource(contrib.source)} · {contributorName} · {contrib.date}
                         </p>
+                        {contrib.note && (
+                          <p className="text-[11px] text-[#9CA3AF] truncate">{contrib.note}</p>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -1012,21 +1048,23 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                         <>
                           <button
                             type="button"
+                            disabled={isBusyRow}
                             onClick={() => openEditContribModal(contrib)}
                             aria-label={`Editar aporte de ${goalTitle}`}
                             title="Editar aporte"
-                            className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#9CA3AF] hover:text-[#F4F5F7] inline-flex items-center justify-center cursor-pointer"
+                            className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#4A515E] text-[#9CA3AF] hover:text-[#F4F5F7] inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
+                            disabled={isBusyRow}
                             onClick={() =>
                               setConfirmDeleteContribId(isConfirmingDelete ? null : contrib.id!)
                             }
                             aria-label={`Excluir aporte de ${goalTitle}`}
                             title="Excluir aporte"
-                            className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-rose-500/50 text-[#9CA3AF] hover:text-rose-300 inline-flex items-center justify-center cursor-pointer"
+                            className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-rose-500/50 text-[#9CA3AF] hover:text-rose-300 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1043,19 +1081,19 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          disabled={busyAction}
+                          disabled={isBusyRow}
                           onClick={() => setConfirmDeleteContribId(null)}
-                          className="min-h-[34px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-[11px] font-semibold text-[#F4F5F7] cursor-pointer"
+                          className="min-h-[34px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-[11px] font-semibold text-[#F4F5F7] cursor-pointer disabled:opacity-50"
                         >
                           Cancelar
                         </button>
                         <button
                           type="button"
-                          disabled={busyAction}
+                          disabled={isBusyRow}
                           onClick={() => void handleConfirmDeleteContrib(contrib)}
                           className="min-h-[34px] px-3 rounded-xl bg-rose-500 hover:bg-rose-400 text-[#1E2024] text-[11px] font-bold cursor-pointer disabled:opacity-50"
                         >
-                          Confirmar exclusão
+                          {isBusyRow ? 'Excluindo...' : 'Confirmar exclusão'}
                         </button>
                       </div>
                     </div>
@@ -1479,6 +1517,21 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                 </select>
               </div>
 
+              <div className="space-y-1.5">
+                <label htmlFor="edit-contrib-note" className="text-xs font-bold text-[#9CA3AF] block">
+                  Observação Opcional
+                </label>
+                <input
+                  id="edit-contrib-note"
+                  type="text"
+                  maxLength={300}
+                  placeholder="Ex: CDB Liquidez Diária Banco X"
+                  value={editContribNote}
+                  onChange={(e) => setEditContribNote(e.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-medium text-[#F4F5F7]"
+                />
+              </div>
+
               {editContribError && (
                 <p role="alert" className="text-xs font-semibold text-rose-300">
                   {editContribError}
@@ -1495,7 +1548,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={busyAction}
+                  disabled={busyAction || busyContribId === editingContrib.id}
                   className="flex-1 min-h-[44px] px-4 rounded-xl bg-[var(--accent-primary)] text-[#1E2024] text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   {busyAction ? 'Salvando...' : 'Salvar Aporte'}

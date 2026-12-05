@@ -51,7 +51,7 @@
         },
         "investmentPolicy": {
           "type": "object",
-          "description": "Three-pillar smart routing policy, temporary focus mode, and dreams distribution preference (C.1)"
+          "description": "Three-pillar smart routing policy, temporary focus mode, dreams distribution, yieldRoutingStrategy, potMode and potInstitutionLabel (C.1 / Etapa 8)"
         },
         "shieldRecoveryMode": {
           "type": "boolean",
@@ -256,7 +256,8 @@
         },
         "contributorUid": { "type": "string", "maxLength": 128 },
         "date": { "type": "string", "format": "date-time", "maxLength": 64 },
-        "cycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" }
+        "cycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
+        "note": { "type": "string", "maxLength": 300 }
       },
       "required": ["goalId", "amount", "source", "date", "cycleId"]
     },

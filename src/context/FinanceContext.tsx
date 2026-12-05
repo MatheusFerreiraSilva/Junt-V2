@@ -39,6 +39,7 @@ import {
   confirmStagedTransactionRoute,
   normalizeInvestmentPolicy,
   normalizeV23VisualPreferences,
+  resolveContributionGoalTarget,
   type ConfirmStagedTransactionResult,
 } from '../lib/v23Persistence';
 import { firebasePreferenceStore } from '../lib/firebasePreferences';
@@ -152,6 +153,7 @@ import {
   PartnerCareerProfile,
   ShiftTaxBreakdown,
   MemberTaxProfile,
+  UnifiedInvestmentPotSummary,
 } from '../types/finance';
 import {
   addCyclesToCycleId,
@@ -161,13 +163,17 @@ import {
   type WaterfallEvaluationResult,
 } from '../domain/waterfallEngine';
 import {
+  SYSTEM_SHIELD_VAULT_ID,
+  SYSTEM_WEALTH_VAULT_ID,
   calculateShieldHealth,
   calculateShieldMetrics,
   calculateSmartMonthlyRouting,
+  calculateUnifiedPotSummary,
   ensureSystemPillarVaults,
   executeGoalRedemption,
   executeInternalPillarTransfer,
   recordInvestmentMarkToMarket,
+  recordUnifiedPotMarkToMarket,
   routeMonthlyInvestments,
   type ExecuteGoalRedemptionResult,
   type ExecuteInternalPillarTransferResult,
@@ -176,6 +182,7 @@ import {
   type ShieldHealthResult,
   type ShieldMetricsResult,
   type SmartMonthlyRoutingResult,
+  type UnifiedPotMarkToMarketResult,
 } from '../domain/shieldEngine';
 import { calculateShiftNetBreakdown } from '../domain/taxShiftEngine';
 import {
@@ -185,6 +192,7 @@ import {
   saveHouseholdConfigRemote,
   saveInvestmentAllocationPolicyRemote,
   recordMarkToMarketBalanceRemote,
+  recordUnifiedPotMarkToMarketRemote,
   recordGoalRedemptionRemote,
   recordInternalPillarTransferRemote,
   executeSmartMonthlyRoutingRemote,
@@ -1079,19 +1087,25 @@ export interface FinanceContextType {
   ) => Promise<void>;
   updateV23GoalContribution: (
     contribId: string,
-    patch: Partial<Pick<GoalContribution, 'goalId' | 'amount' | 'source' | 'date'>>
+    patch: Partial<Pick<GoalContribution, 'goalId' | 'amount' | 'source' | 'date' | 'note'>>
   ) => Promise<void>;
   deleteV23GoalContribution: (contribId: string) => Promise<void>;
+  updateGoalContribution: (
+    contribId: string,
+    patch: Partial<Pick<GoalContribution, 'goalId' | 'amount' | 'source' | 'date' | 'note'>>
+  ) => Promise<void>;
+  deleteGoalContribution: (contribId: string) => Promise<void>;
   withdrawFromV23Goal: (
     goalId: string,
     amount: number,
     options?: { allowBelowShieldFloor?: boolean }
   ) => Promise<void>;
-  // v2.4 (Etapa 7) — Motor Trifásico de Investimentos nos 3 Pilares
+  // v2.4 (Etapa 7 & Etapa 8) — Motor Trifásico de Investimentos nos 3 Pilares & Pote Único
   investmentPolicy: InvestmentAllocationPolicy;
   shieldRecoveryMode: boolean;
   shieldHealth: ShieldHealthResult;
   smartMonthlyRouting: SmartMonthlyRoutingResult;
+  unifiedPotSummary: UnifiedInvestmentPotSummary;
   goalRedemptions: GoalRedemption[];
   pillarTransfers: InternalPillarTransfer[];
   updateInvestmentPolicy: (
@@ -1109,6 +1123,10 @@ export interface FinanceContextType {
     newMarketBalance: number,
     date?: string
   ) => Promise<MarkToMarketResult>;
+  updateUnifiedPotMarketBalance: (
+    newTotalMarketBalance: number,
+    date?: string
+  ) => Promise<UnifiedPotMarkToMarketResult>;
   redeemFromGoal: (params: {
     goalId: string;
     amount: number;
@@ -5468,14 +5486,25 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const investmentPolicy = useMemo<InvestmentAllocationPolicy>(
     () =>
-      householdConfig.investmentPolicy || {
-        mode: 'auto_shield_phases',
-        dreamDistributionMode: 'sequential_priority',
-        temporaryFocusGoalId: null,
-        temporaryFocusRatio: null,
-        temporaryFocusReason: null,
-        updatedAt: new Date(0).toISOString(),
-      },
+      householdConfig.investmentPolicy
+        ? {
+            ...householdConfig.investmentPolicy,
+            yieldRoutingStrategy:
+              householdConfig.investmentPolicy.yieldRoutingStrategy ?? 'accelerate_dreams',
+            potMode:
+              householdConfig.investmentPolicy.potMode ?? 'unified_daily_liquidity',
+          }
+        : {
+            mode: 'auto_shield_phases',
+            dreamDistributionMode: 'sequential_priority',
+            yieldRoutingStrategy: 'accelerate_dreams',
+            potMode: 'unified_daily_liquidity',
+            potInstitutionLabel: null,
+            temporaryFocusGoalId: null,
+            temporaryFocusRatio: null,
+            temporaryFocusReason: null,
+            updatedAt: new Date(0).toISOString(),
+          },
     [householdConfig.investmentPolicy]
   );
 
@@ -5655,6 +5684,11 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       investmentPolicy,
       shieldRecoveryMode,
     ]
+  );
+
+  const unifiedPotSummary = useMemo<UnifiedInvestmentPotSummary>(
+    () => calculateUnifiedPotSummary(v23PillarGoals, shieldHealth, investmentPolicy),
+    [v23PillarGoals, shieldHealth, investmentPolicy]
   );
 
   const myUidForLens = currentUser?.uid || 'local-user';
@@ -6918,9 +6952,23 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     ): Promise<void> => {
       const amt = roundMoney(Math.abs(amount));
       if (amt <= 0) throw new Error('Informe um valor positivo para o aporte.');
-      const targetGoal = v23Goals.find((g) => g.id === goalId);
+      const goalsPool = (() => {
+        const byId = new Map<string, Goal>();
+        for (const g of v23PillarGoals) {
+          if (g.id) byId.set(g.id, g);
+        }
+        for (const g of v23Goals) {
+          if (g.id) byId.set(g.id, g);
+        }
+        return Array.from(byId.values());
+      })();
+      const targetGoal =
+        v23Goals.find((g) => g.id === goalId) ||
+        v23PillarGoals.find((g) => g.id === goalId) ||
+        resolveContributionGoalTarget(goalId, goalsPool);
       if (!targetGoal) throw new Error('Objetivo de destino não encontrado.');
 
+      const resolvedGoalId = targetGoal.id || goalId;
       const uid = currentUser?.uid || 'local-user';
       const todayIso = new Date().toISOString().slice(0, 10);
       const safeSource: GoalContribution['source'] =
@@ -6930,6 +6978,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const updatedGoal: Goal = {
         ...targetGoal,
+        id: resolvedGoalId,
         currentAmount: roundMoney((targetGoal.currentAmount || 0) + amt),
         totalPrincipalContributed: roundMoney(
           (targetGoal.totalPrincipalContributed ?? targetGoal.currentAmount ?? 0) + amt
@@ -6941,7 +6990,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         ),
       };
       const contribPayload: Omit<GoalContribution, 'id'> = {
-        goalId,
+        goalId: resolvedGoalId,
         amount: amt,
         source: safeSource,
         contributorUid: uid,
@@ -6951,7 +7000,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       let contribId = `contrib_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       if (isV23CloudActive && coupleAccount?.id) {
-        await persistGoalRemote(db, coupleAccount.id, updatedGoal, goalId);
+        await persistGoalRemote(db, coupleAccount.id, updatedGoal, resolvedGoalId);
         contribId = await persistGoalContributionRemote(
           db,
           coupleAccount.id,
@@ -6960,32 +7009,48 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         );
       }
 
+      const createdContrib: GoalContribution = { id: contribId, ...contribPayload };
+
       setV23LocalStore((prev) => {
         const baseGoals = prev.goals && prev.goals.length > 0 ? prev.goals : v23Goals;
-        const exists = baseGoals.some((g) => g.id === goalId);
+        const exists = baseGoals.some((g) => g.id === resolvedGoalId);
         const nextGoals = exists
-          ? baseGoals.map((g) => (g.id === goalId ? updatedGoal : g))
+          ? baseGoals.map((g) => (g.id === resolvedGoalId ? updatedGoal : g))
           : [...baseGoals, updatedGoal];
         return {
           ...prev,
           goals: nextGoals,
-          goalContributions: [
-            { id: contribId, ...contribPayload },
-            ...(prev.goalContributions || []),
-          ],
+          goalContributions: [createdContrib, ...(prev.goalContributions || [])],
         };
       });
 
-      if (targetGoal.pillar === 'shield' || goalId === 'goal_escudo_principal') {
+      if (isV23CloudActive) {
+        setV23RemoteGoals((prev) => {
+          const exists = prev.some((g) => g.id === resolvedGoalId);
+          return exists
+            ? prev.map((g) => (g.id === resolvedGoalId ? updatedGoal : g))
+            : [...prev, updatedGoal];
+        });
+        setV23RemoteGoalContributions((prev) => [
+          createdContrib,
+          ...prev.filter((c) => c.id !== contribId),
+        ]);
+      }
+
+      if (
+        targetGoal.pillar === 'shield' ||
+        resolvedGoalId === 'goal_escudo_principal' ||
+        resolvedGoalId === SYSTEM_SHIELD_VAULT_ID
+      ) {
         setState((prev) => ({
           ...prev,
           protectionCurrentAmount: roundMoney((prev.protectionCurrentAmount || 0) + amt),
         }));
-      } else if (stateRef.current.piggyBanks.some((pb) => pb.id === goalId)) {
+      } else if (stateRef.current.piggyBanks.some((pb) => pb.id === resolvedGoalId)) {
         setState((prev) => ({
           ...prev,
           piggyBanks: prev.piggyBanks.map((pb) =>
-            pb.id === goalId
+            pb.id === resolvedGoalId
               ? { ...pb, currentAmount: roundMoney((pb.currentAmount || 0) + amt) }
               : pb
           ),
@@ -6994,22 +7059,38 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       triggerCelebration();
     },
-    [v23Goals, currentUser?.uid, activeCycleId, isV23CloudActive, coupleAccount?.id]
+    [v23Goals, v23PillarGoals, currentUser?.uid, activeCycleId, isV23CloudActive, coupleAccount?.id]
   );
 
   const updateV23GoalContribution = useCallback(
     async (
       contribId: string,
-      patch: Partial<Pick<GoalContribution, 'goalId' | 'amount' | 'source' | 'date'>>
+      patch: Partial<Pick<GoalContribution, 'goalId' | 'amount' | 'source' | 'date' | 'note'>>
     ): Promise<void> => {
-      const existing = v23GoalContributions.find((c) => c.id === contribId);
+      const existing =
+        v23GoalContributions.find((c) => c.id === contribId) ||
+        (v23LocalStore.goalContributions || []).find((c) => c.id === contribId);
       if (!existing) throw new Error('Aporte não encontrado.');
 
-      const nextGoalId = patch.goalId || existing.goalId;
-      const oldGoal = v23Goals.find((g) => g.id === existing.goalId) || null;
-      const newGoal = v23Goals.find((g) => g.id === nextGoalId) || null;
-      if (!newGoal) throw new Error('Objetivo de destino não encontrado.');
+      const goalsPool = (() => {
+        const byId = new Map<string, Goal>();
+        for (const g of v23PillarGoals) {
+          if (g.id) byId.set(g.id, g);
+        }
+        for (const g of v23Goals) {
+          if (g.id) byId.set(g.id, g);
+        }
+        return Array.from(byId.values());
+      })();
 
+      const requestedGoalId = patch.goalId?.trim() || existing.goalId;
+      const oldGoal = resolveContributionGoalTarget(existing.goalId, goalsPool);
+      const newGoal = resolveContributionGoalTarget(requestedGoalId, goalsPool);
+      if (patch.goalId && patch.goalId !== existing.goalId && !newGoal) {
+        throw new Error('Objetivo de destino não encontrado.');
+      }
+
+      const nextGoalId = newGoal?.id || requestedGoalId;
       const nextAmount =
         patch.amount !== undefined
           ? roundMoney(patch.amount)
@@ -7038,6 +7119,13 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
           ? currentUser?.uid || existing.contributorUid || uid
           : existing.contributorUid ?? uid;
 
+      const nextNote =
+        patch.note !== undefined
+          ? typeof patch.note === 'string' && patch.note.trim()
+            ? patch.note.trim().slice(0, 300)
+            : null
+          : existing.note;
+
       const nextContribPayload: Omit<GoalContribution, 'id'> = {
         goalId: nextGoalId,
         amount: nextAmount,
@@ -7045,6 +7133,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         contributorUid: nextContributorUid,
         date: nextDate,
         cycleId: nextCycleId,
+        ...(nextNote !== undefined ? { note: nextNote } : {}),
       };
 
       const walletUpdates: Array<{ uid: string; cycleId: string; wallet: AllowanceWallet }> = [];
@@ -7135,15 +7224,32 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         });
       }
 
+      const oldMatchId = oldGoal?.id || existing.goalId;
+      const newMatchId = newGoal?.id || nextGoalId;
       const applyGoalDeltas = (goalsList: Goal[]): Goal[] =>
         goalsList.map((g) => {
-          let amount = g.currentAmount || 0;
-          if (g.id === existing.goalId) amount -= existing.amount;
-          if (g.id === nextGoalId) amount += nextAmount;
-          if (g.id === existing.goalId || g.id === nextGoalId) {
-            return { ...g, currentAmount: roundMoney(Math.max(0, amount)) };
+          const isOld = g.id === oldMatchId || (oldGoal === null && g.id === existing.goalId);
+          const isNew = g.id === newMatchId || (newGoal === null && g.id === nextGoalId);
+          if (!isOld && !isNew) return g;
+
+          let nextCurrent = g.currentAmount || 0;
+          let nextPrincipal = g.totalPrincipalContributed ?? g.currentAmount ?? 0;
+          if (isOld) {
+            nextCurrent -= existing.amount;
+            nextPrincipal -= existing.amount;
           }
-          return g;
+          if (isNew) {
+            nextCurrent += nextAmount;
+            nextPrincipal += nextAmount;
+          }
+          const safeCurrent = roundMoney(Math.max(0, nextCurrent));
+          const safePrincipal = roundMoney(Math.max(0, nextPrincipal));
+          return {
+            ...g,
+            currentAmount: safeCurrent,
+            totalPrincipalContributed: safePrincipal,
+            totalYieldEarned: roundMoney(safeCurrent - safePrincipal),
+          };
         });
 
       const updatedContribution: GoalContribution = {
@@ -7173,7 +7279,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         setV23RemoteGoalContributions((prev) =>
           prev.some((c) => c.id === contribId)
             ? prev.map((c) => (c.id === contribId ? updatedContribution : c))
-            : prev
+            : [updatedContribution, ...prev]
         );
         if (Object.keys(walletUpdatesByCycle).length > 0) {
           setV23RemoteWallets((prev) => ({ ...prev, ...walletUpdatesByCycle }));
@@ -7181,9 +7287,13 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
 
       const oldIsShield =
-        oldGoal?.pillar === 'shield' || existing.goalId === 'goal_escudo_principal';
+        oldGoal?.pillar === 'shield' ||
+        existing.goalId === 'goal_escudo_principal' ||
+        existing.goalId === SYSTEM_SHIELD_VAULT_ID;
       const newIsShield =
-        newGoal.pillar === 'shield' || nextGoalId === 'goal_escudo_principal';
+        newGoal?.pillar === 'shield' ||
+        nextGoalId === 'goal_escudo_principal' ||
+        nextGoalId === SYSTEM_SHIELD_VAULT_ID;
       const shieldDelta = roundMoney(
         (newIsShield ? nextAmount : 0) - (oldIsShield ? existing.amount : 0)
       );
@@ -7196,9 +7306,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
             : prev.protectionCurrentAmount,
         piggyBanks: prev.piggyBanks.map((pb) => {
           let nextBal = pb.currentAmount || 0;
-          if (!oldIsShield && pb.id === existing.goalId) nextBal -= existing.amount;
-          if (!newIsShield && pb.id === nextGoalId) nextBal += nextAmount;
-          if ((!oldIsShield && pb.id === existing.goalId) || (!newIsShield && pb.id === nextGoalId)) {
+          if (!oldIsShield && pb.id === oldMatchId) nextBal -= existing.amount;
+          if (!newIsShield && pb.id === newMatchId) nextBal += nextAmount;
+          if ((!oldIsShield && pb.id === oldMatchId) || (!newIsShield && pb.id === newMatchId)) {
             return { ...pb, currentAmount: roundMoney(Math.max(0, nextBal)) };
           }
           return pb;
@@ -7207,7 +7317,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     },
     [
       v23GoalContributions,
+      v23LocalStore.goalContributions,
       v23Goals,
+      v23PillarGoals,
       currentUser?.uid,
       myAllowanceWallets,
       isV23CloudActive,
@@ -7217,10 +7329,23 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const deleteV23GoalContribution = useCallback(
     async (contribId: string): Promise<void> => {
-      const existing = v23GoalContributions.find((c) => c.id === contribId);
+      const existing =
+        v23GoalContributions.find((c) => c.id === contribId) ||
+        (v23LocalStore.goalContributions || []).find((c) => c.id === contribId);
       if (!existing) throw new Error('Aporte não encontrado.');
 
-      const targetGoal = v23Goals.find((g) => g.id === existing.goalId) || null;
+      const goalsPool = (() => {
+        const byId = new Map<string, Goal>();
+        for (const g of v23PillarGoals) {
+          if (g.id) byId.set(g.id, g);
+        }
+        for (const g of v23Goals) {
+          if (g.id) byId.set(g.id, g);
+        }
+        return Array.from(byId.values());
+      })();
+      const targetGoal = resolveContributionGoalTarget(existing.goalId, goalsPool);
+
       const uid = currentUser?.uid || 'local-user';
       const isMyContrib =
         !existing.contributorUid || existing.contributorUid === uid || existing.contributorUid === 'local-user';
@@ -7261,15 +7386,21 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         });
       }
 
+      const matchGoalId = targetGoal?.id || existing.goalId;
       const revertGoalAmount = (goalsList: Goal[]): Goal[] =>
-        goalsList.map((g) =>
-          g.id === existing.goalId
-            ? {
-                ...g,
-                currentAmount: roundMoney(Math.max(0, (g.currentAmount || 0) - existing.amount)),
-              }
-            : g
-        );
+        goalsList.map((g) => {
+          if (g.id !== matchGoalId && g.id !== existing.goalId) return g;
+          const safeCurrent = roundMoney(Math.max(0, (g.currentAmount || 0) - existing.amount));
+          const safePrincipal = roundMoney(
+            Math.max(0, (g.totalPrincipalContributed ?? g.currentAmount ?? 0) - existing.amount)
+          );
+          return {
+            ...g,
+            currentAmount: safeCurrent,
+            totalPrincipalContributed: safePrincipal,
+            totalYieldEarned: roundMoney(safeCurrent - safePrincipal),
+          };
+        });
 
       setV23LocalStore((prev) => {
         const baseGoals = prev.goals && prev.goals.length > 0 ? prev.goals : v23Goals;
@@ -7300,16 +7431,18 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
 
       const isShieldGoal =
-        targetGoal?.pillar === 'shield' || existing.goalId === 'goal_escudo_principal';
+        targetGoal?.pillar === 'shield' ||
+        existing.goalId === 'goal_escudo_principal' ||
+        existing.goalId === SYSTEM_SHIELD_VAULT_ID;
       setState((prev) => ({
         ...prev,
         protectionCurrentAmount: isShieldGoal
           ? roundMoney(Math.max(0, (prev.protectionCurrentAmount || 0) - existing.amount))
           : prev.protectionCurrentAmount,
         piggyBanks:
-          !isShieldGoal && prev.piggyBanks.some((pb) => pb.id === existing.goalId)
+          !isShieldGoal && prev.piggyBanks.some((pb) => pb.id === matchGoalId)
             ? prev.piggyBanks.map((pb) =>
-                pb.id === existing.goalId
+                pb.id === matchGoalId
                   ? {
                       ...pb,
                       currentAmount: roundMoney(
@@ -7323,7 +7456,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     },
     [
       v23GoalContributions,
+      v23LocalStore.goalContributions,
       v23Goals,
+      v23PillarGoals,
       currentUser?.uid,
       myAllowanceWallets,
       isV23CloudActive,
@@ -7602,6 +7737,14 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
           : {}),
       }));
 
+      if (isV23CloudActive) {
+        setV23RemoteGoals(updatedPillarGoals);
+        setV23RemoteGoalContributions((prev) => [...createdContribs, ...prev]);
+        if (updatedHouseholdConfig) {
+          setV23RemoteHousehold(updatedHouseholdConfig);
+        }
+      }
+
       const shieldDelta = routing.byPillar.shield;
       setState((prev) => ({
         ...prev,
@@ -7662,6 +7805,15 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         };
       });
 
+      if (isV23CloudActive) {
+        setV23RemoteGoals((prev) => {
+          const exists = prev.some((g) => g.id === goalId);
+          return exists
+            ? prev.map((g) => (g.id === goalId ? result.updatedGoal : g))
+            : [...prev, result.updatedGoal];
+        });
+      }
+
       if (targetGoal.pillar === 'shield' || goalId === 'goal_escudo_principal' || goalId === 'vault_shield') {
         setState((prev) => ({
           ...prev,
@@ -7688,6 +7840,67 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       return result;
     },
     [v23Goals, v23PillarGoals, isV23CloudActive, coupleAccount?.id]
+  );
+
+  const updateUnifiedPotMarketBalance = useCallback(
+    async (
+      newTotalMarketBalance: number,
+      date: string = new Date().toISOString()
+    ): Promise<UnifiedPotMarkToMarketResult> => {
+      const result = recordUnifiedPotMarkToMarket(
+        v23PillarGoals,
+        newTotalMarketBalance,
+        shieldHealth,
+        investmentPolicy,
+        date
+      );
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        await recordUnifiedPotMarkToMarketRemote(db, coupleAccount.id, result.updatedGoals);
+      }
+
+      setV23LocalStore((prev) => ({
+        ...prev,
+        goals: result.updatedGoals,
+      }));
+
+      if (isV23CloudActive) {
+        setV23RemoteGoals(result.updatedGoals);
+      }
+
+      const nextShieldGoal = result.updatedGoals.find(
+        (g) => g.id === SYSTEM_SHIELD_VAULT_ID || g.pillar === 'shield'
+      );
+      const updatedById = new Map(
+        result.updatedGoals.filter((g) => g.id).map((g) => [g.id!, g])
+      );
+
+      setState((prev) => ({
+        ...prev,
+        ...(nextShieldGoal
+          ? {
+              protectionCurrentAmount: nextShieldGoal.currentAmount,
+              protectionTotalInvested:
+                nextShieldGoal.totalPrincipalContributed ?? nextShieldGoal.currentAmount,
+              protectionYieldAccumulated: nextShieldGoal.totalYieldEarned ?? 0,
+            }
+          : {}),
+        piggyBanks: prev.piggyBanks.map((pb) => {
+          const match = updatedById.get(pb.id);
+          return match
+            ? {
+                ...pb,
+                currentAmount: match.currentAmount,
+                totalInvested: match.totalPrincipalContributed ?? match.currentAmount,
+                yieldAccumulated: match.totalYieldEarned ?? 0,
+              }
+            : pb;
+        }),
+      }));
+
+      return result;
+    },
+    [v23PillarGoals, shieldHealth, investmentPolicy, isV23CloudActive, coupleAccount?.id]
   );
 
   const redeemFromGoal = useCallback(
@@ -10758,11 +10971,14 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         contributeToV23Goal,
         updateV23GoalContribution,
         deleteV23GoalContribution,
+        updateGoalContribution: updateV23GoalContribution,
+        deleteGoalContribution: deleteV23GoalContribution,
         withdrawFromV23Goal,
         investmentPolicy,
         shieldRecoveryMode,
         shieldHealth,
         smartMonthlyRouting,
+        unifiedPotSummary,
         goalRedemptions,
         pillarTransfers,
         updateInvestmentPolicy,
@@ -10770,6 +10986,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         clearTemporaryFocus,
         executeSmartMonthlyRouting,
         updateGoalMarketBalance,
+        updateUnifiedPotMarketBalance,
         redeemFromGoal,
         transferBetweenPillars,
       }}

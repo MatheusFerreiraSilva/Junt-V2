@@ -55,10 +55,15 @@ service cloud.firestore {
         && policy.keys().hasAll(['mode', 'dreamDistributionMode', 'updatedAt'])
         && policy.keys().hasOnly([
           'mode', 'temporaryFocusGoalId', 'temporaryFocusRatio',
-          'temporaryFocusReason', 'dreamDistributionMode', 'customRatios', 'updatedAt'
+          'temporaryFocusReason', 'dreamDistributionMode',
+          'yieldRoutingStrategy', 'potMode', 'potInstitutionLabel',
+          'customRatios', 'updatedAt'
         ])
         && policy.mode in ['auto_shield_phases', 'temporary_focus', 'emergency_recovery']
         && policy.dreamDistributionMode in ['sequential_priority', 'weighted']
+        && (!('yieldRoutingStrategy' in policy) || policy.yieldRoutingStrategy == null || policy.yieldRoutingStrategy in ['accelerate_dreams', 'shield_first', 'proportional'])
+        && (!('potMode' in policy) || policy.potMode == null || policy.potMode in ['unified_daily_liquidity', 'multi_vehicle'])
+        && (!('potInstitutionLabel' in policy) || policy.potInstitutionLabel == null || (policy.potInstitutionLabel is string && policy.potInstitutionLabel.size() <= 120))
         && (!('temporaryFocusGoalId' in policy) || policy.temporaryFocusGoalId == null || isValidId(policy.temporaryFocusGoalId))
         && (!('temporaryFocusRatio' in policy) || policy.temporaryFocusRatio == null || isRate(policy.temporaryFocusRatio))
         && (!('temporaryFocusReason' in policy) || policy.temporaryFocusReason == null || (policy.temporaryFocusReason is string && policy.temporaryFocusReason.size() <= 300))
@@ -301,7 +306,7 @@ service cloud.firestore {
     function isValidGoalContribution(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll(['goalId', 'amount', 'source', 'date', 'cycleId'])
-        && data.keys().hasOnly(['goalId', 'amount', 'source', 'contributorUid', 'date', 'cycleId'])
+        && data.keys().hasOnly(['goalId', 'amount', 'source', 'contributorUid', 'date', 'cycleId', 'note'])
         && data.goalId is string && data.goalId.size() > 0 && data.goalId.size() <= 128
         && isPositiveMoney(data.amount)
         && data.source in ['mandatory_10_percent', 'cycle_surplus', 'partner_allowance_sweep']
@@ -311,7 +316,8 @@ service cloud.firestore {
         )
         && (!('contributorUid' in data) || data.contributorUid == null || (data.contributorUid is string && data.contributorUid.size() <= 128))
         && data.date is string && data.date.size() > 0 && data.date.size() <= 64
-        && isCycleId(data.cycleId);
+        && isCycleId(data.cycleId)
+        && (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 300));
     }
 
     function isValidGoalRedemption(data) {

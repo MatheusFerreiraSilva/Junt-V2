@@ -713,6 +713,9 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
           investmentPolicy: {
             mode: 'temporary_focus',
             dreamDistributionMode: 'sequential_priority',
+            yieldRoutingStrategy: 'accelerate_dreams',
+            potMode: 'unified_daily_liquidity',
+            potInstitutionLabel: 'CDB Banco Inter 100% CDI',
             temporaryFocusGoalId: 'dream-apt',
             temporaryFocusRatio: 0.75,
             temporaryFocusReason: 'Acelerar entrada do apartamento',
@@ -727,6 +730,18 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
           investmentPolicy: {
             mode: 'invalid_mode',
             dreamDistributionMode: 'sequential_priority',
+            updatedAt: '2026-12-04T12:00:00.000Z',
+          },
+        })
+      );
+
+      await assertFails(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}`), {
+          ...validHouseholdPayload,
+          investmentPolicy: {
+            mode: 'auto_shield_phases',
+            dreamDistributionMode: 'sequential_priority',
+            potMode: 'invalid_pot_mode',
             updatedAt: '2026-12-04T12:00:00.000Z',
           },
         })
@@ -760,6 +775,7 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
           contributorUid: UID_A,
           date: '2026-11-20',
           cycleId: CYCLE_ID,
+          note: 'Aporte mensal no Pote Único',
         })
       );
 
@@ -767,6 +783,7 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
         updateDoc(contribRefB, {
           amount: 750,
           goalId: 'vault_wealth',
+          note: 'Ajuste de aporte',
         })
       );
 

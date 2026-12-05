@@ -341,6 +341,10 @@ export type ShieldPhase =
 
 export type DreamDistributionMode = 'sequential_priority' | 'weighted';
 
+export type YieldRoutingStrategy = 'accelerate_dreams' | 'shield_first' | 'proportional';
+
+export type InvestmentPotMode = 'unified_daily_liquidity' | 'multi_vehicle';
+
 export type InvestmentPolicyMode =
   | 'auto_shield_phases'
   | 'temporary_focus'
@@ -352,12 +356,26 @@ export interface InvestmentAllocationPolicy {
   temporaryFocusRatio?: number | null;
   temporaryFocusReason?: string | null;
   dreamDistributionMode: DreamDistributionMode;
+  yieldRoutingStrategy?: YieldRoutingStrategy;
+  potMode?: InvestmentPotMode;
+  potInstitutionLabel?: string | null;
   customRatios?: {
     shield: number;
     dreams: number;
     wealth: number;
   } | null;
   updatedAt: string;
+}
+
+export interface UnifiedInvestmentPotSummary {
+  totalMarketBalance: number;
+  totalPrincipalContributed: number;
+  totalYieldEarned: number;
+  shieldSliceBalance: number;
+  dreamsSliceBalance: number;
+  wealthSliceBalance: number;
+  activeYieldBeneficiaryLabel: string;
+  lastMarkToMarketAt?: string | null;
 }
 
 export interface Goal {
@@ -388,6 +406,7 @@ export interface GoalContribution {
   contributorUid?: string | null;
   date: string;
   cycleId: string;
+  note?: string | null;
 }
 
 export type GoalRedemptionDestination =

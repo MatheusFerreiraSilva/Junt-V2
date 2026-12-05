@@ -5,11 +5,13 @@ import {
   calculateShieldHealth,
   calculateShieldMetrics,
   calculateSmartMonthlyRouting,
+  calculateUnifiedPotSummary,
   ensureSystemPillarVaults,
   executeGoalRedemption,
   executeInternalPillarTransfer,
   projectWealthCompoundCurve,
   recordInvestmentMarkToMarket,
+  recordUnifiedPotMarkToMarket,
   routeMonthlyInvestments,
   simulateBigPurchase,
 } from '../shieldEngine';
@@ -627,5 +629,153 @@ describe('shieldEngine v2 (Etapa 7 — Motor Trifásico dos 3 Pilares)', () => {
       curve.milestones[30].principalAccumulated
     );
     expect(curve.milestones[50].passiveMonthlyIncomeEstimate).toBeGreaterThan(50000);
+  });
+
+  it('10. Etapa 8 — calculateUnifiedPotSummary e recordUnifiedPotMarkToMarket roteiam rendimentos (<4m Escudo vs >=4m Acelerador de Sonho #1) sem alterar Principal', () => {
+    const goalsUnder4m: Goal[] = [
+      {
+        id: SYSTEM_SHIELD_VAULT_ID,
+        title: 'Escudo de Segurança',
+        pillar: 'shield',
+        targetAmount: 100000,
+        currentAmount: 25000,
+        totalPrincipalContributed: 25000,
+        totalYieldEarned: 0,
+        autoAllocateWeight: 50,
+        isSystemVault: true,
+      },
+      {
+        id: 'dream-apt',
+        title: 'Apartamento',
+        pillar: 'dreams',
+        targetAmount: 80000,
+        currentAmount: 5000,
+        totalPrincipalContributed: 5000,
+        totalYieldEarned: 0,
+        autoAllocateWeight: 30,
+        priorityOrder: 1,
+      },
+      {
+        id: SYSTEM_WEALTH_VAULT_ID,
+        title: 'Patrimônio & Liberdade',
+        pillar: 'wealth',
+        targetAmount: 500000,
+        currentAmount: 10000,
+        totalPrincipalContributed: 10000,
+        totalYieldEarned: 0,
+        autoAllocateWeight: 20,
+        isSystemVault: true,
+      },
+    ];
+    const healthUnder4m = calculateShieldHealth(25000, 10000, 4, 10);
+    const mtmUnder4m = recordUnifiedPotMarkToMarket(
+      goalsUnder4m,
+      40340,
+      healthUnder4m,
+      {
+        mode: 'auto_shield_phases',
+        dreamDistributionMode: 'sequential_priority',
+        yieldRoutingStrategy: 'accelerate_dreams',
+        potMode: 'unified_daily_liquidity',
+        updatedAt: '2026-12-04T12:00:00.000Z',
+      },
+      '2026-12-04T15:00:00.000Z'
+    );
+
+    expect(mtmUnder4m.deltaYield).toBe(340);
+    expect(mtmUnder4m.updatedGoals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID)?.currentAmount).toBe(
+      25340
+    );
+    expect(
+      mtmUnder4m.updatedGoals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID)
+        ?.totalPrincipalContributed
+    ).toBe(25000);
+    expect(mtmUnder4m.updatedGoals.find((g) => g.id === 'dream-apt')?.currentAmount).toBe(5000);
+    expect(mtmUnder4m.summary.totalMarketBalance).toBe(40340);
+    expect(mtmUnder4m.summary.totalPrincipalContributed).toBe(40000);
+    expect(mtmUnder4m.summary.totalYieldEarned).toBe(340);
+
+    const goalsAbove4m: Goal[] = [
+      {
+        id: SYSTEM_SHIELD_VAULT_ID,
+        title: 'Escudo de Segurança',
+        pillar: 'shield',
+        targetAmount: 100000,
+        currentAmount: 50000,
+        totalPrincipalContributed: 49000,
+        totalYieldEarned: 1000,
+        autoAllocateWeight: 50,
+        isSystemVault: true,
+      },
+      {
+        id: 'dream-apt',
+        title: 'Apartamento',
+        pillar: 'dreams',
+        targetAmount: 80000,
+        currentAmount: 10000,
+        totalPrincipalContributed: 10000,
+        totalYieldEarned: 0,
+        autoAllocateWeight: 30,
+        priorityOrder: 1,
+      },
+      {
+        id: SYSTEM_WEALTH_VAULT_ID,
+        title: 'Patrimônio & Liberdade',
+        pillar: 'wealth',
+        targetAmount: 500000,
+        currentAmount: 20000,
+        totalPrincipalContributed: 19500,
+        totalYieldEarned: 500,
+        autoAllocateWeight: 20,
+        isSystemVault: true,
+      },
+    ];
+    const healthAbove4m = calculateShieldHealth(50000, 10000, 4, 10);
+    const summaryBefore = calculateUnifiedPotSummary(goalsAbove4m, healthAbove4m, {
+      yieldRoutingStrategy: 'accelerate_dreams',
+    });
+    expect(summaryBefore.totalMarketBalance).toBe(80000);
+    expect(summaryBefore.totalPrincipalContributed).toBe(78500);
+    expect(summaryBefore.totalYieldEarned).toBe(1500);
+    expect(summaryBefore.activeYieldBeneficiaryLabel).toContain('Apartamento');
+
+    const mtmAbove4m = recordUnifiedPotMarkToMarket(
+      goalsAbove4m,
+      80850,
+      healthAbove4m,
+      {
+        mode: 'auto_shield_phases',
+        dreamDistributionMode: 'sequential_priority',
+        yieldRoutingStrategy: 'accelerate_dreams',
+        potMode: 'unified_daily_liquidity',
+        updatedAt: '2026-12-04T12:00:00.000Z',
+      }
+    );
+
+    expect(mtmAbove4m.deltaYield).toBe(850);
+    expect(mtmAbove4m.updatedGoals.find((g) => g.id === 'dream-apt')?.currentAmount).toBe(10850);
+    expect(
+      mtmAbove4m.updatedGoals.find((g) => g.id === 'dream-apt')?.totalPrincipalContributed
+    ).toBe(10000);
+    expect(mtmAbove4m.updatedGoals.find((g) => g.id === 'dream-apt')?.totalYieldEarned).toBe(850);
+    expect(mtmAbove4m.updatedGoals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID)?.currentAmount).toBe(
+      50000
+    );
+    expect(mtmAbove4m.summary.totalMarketBalance).toBe(80850);
+    expect(mtmAbove4m.summary.totalPrincipalContributed).toBe(78500);
+    expect(mtmAbove4m.summary.totalYieldEarned).toBe(2350);
+
+    const mtmProp = recordUnifiedPotMarkToMarket(goalsAbove4m, 80800, healthAbove4m, {
+      yieldRoutingStrategy: 'proportional',
+    });
+    expect(mtmProp.summary.totalMarketBalance).toBe(80800);
+    expect(mtmProp.summary.totalPrincipalContributed).toBe(78500);
+    expect(mtmProp.updatedGoals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID)?.currentAmount).toBe(
+      50500
+    );
+    expect(mtmProp.updatedGoals.find((g) => g.id === 'dream-apt')?.currentAmount).toBe(10100);
+    expect(mtmProp.updatedGoals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID)?.currentAmount).toBe(
+      20200
+    );
   });
 });
