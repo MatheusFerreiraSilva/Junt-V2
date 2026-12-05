@@ -1,6 +1,9 @@
 import React from 'react';
 import {
+  ArrowDown,
+  ArrowDownLeft,
   ArrowLeftRight,
+  ArrowUp,
   Calculator,
   CheckCircle2,
   Compass,
@@ -17,6 +20,7 @@ import type { ShieldHealthResult, SmartMonthlyRoutingResult } from '../../domain
 import type {
   Goal,
   GoalPillar,
+  InvestmentAllocationPolicy,
   ThreePotsSummary,
   WealthCpfRebalanceCompass,
 } from '../../types/finance';
@@ -28,6 +32,7 @@ export interface ThreePotsOverviewGridProps {
   smartRouting: SmartMonthlyRoutingResult;
   goals: Goal[];
   wealthCompass: WealthCpfRebalanceCompass;
+  policy?: InvestmentAllocationPolicy;
   mandatoryMonthlyAmount: number;
   onOpenDepositModal: (goal?: Goal) => void;
   onOpenMarkToMarket: (potType: GoalPillar) => void;
@@ -36,7 +41,11 @@ export interface ThreePotsOverviewGridProps {
   onOpenSimulateDream?: (goal: Goal) => void;
   onOpenEditGoal?: (goal: Goal) => void;
   onDeleteGoal?: (goal: Goal) => void;
+  onMoveDreamPriority?: (goal: Goal, direction: 'up' | 'down') => void;
+  onClearTemporaryFocus?: () => void;
   onOpenPillarTransfer?: (fromPot: GoalPillar) => void;
+  onOpenWealthCompass?: () => void;
+  onOpenRedeemWealth?: () => void;
   onQuickRouteDeposit?: (goalId: string, amount: number) => void;
   busyAction?: boolean;
 }
@@ -52,6 +61,7 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
   smartRouting,
   goals,
   wealthCompass,
+  policy,
   mandatoryMonthlyAmount,
   onOpenDepositModal,
   onOpenMarkToMarket,
@@ -60,7 +70,11 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
   onOpenSimulateDream,
   onOpenEditGoal,
   onDeleteGoal,
+  onMoveDreamPriority,
+  onClearTemporaryFocus,
   onOpenPillarTransfer,
+  onOpenWealthCompass,
+  onOpenRedeemWealth,
   onQuickRouteDeposit,
   busyAction = false,
 }) => {
@@ -78,6 +92,8 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
   const shieldGoal = goals.find((g) => g.pillar === 'shield');
   const wealthGoal = goals.find((g) => g.pillar === 'wealth');
   const yieldAcceleratorActive = shieldHealth.isFloorSecured && dreamGoals.length > 0;
+  const focusedDreamId =
+    policy?.mode === 'temporary_focus' ? policy.temporaryFocusGoalId : null;
 
   return (
     <section aria-label="Consolidado e Grid dos 3 Potes Reais" className="space-y-4">
@@ -302,7 +318,7 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
                   Nenhum sonho na fila. Sem sonhos ativos, o motor direciona automaticamente a fatia para Escudo e Patrimônio.
                 </p>
               ) : (
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
                   {dreamGoals.map((dream, index) => {
                     const pct =
                       dream.targetAmount > 0
@@ -310,11 +326,13 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
                         : 0;
                     const layerLabel =
                       dream.dreamLiquidityLayer === 'medium_term_fixed'
-                        ? 'Médio Prazo IPCA/LCI'
-                        : 'Curto Prazo D+0';
+                        ? 'Camada 2B · IPCA/LCI'
+                        : 'Camada 2A · D+0';
+                    const isFocused = Boolean(dream.id && focusedDreamId === dream.id);
                     return (
                       <div
                         key={dream.id || dream.title}
+                        data-testid={dream.id ? `dream-item-${dream.id}` : undefined}
                         className="rounded-xl bg-[#1E2024] border border-[#383D47] p-2.5 space-y-1.5 text-xs"
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -323,11 +341,65 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
                               {index + 1}º · {dream.title}
                             </p>
                             <p className="text-[10px] text-[#9CA3AF] tabular-nums">
-                              {layerLabel} · {formatCurrency(dream.currentAmount)} /{' '}
+                              {layerLabel}
+                              {dream.adjustForIpca
+                                ? ` · IPCA (+${(dream.annualIpcaRatePct ?? 4.5)
+                                    .toFixed(1)
+                                    .replace('.', ',')}%)`
+                                : ''}
+                              {' · '}
+                              {formatCurrency(dream.currentAmount)} /{' '}
                               {formatCurrency(dream.targetAmount)} ({pct.toFixed(0)}%)
                             </p>
+                            {isFocused && (
+                              <div className="mt-1 flex items-center gap-2 text-[10px]">
+                                <span
+                                  data-testid="dream-active-focus-badge"
+                                  className="font-bold text-[#56F09A] inline-flex items-center gap-1"
+                                >
+                                  <Sparkles className="w-3 h-3" />
+                                  Modo Foco Ativo (
+                                  {Math.round(((policy?.temporaryFocusRatio ?? 0.75) || 0.75) * 100)}
+                                  %)
+                                </span>
+                                {onClearTemporaryFocus && (
+                                  <button
+                                    type="button"
+                                    disabled={busyAction}
+                                    onClick={onClearTemporaryFocus}
+                                    className="font-bold text-[#9CA3AF] hover:text-[#F4F5F7] underline cursor-pointer"
+                                  >
+                                    Desativar Foco
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
+                            {onMoveDreamPriority && dreamGoals.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={index === 0 || busyAction}
+                                  onClick={() => onMoveDreamPriority(dream, 'up')}
+                                  title={`Subir prioridade de ${dream.title}`}
+                                  aria-label={`Subir prioridade de ${dream.title}`}
+                                  className="w-7 h-7 rounded-lg bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer disabled:opacity-35"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={index === dreamGoals.length - 1 || busyAction}
+                                  onClick={() => onMoveDreamPriority(dream, 'down')}
+                                  title={`Descer prioridade de ${dream.title}`}
+                                  aria-label={`Descer prioridade de ${dream.title}`}
+                                  className="w-7 h-7 rounded-lg bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer disabled:opacity-35"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
                             {onOpenSimulateDream && (
                               <button
                                 type="button"
@@ -353,10 +425,11 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
                             {onDeleteGoal && dream.id && (
                               <button
                                 type="button"
+                                disabled={busyAction}
                                 onClick={() => onDeleteGoal(dream)}
                                 title={`Excluir ${dream.title}`}
                                 aria-label={`Excluir ${dream.title}`}
-                                className="w-7 h-7 rounded-lg bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-rose-300 cursor-pointer"
+                                className="w-7 h-7 rounded-lg bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-rose-300 cursor-pointer disabled:opacity-35"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>
@@ -406,6 +479,16 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
               <RefreshCw className="w-3.5 h-3.5 text-[#7182E3]" />
               <span>Atualizar Saldo Real</span>
             </button>
+            {onOpenPillarTransfer && (
+              <button
+                type="button"
+                onClick={() => onOpenPillarTransfer('dreams')}
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#7182E3] text-xs font-bold text-[#F4F5F7] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 text-[#7182E3]" />
+                <span>Remanejar</span>
+              </button>
+            )}
           </div>
         </article>
 
@@ -458,9 +541,15 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
             </div>
 
             {/* CPF Balance 50/50 + Rebalancing Compass without selling */}
-            <div className="rounded-2xl bg-[#1E2024] border border-[#383D47] p-3 space-y-2 text-xs">
+            <div
+              data-testid="wealth-compass-summary"
+              className="rounded-2xl bg-[#1E2024] border border-[#383D47] p-3 space-y-2 text-xs"
+            >
               <div className="flex items-center justify-between gap-2 tabular-nums">
-                <span className="font-bold text-[#F4F5F7]">Equilíbrio por CPF (50/50)</span>
+                <span className="font-bold text-[#F4F5F7]">
+                  Equilíbrio por CPF ({wealthCompass.targetPartnerAPct.toFixed(0)}/
+                  {wealthCompass.targetPartnerBPct.toFixed(0)})
+                </span>
                 <span className="text-[11px] text-[#9CA3AF]">
                   {wealthCompass.partnerAName}: {wealthCompass.partnerACurrentPct.toFixed(0)}% ·{' '}
                   {wealthCompass.partnerBName}: {wealthCompass.partnerBCurrentPct.toFixed(0)}%
@@ -478,12 +567,18 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
               </div>
               <p className="text-[11px] text-[#9CA3AF]">
                 Próximo aporte sugerido no CPF de{' '}
-                <strong className="text-[#56F09A]">
+                <strong data-testid="wealth-compass-next-partner" className="text-[#56F09A]">
                   {wealthCompass.recommendedNextDepositPartnerName}
                 </strong>
-                {wealthCompass.recommendedNextAssetClass
-                  ? ` · Classe prioritária sem venda: ${wealthCompass.recommendedNextAssetClass}`
-                  : ''}
+                {wealthCompass.recommendedNextAssetClass ? (
+                  <>
+                    {' '}
+                    · Classe prioritária sem venda:{' '}
+                    <strong data-testid="wealth-compass-next-class" className="text-[#F4F5F7]">
+                      {wealthCompass.recommendedNextAssetClass}
+                    </strong>
+                  </>
+                ) : null}
               </p>
             </div>
           </div>
@@ -498,6 +593,27 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
               <RefreshCw className="w-3.5 h-3.5 text-amber-300" />
               <span>Atualizar Saldo Real</span>
             </button>
+            {onOpenWealthCompass && (
+              <button
+                type="button"
+                onClick={onOpenWealthCompass}
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-amber-300 text-xs font-bold text-amber-300 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Bússola CPF &amp; Classes</span>
+              </button>
+            )}
+            {onOpenRedeemWealth && (
+              <button
+                type="button"
+                disabled={wealthPot.marketBalance <= 0}
+                onClick={onOpenRedeemWealth}
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-rose-400/60 text-xs font-bold text-rose-300 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-40 transition-colors"
+              >
+                <ArrowDownLeft className="w-3.5 h-3.5" />
+                <span>Resgate Extraordinário</span>
+              </button>
+            )}
             {wealthGoal && smartRouting.byPillar.wealth > 0 && onQuickRouteDeposit && (
               <button
                 type="button"

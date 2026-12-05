@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
+  ArrowLeftRight,
   Calculator,
   Lock,
   RefreshCw,
@@ -19,6 +20,7 @@ export interface ShieldTankVisualizerProps {
   estimatedMonthlyYield: number;
   onOpenMarkToMarket: () => void;
   onOpenRedeemModal: (mode: 'shield_fat' | 'emergency') => void;
+  onOpenTransfer?: () => void;
   onOpenSimulator?: () => void;
 }
 
@@ -30,6 +32,7 @@ export const ShieldTankVisualizer: React.FC<ShieldTankVisualizerProps> = ({
   estimatedMonthlyYield,
   onOpenMarkToMarket,
   onOpenRedeemModal,
+  onOpenTransfer,
   onOpenSimulator,
 }) => {
   const balance = Math.max(0, shieldPot.marketBalance);
@@ -238,6 +241,17 @@ export const ShieldTankVisualizer: React.FC<ShieldTankVisualizerProps> = ({
           <AlertTriangle className="w-3.5 h-3.5" />
           <span>Emergência (&lt;4m)</span>
         </button>
+
+        {onOpenTransfer && (
+          <button
+            type="button"
+            onClick={onOpenTransfer}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#7182E3] text-xs font-bold text-[#F4F5F7] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5 text-[#7182E3]" />
+            <span>Remanejar</span>
+          </button>
+        )}
 
         {shieldHealth.isTankFull && onOpenSimulator && (
           <button

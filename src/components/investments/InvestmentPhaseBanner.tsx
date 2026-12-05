@@ -22,6 +22,7 @@ export interface InvestmentPhaseBannerProps {
   eta: InvestmentTimelineETA;
   goals: Goal[];
   onOpenRedeemFat?: () => void;
+  onClearTemporaryFocus?: () => void;
 }
 
 const MONTH_SHORT_PT = [
@@ -107,6 +108,7 @@ export const InvestmentPhaseBanner: React.FC<InvestmentPhaseBannerProps> = ({
   eta,
   goals,
   onOpenRedeemFat,
+  onClearTemporaryFocus,
 }) => {
   const uiPhase = resolveUiPhase(shieldHealth, smartRouting, investmentPolicy);
   const focusedGoal = investmentPolicy.temporaryFocusGoalId
@@ -213,6 +215,18 @@ export const InvestmentPhaseBanner: React.FC<InvestmentPhaseBannerProps> = ({
               {activeMeta.subtitle}
             </p>
           </div>
+
+          {uiPhase === 'temporary_focus' && onClearTemporaryFocus && (
+            <div>
+              <button
+                type="button"
+                onClick={onClearTemporaryFocus}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2F333A] border border-[#7182E3]/50 hover:border-[#7182E3] text-xs font-bold text-[#F4F5F7] cursor-pointer transition-colors"
+              >
+                Desativar Foco Temporário
+              </button>
+            </div>
+          )}
 
           {shieldHealth.isTankFull && (
             <div

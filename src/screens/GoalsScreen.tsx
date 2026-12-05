@@ -1,14 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeftRight,
   Calculator,
-  Calendar,
   CheckCircle2,
   Compass,
   Edit3,
   Plus,
-  ShieldAlert,
+  Sparkles,
   Target,
   Trash2,
   X,
@@ -22,24 +20,34 @@ import { ShieldTankVisualizer } from '../components/investments/ShieldTankVisual
 import { ThreePotsOverviewGrid } from '../components/investments/ThreePotsOverviewGrid';
 import { InvestmentChartsPanel } from '../components/investments/InvestmentChartsPanel';
 import { MarkToMarketPotModal } from '../components/investments/MarkToMarketPotModal';
+import { DreamManagerModal } from '../components/investments/DreamManagerModal';
+import {
+  PillarRedemptionModal,
+  type PillarRedemptionMode,
+} from '../components/investments/PillarRedemptionModal';
+import { InternalPillarTransferModal } from '../components/investments/InternalPillarTransferModal';
+import { WindfallRouterModal } from '../components/investments/WindfallRouterModal';
+import { WealthCompassModal } from '../components/investments/WealthCompassModal';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   calculateInvestmentTimelineETA,
   calculateShieldHealth,
   calculateSmartMonthlyRouting,
   calculateThreePotsSummary,
   calculateWealthCpfAndRebalanceCompass,
+  calculateWindfallRoutingOptions,
   ensureSystemPillarVaults,
   evaluateIOFWithdrawalGuard,
   roundMoney,
   SYSTEM_SHIELD_VAULT_ID,
   SYSTEM_WEALTH_VAULT_ID,
   type BigPurchaseAssetType,
-  type DreamLiquidityLayer,
   type Goal,
   type GoalContribution,
   type GoalPillar,
   type GoalRedemptionDestination,
   type InvestmentAllocationPolicy,
+  type WindfallRoutingOption,
 } from '../domain';
 import { formatCurrency } from '../utils/formatters';
 
@@ -92,12 +100,17 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     transferBetweenPillars,
     updatePotMarketBalance,
     previewWithdrawalIOF,
+    getWindfallOptions,
+    executeWindfallRouting,
+    activateTemporaryFocus,
+    clearTemporaryFocus,
+    updateInvestmentPolicy,
   } = finance;
 
   const editGoalContribution = updateGoalContribution ?? updateV23GoalContribution;
   const removeGoalContribution = deleteGoalContribution ?? deleteV23GoalContribution;
 
-  // Fallback-safe Protocol X computations (supports both full FinanceProvider and partial unit mocks)
+  // Fallback-safe Protocol X computations (supports full FinanceProvider and partial unit mocks)
   const effectivePolicy = useMemo<InvestmentAllocationPolicy>(
     () =>
       investmentPolicy ?? {
@@ -144,6 +157,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
   ]);
 
   const effectiveMandatoryAmount = waterfallResult?.mandatoryGoal?.mandatoryGoalAmount ?? 0;
+  const closingSurplus = waterfallResult?.closingLedgers?.closingSurplus ?? 0;
 
   const effectiveSmartRouting = useMemo(
     () =>
@@ -190,6 +204,22 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     ]
   );
 
+  const partnerIdentity = useMemo(() => {
+    const p1Uid =
+      coupleAccount?.partner1Uid || householdConfig?.memberUids?.[0] || currentUser?.uid || 'partnerA';
+    const p2Uid =
+      coupleAccount?.partner2Uid ||
+      householdConfig?.memberUids?.find((id) => id && id !== p1Uid) ||
+      'partnerB';
+    const partnerAName =
+      state.profile.partner1Name || currentUser?.displayName || 'Parceiro A';
+    const partnerBName =
+      state.profile.partner2Name && state.profile.partner2Name !== 'Aguardando Par...'
+        ? state.profile.partner2Name
+        : coupleAccount?.partner2Name || 'Parceiro B';
+    return { p1Uid, p2Uid, partnerAName, partnerBName };
+  }, [coupleAccount, householdConfig?.memberUids, currentUser, state.profile]);
+
   const effectiveWealthCompass = useMemo(
     () =>
       wealthCompass ??
@@ -197,17 +227,13 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         effectiveGoals.filter((g) => g.pillar === 'wealth'),
         effectivePolicy,
         {
-          partnerAName: state.profile.partner1Name || 'Parceiro A',
-          partnerBName: state.profile.partner2Name || 'Parceiro B',
+          partnerAUid: partnerIdentity.p1Uid,
+          partnerBUid: partnerIdentity.p2Uid,
+          partnerAName: partnerIdentity.partnerAName,
+          partnerBName: partnerIdentity.partnerBName,
         }
       ),
-    [
-      wealthCompass,
-      effectiveGoals,
-      effectivePolicy,
-      state.profile.partner1Name,
-      state.profile.partner2Name,
-    ]
+    [wealthCompass, effectiveGoals, effectivePolicy, partnerIdentity]
   );
 
   const cancelableFixedTotal = activeBudgetCycle?.cancelableFixedTotal ?? 0;
@@ -218,42 +244,34 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         (householdConfig?.monthlyNetYieldRate ?? 0.0085)
     );
 
-  // Modal & UI states
+  // Modal & UI states (clean, zero legacy forms)
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [simulatorGoal, setSimulatorGoal] = useState<Goal | null>(null);
   const [simulatorAsset, setSimulatorAsset] = useState<BigPurchaseAssetType | undefined>(undefined);
 
   const [mtmPotType, setMtmPotType] = useState<GoalPillar | null>(null);
 
-  const [actionModalOpen, setActionModalOpen] = useState(false);
-  const [actionTab, setActionTab] = useState<'move' | 'goal'>('move');
-  const [moveMode, setMoveMode] = useState<'deposit' | 'withdraw'>('deposit');
-  const [moveGoalId, setMoveGoalId] = useState<string>('');
-  const [moveAmountStr, setMoveAmountStr] = useState<string>('');
-  const [moveSource, setMoveSource] = useState<GoalContribution['source']>('mandatory_10_percent');
-  const [moveReason, setMoveReason] = useState<string>('');
-  const [moveDestination, setMoveDestination] =
-    useState<GoalRedemptionDestination>('cash_emergency');
-  const [confirmBelowFloor, setConfirmBelowFloor] = useState(false);
+  // Deposit Modal state
+  const [depositModalOpen, setDepositModalOpen] = useState(false);
+  const [depositGoalId, setDepositGoalId] = useState<string>('');
+  const [depositAmountStr, setDepositAmountStr] = useState<string>('');
+  const [depositSource, setDepositSource] =
+    useState<GoalContribution['source']>('mandatory_10_percent');
+  const [depositError, setDepositError] = useState<string | null>(null);
 
-  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
-  const [goalTitle, setGoalTitle] = useState('');
-  const [goalPillar, setGoalPillar] = useState<GoalPillar>('dreams');
-  const [goalTargetStr, setGoalTargetStr] = useState('');
-  const [goalCurrentStr, setGoalCurrentStr] = useState('0');
-  const [goalDeadline, setGoalDeadline] = useState('');
-  const [goalWeightStr, setGoalWeightStr] = useState('25');
-  const [goalLiquidityLayer, setGoalLiquidityLayer] =
-    useState<DreamLiquidityLayer>('short_term_d0');
-  const [goalAdjustIpca, setGoalAdjustIpca] = useState(false);
+  // Protocol X Modals
+  const [dreamModalOpen, setDreamModalOpen] = useState(false);
+  const [editingDream, setEditingDream] = useState<Goal | null>(null);
 
-  // Internal Pillar Transfer Modal state
+  const [redemptionModalOpen, setRedemptionModalOpen] = useState(false);
+  const [redemptionMode, setRedemptionMode] = useState<PillarRedemptionMode>('shield_fat');
+  const [redemptionInitialGoal, setRedemptionInitialGoal] = useState<Goal | null>(null);
+
   const [transferModalOpen, setTransferModalOpen] = useState(false);
-  const [transferFromId, setTransferFromId] = useState<string>(SYSTEM_SHIELD_VAULT_ID);
-  const [transferToId, setTransferToId] = useState<string>(SYSTEM_WEALTH_VAULT_ID);
-  const [transferAmountStr, setTransferAmountStr] = useState('');
-  const [transferReason, setTransferReason] = useState('');
-  const [transferConfirmBelowFloor, setTransferConfirmBelowFloor] = useState(false);
+  const [transferInitialFromPot, setTransferInitialFromPot] = useState<GoalPillar>('shield');
+
+  const [windfallModalOpen, setWindfallModalOpen] = useState(false);
+  const [compassModalOpen, setCompassModalOpen] = useState(false);
 
   const [busyAction, setBusyAction] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
@@ -271,6 +289,11 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
   const [confirmDeleteContribId, setConfirmDeleteContribId] = useState<string | null>(null);
   const [busyContribId, setBusyContribId] = useState<string | null>(null);
 
+  const depositDialogRef = useDialogFocus(depositModalOpen, () => setDepositModalOpen(false));
+  const editContribDialogRef = useDialogFocus(Boolean(editingContrib), () =>
+    setEditingContrib(null)
+  );
+
   const selectableGoals = useMemo(() => {
     const byId = new Map<string, Goal>();
     for (const g of v23Goals) {
@@ -278,7 +301,6 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     }
     for (const g of effectiveGoals) {
       if (g.id && !byId.has(g.id)) {
-        // Keep original shield/wealth goal if present, otherwise include system vault
         const hasSamePillarSystem =
           (g.pillar === 'shield' && v23Goals.some((orig) => orig.pillar === 'shield')) ||
           (g.pillar === 'wealth' && v23Goals.some((orig) => orig.pillar === 'wealth'));
@@ -298,35 +320,48 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     for (const g of v23Goals) {
       if (g.id) map.set(g.id, g.title);
     }
-    const shieldGoal =
+    const shieldG =
       v23Goals.find((g) => g.pillar === 'shield') ??
       effectiveGoals.find((g) => g.pillar === 'shield');
-    if (shieldGoal) {
-      if (!map.has('goal_escudo_principal')) map.set('goal_escudo_principal', shieldGoal.title);
-      if (!map.has(SYSTEM_SHIELD_VAULT_ID)) map.set(SYSTEM_SHIELD_VAULT_ID, shieldGoal.title);
+    if (shieldG) {
+      if (!map.has('goal_escudo_principal')) map.set('goal_escudo_principal', shieldG.title);
+      if (!map.has(SYSTEM_SHIELD_VAULT_ID)) map.set(SYSTEM_SHIELD_VAULT_ID, shieldG.title);
     } else {
       map.set(SYSTEM_SHIELD_VAULT_ID, 'Escudo de Segurança');
     }
-    const wealthGoal =
+    const wealthG =
       v23Goals.find((g) => g.pillar === 'wealth') ??
       effectiveGoals.find((g) => g.pillar === 'wealth');
-    if (wealthGoal) {
-      if (!map.has(SYSTEM_WEALTH_VAULT_ID)) map.set(SYSTEM_WEALTH_VAULT_ID, wealthGoal.title);
+    if (wealthG) {
+      if (!map.has(SYSTEM_WEALTH_VAULT_ID)) map.set(SYSTEM_WEALTH_VAULT_ID, wealthG.title);
     }
     return map;
   }, [v23Goals, effectiveGoals]);
 
   const shieldGoal =
     v23Goals.find((g) => g.pillar === 'shield') ??
-    effectiveGoals.find((g) => g.pillar === 'shield');
+    effectiveGoals.find((g) => g.pillar === 'shield') ??
+    null;
 
-  const topDreamGoal = useMemo(
+  const wealthGoal =
+    v23Goals.find((g) => g.pillar === 'wealth') ??
+    effectiveGoals.find((g) => g.pillar === 'wealth') ??
+    null;
+
+  const dreamGoals = useMemo(
     () =>
       effectiveGoals
         .filter((g) => g.pillar === 'dreams')
-        .sort((a, b) => (a.priorityOrder ?? 999) - (b.priorityOrder ?? 999))[0] ?? null,
+        .sort((a, b) => {
+          const pa = a.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+          const pb = b.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+          if (pa !== pb) return pa - pb;
+          return (a.deadline || '9999-12-31').localeCompare(b.deadline || '9999-12-31');
+        }),
     [effectiveGoals]
   );
+
+  const topDreamGoal = dreamGoals[0] ?? null;
 
   // Handlers
   const openSimulator = (goal?: Goal | null, asset?: BigPurchaseAssetType) => {
@@ -335,269 +370,292 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     setSimulatorOpen(true);
   };
 
-  const openMoveModal = (
-    goal?: Goal,
-    direction: 'deposit' | 'withdraw' = 'deposit',
-    presetEmergency = false
-  ) => {
+  const openDepositModal = (goal?: Goal | null) => {
+    setDepositError(null);
     setFeedbackError(null);
-    setActionTab('move');
-    setMoveMode(direction);
-    setMoveGoalId(goal?.id || selectableGoals[0]?.id || SYSTEM_SHIELD_VAULT_ID);
-    setMoveAmountStr('');
-    setMoveSource('mandatory_10_percent');
-    setMoveReason(presetEmergency ? 'Emergência de saúde / imprevisto crítico' : '');
-    setMoveDestination(
-      goal?.pillar === 'dreams'
-        ? 'dream_purchase'
-        : goal?.pillar === 'wealth'
-        ? 'wealth_redemption'
-        : 'cash_emergency'
+    setDepositGoalId(goal?.id || selectableGoals[0]?.id || SYSTEM_SHIELD_VAULT_ID);
+    setDepositAmountStr('');
+    setDepositSource('mandatory_10_percent');
+    setDepositModalOpen(true);
+  };
+
+  const openRedemptionModal = (mode: PillarRedemptionMode, goal?: Goal | null) => {
+    setFeedbackError(null);
+    setRedemptionMode(mode);
+    setRedemptionInitialGoal(
+      goal ??
+        (mode === 'wealth_extraordinary'
+          ? wealthGoal
+          : mode === 'dream_purchase'
+          ? topDreamGoal
+          : shieldGoal)
     );
-    setConfirmBelowFloor(presetEmergency);
-    setActionModalOpen(true);
+    setRedemptionModalOpen(true);
   };
 
-  const openRedeemFromShield = (mode: 'shield_fat' | 'emergency') => {
-    openMoveModal(shieldGoal, 'withdraw', mode === 'emergency');
-  };
-
-  const openCreateGoalModal = (defaultPillar: GoalPillar = 'dreams') => {
+  const openDreamModal = (dream?: Goal | null) => {
     setFeedbackError(null);
-    setActionTab('goal');
-    setEditingGoalId(null);
-    setGoalTitle('');
-    setGoalPillar(defaultPillar);
-    setGoalTargetStr('');
-    setGoalCurrentStr('0');
-    setGoalDeadline('');
-    setGoalWeightStr('25');
-    setGoalLiquidityLayer('short_term_d0');
-    setGoalAdjustIpca(false);
-    setActionModalOpen(true);
-  };
-
-  const openEditGoalModal = (goal: Goal) => {
-    setFeedbackError(null);
-    setActionTab('goal');
-    setEditingGoalId(goal.id || null);
-    setGoalTitle(goal.title);
-    setGoalPillar(goal.pillar);
-    setGoalTargetStr(String(goal.targetAmount));
-    setGoalCurrentStr(String(goal.currentAmount));
-    setGoalDeadline(goal.deadline || '');
-    setGoalWeightStr(String(goal.autoAllocateWeight ?? 25));
-    setGoalLiquidityLayer(goal.dreamLiquidityLayer ?? 'short_term_d0');
-    setGoalAdjustIpca(Boolean(goal.adjustForIpca));
-    setActionModalOpen(true);
+    setEditingDream(dream ?? null);
+    setDreamModalOpen(true);
   };
 
   const openTransferModal = (fromPot: GoalPillar) => {
     setFeedbackError(null);
-    const fromCandidates = effectiveGoals.filter((g) => g.pillar === fromPot && g.id);
-    const toCandidates = effectiveGoals.filter((g) => g.pillar !== fromPot && g.id);
-    setTransferFromId(fromCandidates[0]?.id || SYSTEM_SHIELD_VAULT_ID);
-    setTransferToId(toCandidates[0]?.id || SYSTEM_WEALTH_VAULT_ID);
-    setTransferAmountStr('');
-    setTransferReason('');
-    setTransferConfirmBelowFloor(false);
+    setTransferInitialFromPot(fromPot);
     setTransferModalOpen(true);
   };
 
-  const selectedMoveGoal =
-    selectableGoals.find((g) => g.id === moveGoalId) ??
-    effectiveGoals.find((g) => g.id === moveGoalId) ??
-    null;
+  const handleSubmitDeposit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDepositError(null);
+    setFeedbackMsg(null);
 
-  const parsedMoveAmount = roundMoney(
-    Math.max(0, parseFloat(moveAmountStr.replace(',', '.')) || 0)
-  );
-
-  const willBreachShieldFloor =
-    moveMode === 'withdraw' &&
-    selectedMoveGoal?.pillar === 'shield' &&
-    parsedMoveAmount > 0 &&
-    effectiveShieldHealth.shieldBalance - parsedMoveAmount <
-      effectiveShieldHealth.shieldFloorAmount - 0.005;
-
-  const iofPreview = useMemo(() => {
-    if (moveMode !== 'withdraw' || !selectedMoveGoal || parsedMoveAmount <= 0) {
-      return null;
-    }
-    if (previewWithdrawalIOF) {
-      return previewWithdrawalIOF(selectedMoveGoal.pillar, parsedMoveAmount);
-    }
-    const ids = effectiveGoals
-      .filter((g) => g.pillar === selectedMoveGoal.pillar && g.id)
-      .map((g) => g.id!);
-    const potBal =
-      selectedMoveGoal.pillar === 'shield'
-        ? effectiveThreePots.shieldPot.marketBalance
-        : selectedMoveGoal.pillar === 'dreams'
-        ? effectiveThreePots.dreamsPot.marketBalance
-        : effectiveThreePots.wealthPot.marketBalance;
-    return evaluateIOFWithdrawalGuard(
-      v23GoalContributions,
-      ids,
-      parsedMoveAmount,
-      new Date().toISOString().slice(0, 10),
-      potBal
+    const parsedAmount = roundMoney(
+      Math.max(0, parseFloat(depositAmountStr.replace(',', '.')) || 0)
     );
-  }, [
-    moveMode,
-    selectedMoveGoal,
-    parsedMoveAmount,
-    previewWithdrawalIOF,
-    effectiveGoals,
-    effectiveThreePots,
-    v23GoalContributions,
-  ]);
-
-  const handleSubmitMove = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedbackError(null);
-    setFeedbackMsg(null);
-
-    if (!moveGoalId) {
-      setFeedbackError('Selecione um cofre ou meta.');
+    if (!depositGoalId) {
+      setDepositError('Selecione um cofre ou meta de destino.');
       return;
     }
-    if (parsedMoveAmount <= 0) {
-      setFeedbackError('Informe um valor maior que zero.');
+    if (parsedAmount <= 0) {
+      setDepositError('Informe um valor maior que zero.');
       return;
     }
 
     setBusyAction(true);
     try {
-      if (moveMode === 'deposit') {
-        await contributeToV23Goal(moveGoalId, parsedMoveAmount, moveSource);
-        setFeedbackMsg(`Aporte de ${formatCurrency(parsedMoveAmount)} registrado com sucesso.`);
-      } else if (redeemFromGoal) {
-        const res = await redeemFromGoal({
-          goalId: moveGoalId,
-          amount: parsedMoveAmount,
-          reason:
-            moveReason.trim() ||
-            (selectedMoveGoal?.pillar === 'dreams'
-              ? `Realização de ${selectedMoveGoal.title}`
-              : 'Resgate de liquidez'),
-          destination: moveDestination,
-          confirmedEmergency: confirmBelowFloor,
-        });
-        setFeedbackMsg(
-          res.triggerShieldRecoveryMode
-            ? `Resgate de emergência de ${formatCurrency(parsedMoveAmount)} registrado. Modo Recuperação 100% Escudo ativado.`
-            : `Resgate de ${formatCurrency(parsedMoveAmount)} registrado com sucesso.`
-        );
-      } else {
-        await withdrawFromV23Goal(moveGoalId, parsedMoveAmount, {
-          allowBelowShieldFloor: confirmBelowFloor,
-        });
-        setFeedbackMsg(`Resgate de ${formatCurrency(parsedMoveAmount)} registrado.`);
-      }
-      setActionModalOpen(false);
+      await contributeToV23Goal(depositGoalId, parsedAmount, depositSource);
+      setDepositModalOpen(false);
+      setFeedbackMsg(`Aporte de ${formatCurrency(parsedAmount)} registrado com sucesso.`);
     } catch (err: unknown) {
-      setFeedbackError(
-        err instanceof Error ? err.message : 'Não foi possível concluir a movimentação.'
+      setDepositError(
+        err instanceof Error ? err.message : 'Não foi possível registrar o aporte.'
       );
     } finally {
       setBusyAction(false);
     }
   };
 
-  const handleSubmitGoalForm = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveDream = async (payload: {
+    editingGoalId?: string;
+    goalData: Omit<Goal, 'id'>;
+    activateFocus: boolean;
+    focusRatio: number;
+    clearFocus: boolean;
+  }) => {
     setFeedbackError(null);
     setFeedbackMsg(null);
-    const targetVal = roundMoney(parseFloat(goalTargetStr.replace(',', '.')) || 0);
-    const currentVal = roundMoney(parseFloat(goalCurrentStr.replace(',', '.')) || 0);
-    const weightVal = Math.max(0, Math.min(1000, parseFloat(goalWeightStr.replace(',', '.')) || 0));
+    let savedId = payload.editingGoalId;
 
-    if (!goalTitle.trim()) {
-      setFeedbackError('Informe o nome do objetivo.');
-      return;
-    }
-    if (targetVal <= 0) {
-      setFeedbackError('Informe um valor alvo maior que zero.');
-      return;
+    if (payload.editingGoalId) {
+      await updateV23Goal(payload.editingGoalId, payload.goalData);
+    } else {
+      const created = await createV23Goal(payload.goalData);
+      savedId = created?.id;
     }
 
+    if (payload.activateFocus && savedId && activateTemporaryFocus) {
+      await activateTemporaryFocus(
+        savedId,
+        payload.focusRatio,
+        `Foco temporário em ${payload.goalData.title}`
+      );
+    } else if (payload.clearFocus && clearTemporaryFocus) {
+      await clearTemporaryFocus();
+    }
+
+    setFeedbackMsg(
+      payload.editingGoalId
+        ? `Sonho "${payload.goalData.title}" atualizado na fila de prioridade.`
+        : `Sonho "${payload.goalData.title}" adicionado à fila do Pote 2.`
+    );
+  };
+
+  const handleMoveDreamPriority = async (dream: Goal, direction: 'up' | 'down') => {
+    const idx = dreamGoals.findIndex((g) => g.id && g.id === dream.id);
+    if (idx < 0) return;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= dreamGoals.length) return;
+
+    const targetDream = dreamGoals[swapIdx];
+    if (!dream.id || !targetDream?.id) return;
+
+    const dreamOrder = dream.priorityOrder ?? idx + 1;
+    const targetOrder = targetDream.priorityOrder ?? swapIdx + 1;
+    const nextDreamOrder = dreamOrder === targetOrder ? swapIdx + 1 : targetOrder;
+    const nextTargetOrder = dreamOrder === targetOrder ? idx + 1 : dreamOrder;
+
+    setFeedbackError(null);
     setBusyAction(true);
     try {
-      const dreamFields =
-        goalPillar === 'dreams'
-          ? {
-              dreamLiquidityLayer: goalLiquidityLayer,
-              adjustForIpca: goalAdjustIpca,
-              annualIpcaRatePct: goalAdjustIpca ? 4.5 : 0,
-            }
-          : {};
-
-      if (editingGoalId) {
-        await updateV23Goal(editingGoalId, {
-          title: goalTitle.trim(),
-          pillar: goalPillar,
-          targetAmount: targetVal,
-          currentAmount: Math.max(0, currentVal),
-          deadline: goalDeadline.trim() || null,
-          autoAllocateWeight: weightVal,
-          ...dreamFields,
-        });
-        setFeedbackMsg(`Objetivo "${goalTitle.trim()}" atualizado.`);
-      } else {
-        await createV23Goal({
-          title: goalTitle.trim(),
-          pillar: goalPillar,
-          targetAmount: targetVal,
-          currentAmount: Math.max(0, currentVal),
-          deadline: goalDeadline.trim() || null,
-          autoAllocateWeight: weightVal,
-          ...dreamFields,
-        });
-        setFeedbackMsg(
-          `Objetivo "${goalTitle.trim()}" criado em ${PILLAR_SHORT_LABEL[goalPillar]}.`
-        );
-      }
-      setActionModalOpen(false);
+      await updateV23Goal(dream.id, { priorityOrder: nextDreamOrder });
+      await updateV23Goal(targetDream.id, { priorityOrder: nextTargetOrder });
+      setFeedbackMsg(`Ordem da fila atualizada para "${dream.title}".`);
     } catch (err: unknown) {
-      setFeedbackError(err instanceof Error ? err.message : 'Erro ao salvar objetivo.');
+      setFeedbackError(err instanceof Error ? err.message : 'Erro ao reordenar fila.');
     } finally {
       setBusyAction(false);
     }
   };
 
-  const handleSubmitTransfer = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSafeDeleteDream = async (goal: Goal) => {
+    if (
+      !goal.id ||
+      goal.isSystemVault ||
+      goal.id === 'goal_escudo_principal' ||
+      goal.id === SYSTEM_SHIELD_VAULT_ID ||
+      goal.id === SYSTEM_WEALTH_VAULT_ID
+    ) {
+      return;
+    }
     setFeedbackError(null);
     setFeedbackMsg(null);
-    const amt = roundMoney(Math.max(0, parseFloat(transferAmountStr.replace(',', '.')) || 0));
-    if (!transferFromId || !transferToId || transferFromId === transferToId) {
-      setFeedbackError('Escolha cofres de origem e destino diferentes.');
+    setBusyAction(true);
+    try {
+      const remaining = roundMoney(Math.max(0, goal.currentAmount || 0));
+      let transferredNote = '';
+
+      if (remaining > 0.005) {
+        const nextDream = dreamGoals.find((d) => d.id && d.id !== goal.id);
+        const fallbackTarget = nextDream ?? shieldGoal ?? wealthGoal;
+        if (!fallbackTarget?.id || !transferBetweenPillars) {
+          throw new Error(
+            'Não foi encontrado cofre de destino para preservar o saldo antes de excluir este sonho.'
+          );
+        }
+        await transferBetweenPillars({
+          fromGoalId: goal.id,
+          toGoalId: fallbackTarget.id,
+          amount: remaining,
+          reason: `Transferência segura ao remover sonho "${goal.title}"`,
+          confirmedBelowFloor: false,
+        });
+        transferredNote = ` Saldo de ${formatCurrency(remaining)} transferido para "${fallbackTarget.title}".`;
+      }
+
+      if (
+        effectivePolicy.mode === 'temporary_focus' &&
+        effectivePolicy.temporaryFocusGoalId === goal.id &&
+        clearTemporaryFocus
+      ) {
+        await clearTemporaryFocus();
+      }
+
+      await deleteV23Goal(goal.id);
+      setFeedbackMsg(`Meta "${goal.title}" removida.${transferredNote}`);
+    } catch (err: unknown) {
+      setFeedbackError(err instanceof Error ? err.message : 'Erro ao remover objetivo.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleConfirmRedemption = async (params: {
+    goalId: string;
+    amount: number;
+    reason: string;
+    destination: GoalRedemptionDestination;
+    confirmedEmergency: boolean;
+  }) => {
+    setFeedbackError(null);
+    setFeedbackMsg(null);
+
+    if (redeemFromGoal) {
+      const res = await redeemFromGoal(params);
+      setFeedbackMsg(
+        res.triggerShieldRecoveryMode
+          ? `Resgate de emergência de ${formatCurrency(
+              params.amount
+            )} registrado. Modo Recuperação 100% Escudo ativado.`
+          : `Resgate de ${formatCurrency(params.amount)} registrado na auditoria.`
+      );
       return;
     }
-    if (amt <= 0) {
-      setFeedbackError('Informe um valor maior que zero para remanejar.');
-      return;
-    }
+
+    await withdrawFromV23Goal(params.goalId, params.amount, {
+      allowBelowShieldFloor: params.confirmedEmergency,
+    });
+    setFeedbackMsg(`Resgate de ${formatCurrency(params.amount)} registrado.`);
+  };
+
+  const handleConfirmTransfer = async (params: {
+    fromGoalId: string;
+    toGoalId: string;
+    amount: number;
+    reason?: string;
+    confirmedBelowFloor: boolean;
+  }) => {
     if (!transferBetweenPillars) {
-      setFeedbackError('Remanejamento entre potes indisponível neste contexto.');
-      return;
+      throw new Error('Remanejamento entre potes indisponível neste contexto.');
     }
+    setFeedbackError(null);
+    setFeedbackMsg(null);
+    await transferBetweenPillars(params);
+    setFeedbackMsg(
+      `Remanejamento interno de ${formatCurrency(
+        params.amount
+      )} concluído sem impacto no caixa do mês.`
+    );
+  };
+
+  const handleGetWindfallOptions = (amount: number): WindfallRoutingOption[] => {
+    if (getWindfallOptions) {
+      return getWindfallOptions(amount);
+    }
+    return calculateWindfallRoutingOptions(
+      amount,
+      effectiveGoals,
+      effectiveShieldHealth,
+      effectivePolicy
+    );
+  };
+
+  const handleExecuteWindfall = async (option: WindfallRoutingOption) => {
+    setFeedbackError(null);
+    setFeedbackMsg(null);
+    if (executeWindfallRouting) {
+      await executeWindfallRouting(option);
+    } else {
+      for (const alloc of option.allocations) {
+        if (alloc.amount > 0) {
+          await contributeToV23Goal(alloc.goalId, alloc.amount, 'cycle_surplus');
+        }
+      }
+    }
+    setFeedbackMsg(
+      `Rota "${option.title}" (${formatCurrency(option.windfallAmount)}) executada nos potes!`
+    );
+  };
+
+  const handleSaveWealthCompass = async (params: {
+    wealthGoalId: string;
+    custodyByPartner: Record<string, number>;
+    wealthCpfSplitTarget: { partnerAPct: number; partnerBPct: number };
+    wealthAssetClasses: InvestmentAllocationPolicy['wealthAssetClasses'];
+  }) => {
+    setFeedbackError(null);
+    setFeedbackMsg(null);
+    await updateV23Goal(params.wealthGoalId, {
+      custodyByPartner: params.custodyByPartner,
+    });
+    if (updateInvestmentPolicy) {
+      await updateInvestmentPolicy({
+        wealthCpfSplitTarget: params.wealthCpfSplitTarget,
+        wealthAssetClasses: params.wealthAssetClasses,
+      });
+    }
+    setFeedbackMsg('Bússola de CPF e classes do Pote 3 atualizada sem necessidade de venda.');
+  };
+
+  const handleClearFocus = async () => {
+    if (!clearTemporaryFocus) return;
+    setFeedbackError(null);
     setBusyAction(true);
     try {
-      await transferBetweenPillars({
-        fromGoalId: transferFromId,
-        toGoalId: transferToId,
-        amount: amt,
-        reason: transferReason.trim() || 'Remanejamento interno entre potes',
-        confirmedBelowFloor: transferConfirmBelowFloor,
-      });
-      setTransferModalOpen(false);
-      setFeedbackMsg(`Remanejamento de ${formatCurrency(amt)} concluído entre os potes.`);
+      await clearTemporaryFocus();
+      setFeedbackMsg('Modo Foco Temporário desativado. Piloto automático trifásico retomado.');
     } catch (err: unknown) {
-      setFeedbackError(
-        err instanceof Error ? err.message : 'Não foi possível concluir o remanejamento.'
-      );
+      setFeedbackError(err instanceof Error ? err.message : 'Erro ao desativar Modo Foco.');
     } finally {
       setBusyAction(false);
     }
@@ -617,29 +675,6 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     }
   };
 
-  const handleDeleteGoal = async (goal: Goal) => {
-    if (
-      !goal.id ||
-      goal.isSystemVault ||
-      goal.id === 'goal_escudo_principal' ||
-      goal.id === SYSTEM_SHIELD_VAULT_ID ||
-      goal.id === SYSTEM_WEALTH_VAULT_ID
-    ) {
-      return;
-    }
-    setFeedbackError(null);
-    setFeedbackMsg(null);
-    setBusyAction(true);
-    try {
-      await deleteV23Goal(goal.id);
-      setFeedbackMsg(`Meta "${goal.title}" removida.`);
-    } catch (err: unknown) {
-      setFeedbackError(err instanceof Error ? err.message : 'Erro ao remover objetivo.');
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
   const handleConfirmMarkToMarket = async (potType: GoalPillar, newBalance: number) => {
     if (!updatePotMarketBalance) {
       throw new Error('Atualização de saldo real por pote indisponível.');
@@ -648,7 +683,10 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     const label = PILLAR_SHORT_LABEL[potType];
     setFeedbackMsg(
       res.didAccelerateDream && res.yieldRoutedToDreamLabel
-        ? `Saldo real de ${label} atualizado (${formatCurrency(newBalance, true)}) · Rendimento acelerou ${res.yieldRoutedToDreamLabel}!`
+        ? `Saldo real de ${label} atualizado (${formatCurrency(
+            newBalance,
+            true
+          )}) · Rendimento acelerou ${res.yieldRoutedToDreamLabel}!`
         : `Saldo real de ${label} atualizado para ${formatCurrency(newBalance, true)}.`
     );
   };
@@ -732,15 +770,6 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
   };
 
   const recentFinancialOps = (state.financialOperations || []).slice(0, 6);
-  const transferFromGoal = effectiveGoals.find((g) => g.id === transferFromId);
-  const parsedTransferAmount = roundMoney(
-    Math.max(0, parseFloat(transferAmountStr.replace(',', '.')) || 0)
-  );
-  const transferBreachesFloor =
-    transferFromGoal?.pillar === 'shield' &&
-    parsedTransferAmount > 0 &&
-    effectiveShieldHealth.shieldBalance - parsedTransferAmount <
-      effectiveShieldHealth.shieldFloorAmount - 0.005;
 
   return (
     <div className="space-y-6 pb-20 max-w-6xl mx-auto text-[#F4F5F7]">
@@ -769,7 +798,25 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
 
           <button
             type="button"
-            onClick={() => openMoveModal(shieldGoal, 'deposit')}
+            onClick={() => setWindfallModalOpen(true)}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#26292E] border border-[#383D47] hover:border-[#56F09A] text-xs font-bold text-[#F4F5F7] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            <Sparkles className="w-4 h-4 text-[#56F09A]" />
+            <span>Roteador de Boladas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openDreamModal(null)}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#26292E] border border-[#383D47] hover:border-[#7182E3] text-xs font-bold text-[#F4F5F7] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            <Target className="w-4 h-4 text-[#7182E3]" />
+            <span>Novo Sonho</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openDepositModal(shieldGoal)}
             className="min-h-[44px] px-4 py-2 rounded-xl bg-[#56F09A] text-[#1E2024] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 hover:opacity-90 cursor-pointer transition-opacity"
           >
             <Plus className="w-4 h-4" />
@@ -799,7 +846,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         </div>
       )}
 
-      {feedbackError && !actionModalOpen && !transferModalOpen && (
+      {feedbackError && (
         <div
           role="alert"
           className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center justify-between gap-2"
@@ -826,7 +873,8 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         investmentPolicy={effectivePolicy}
         eta={effectiveEta}
         goals={effectiveGoals}
-        onOpenRedeemFat={() => openRedeemFromShield('shield_fat')}
+        onOpenRedeemFat={() => openRedemptionModal('shield_fat', shieldGoal)}
+        onClearTemporaryFocus={() => void handleClearFocus()}
       />
 
       {/* 2. TANQUE VISUAL DO ESCUDO (0m -> 4m -> 10m -> >10m) */}
@@ -837,7 +885,8 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         cancelableFixedTotal={cancelableFixedTotal}
         estimatedMonthlyYield={estimatedMonthlyYield}
         onOpenMarkToMarket={() => setMtmPotType('shield')}
-        onOpenRedeemModal={(mode) => openRedeemFromShield(mode)}
+        onOpenRedeemModal={(mode) => openRedemptionModal(mode, shieldGoal)}
+        onOpenTransfer={() => openTransferModal('shield')}
         onOpenSimulator={() => openSimulator(null)}
       />
 
@@ -848,15 +897,20 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         smartRouting={effectiveSmartRouting}
         goals={effectiveGoals}
         wealthCompass={effectiveWealthCompass}
+        policy={effectivePolicy}
         mandatoryMonthlyAmount={effectiveMandatoryAmount}
-        onOpenDepositModal={(g) => openMoveModal(g ?? shieldGoal, 'deposit')}
+        onOpenDepositModal={(g) => openDepositModal(g ?? shieldGoal)}
         onOpenMarkToMarket={(pot) => setMtmPotType(pot)}
-        onOpenNewDreamModal={() => openCreateGoalModal('dreams')}
-        onOpenCompleteDreamPurchase={(dream) => openMoveModal(dream, 'withdraw')}
+        onOpenNewDreamModal={() => openDreamModal(null)}
+        onOpenCompleteDreamPurchase={(dream) => openRedemptionModal('dream_purchase', dream)}
         onOpenSimulateDream={(dream) => openSimulator(dream)}
-        onOpenEditGoal={(g) => openEditGoalModal(g)}
-        onDeleteGoal={(g) => void handleDeleteGoal(g)}
+        onOpenEditGoal={(dream) => openDreamModal(dream)}
+        onDeleteGoal={(dream) => void handleSafeDeleteDream(dream)}
+        onMoveDreamPriority={(dream, dir) => void handleMoveDreamPriority(dream, dir)}
+        onClearTemporaryFocus={() => void handleClearFocus()}
         onOpenPillarTransfer={(fromPot) => openTransferModal(fromPot)}
+        onOpenWealthCompass={() => setCompassModalOpen(true)}
+        onOpenRedeemWealth={() => openRedemptionModal('wealth_extraordinary', wealthGoal)}
         onQuickRouteDeposit={(id, amt) => void handleQuickRouteDeposit(id, amt)}
         busyAction={busyAction}
       />
@@ -1017,7 +1071,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         )}
       </section>
 
-      {/* MARK-TO-MARKET MODAL PER POT */}
+      {/* MODAIS MODULARES DO PROTOCOLO X */}
       <MarkToMarketPotModal
         isOpen={mtmPotType !== null}
         potType={mtmPotType}
@@ -1029,464 +1083,93 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         onConfirm={handleConfirmMarkToMarket}
       />
 
-      {/* UNIFIED ACTION MODAL: APORTAR / RESGATAR / CRIAR OU EDITAR META */}
-      {actionModalOpen && (
+      <DreamManagerModal
+        isOpen={dreamModalOpen}
+        editingGoal={editingDream}
+        existingDreamsCount={dreamGoals.length}
+        shieldHealth={effectiveShieldHealth}
+        policy={effectivePolicy}
+        onClose={() => setDreamModalOpen(false)}
+        onSaveDream={handleSaveDream}
+      />
+
+      <PillarRedemptionModal
+        isOpen={redemptionModalOpen}
+        mode={redemptionMode}
+        initialGoal={redemptionInitialGoal}
+        goals={effectiveGoals}
+        contributions={v23GoalContributions}
+        shieldHealth={effectiveShieldHealth}
+        previewIOF={previewWithdrawalIOF}
+        onClose={() => setRedemptionModalOpen(false)}
+        onConfirmRedemption={handleConfirmRedemption}
+      />
+
+      <InternalPillarTransferModal
+        isOpen={transferModalOpen}
+        initialFromPot={transferInitialFromPot}
+        goals={effectiveGoals}
+        shieldHealth={effectiveShieldHealth}
+        onClose={() => setTransferModalOpen(false)}
+        onConfirmTransfer={handleConfirmTransfer}
+      />
+
+      <WindfallRouterModal
+        isOpen={windfallModalOpen}
+        cycleClosingSurplus={closingSurplus}
+        getOptions={handleGetWindfallOptions}
+        onClose={() => setWindfallModalOpen(false)}
+        onExecute={handleExecuteWindfall}
+      />
+
+      <WealthCompassModal
+        isOpen={compassModalOpen}
+        wealthGoal={wealthGoal}
+        policy={effectivePolicy}
+        partnerAUid={partnerIdentity.p1Uid}
+        partnerBUid={partnerIdentity.p2Uid}
+        partnerAName={partnerIdentity.partnerAName}
+        partnerBName={partnerIdentity.partnerBName}
+        onClose={() => setCompassModalOpen(false)}
+        onSaveCompass={handleSaveWealthCompass}
+      />
+
+      {/* CLEAN DEPOSIT MODAL */}
+      {depositModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div
+            ref={depositDialogRef}
             role="dialog"
             aria-modal="true"
-            aria-labelledby="goals-action-modal-title"
-            className="w-full max-w-lg rounded-3xl border border-[#383D47] bg-[#26292E] text-[#F4F5F7] p-6 space-y-5 max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="goals-action-modal-title" className="text-base font-extrabold font-display">
-                {actionTab === 'move'
-                  ? 'Registrar Aporte ou Resgate'
-                  : editingGoalId
-                  ? 'Editar Objetivo'
-                  : 'Novo Objetivo nos 3 Pilares'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActionModalOpen(false)}
-                aria-label="Fechar modal"
-                className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setActionTab('move')}
-                className={`min-h-[40px] rounded-xl text-xs font-bold border cursor-pointer ${
-                  actionTab === 'move'
-                    ? 'bg-[#56F09A] text-[#1E2024] border-[#56F09A]'
-                    : 'bg-[#2F333A] text-[#9CA3AF] border-[#383D47]'
-                }`}
-              >
-                Aportar / Resgatar
-              </button>
-              <button
-                type="button"
-                onClick={() => setActionTab('goal')}
-                className={`min-h-[40px] rounded-xl text-xs font-bold border cursor-pointer ${
-                  actionTab === 'goal'
-                    ? 'bg-[#56F09A] text-[#1E2024] border-[#56F09A]'
-                    : 'bg-[#2F333A] text-[#9CA3AF] border-[#383D47]'
-                }`}
-              >
-                {editingGoalId ? 'Editar Meta' : 'Nova Meta'}
-              </button>
-            </div>
-
-            {actionTab === 'move' ? (
-              <form onSubmit={(e) => void handleSubmitMove(e)} className="space-y-4">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoveMode('deposit');
-                      setConfirmBelowFloor(false);
-                    }}
-                    className={`min-h-[40px] rounded-xl text-xs font-bold border cursor-pointer ${
-                      moveMode === 'deposit'
-                        ? 'bg-[#56F09A]/20 text-[#56F09A] border-[#56F09A]/50'
-                        : 'bg-[#2F333A] text-[#9CA3AF] border-[#383D47]'
-                    }`}
-                  >
-                    Aportar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMoveMode('withdraw')}
-                    className={`min-h-[40px] rounded-xl text-xs font-bold border cursor-pointer ${
-                      moveMode === 'withdraw'
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
-                        : 'bg-[#2F333A] text-[#9CA3AF] border-[#383D47]'
-                    }`}
-                  >
-                    Resgatar
-                  </button>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="move-goal-select" className="text-xs font-bold text-[#9CA3AF] block">
-                    Objetivo / Pote
-                  </label>
-                  <select
-                    id="move-goal-select"
-                    value={moveGoalId}
-                    onChange={(e) => {
-                      setMoveGoalId(e.target.value);
-                      setConfirmBelowFloor(false);
-                    }}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-semibold text-[#F4F5F7]"
-                  >
-                    {selectableGoals.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.title} ({formatCurrency(g.currentAmount)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="move-amount-input" className="text-xs font-bold text-[#9CA3AF] block">
-                    Valor (R$)
-                  </label>
-                  <input
-                    id="move-amount-input"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={moveAmountStr}
-                    onChange={(e) => setMoveAmountStr(e.target.value)}
-                    placeholder="500,00"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-base font-bold tabular-nums text-[#F4F5F7]"
-                  />
-                </div>
-
-                {moveMode === 'deposit' ? (
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="move-source-select"
-                      className="text-xs font-bold text-[#9CA3AF] block"
-                    >
-                      Origem do Aporte
-                    </label>
-                    <select
-                      id="move-source-select"
-                      value={moveSource}
-                      onChange={(e) =>
-                        setMoveSource(e.target.value as GoalContribution['source'])
-                      }
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-medium text-[#F4F5F7]"
-                    >
-                      <option value="mandatory_10_percent">10% da Renda</option>
-                      <option value="cycle_surplus">Sobra do Mês</option>
-                      <option value="partner_allowance_sweep">Aporte Extra</option>
-                    </select>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="move-destination-select"
-                        className="text-xs font-bold text-[#9CA3AF] block"
-                      >
-                        Destino do Resgate
-                      </label>
-                      <select
-                        id="move-destination-select"
-                        value={moveDestination}
-                        onChange={(e) =>
-                          setMoveDestination(e.target.value as GoalRedemptionDestination)
-                        }
-                        className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-medium text-[#F4F5F7]"
-                      >
-                        <option value="cash_emergency">Conta Corrente / Emergência</option>
-                        <option value="dream_purchase">Concluir Compra de Sonho</option>
-                        <option value="wealth_redemption">Resgate Patrimonial</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="move-reason-input"
-                        className="text-xs font-bold text-[#9CA3AF] block"
-                      >
-                        Motivo do Resgate
-                      </label>
-                      <input
-                        id="move-reason-input"
-                        type="text"
-                        value={moveReason}
-                        onChange={(e) => setMoveReason(e.target.value)}
-                        placeholder="Ex: Compra de passagens, reparo urgente..."
-                        className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-medium text-[#F4F5F7]"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {iofPreview?.hasIofWarning && (
-                  <div className="p-3 rounded-xl bg-amber-400/15 border border-amber-400/40 text-xs text-amber-200 flex items-start gap-2">
-                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
-                    <div>
-                      <p className="font-bold">Alerta de IOF (&lt; 30 dias)</p>
-                      <p className="text-[11px] mt-0.5 tabular-nums">
-                        {formatCurrency(iofPreview.amountSubjectToIof, true)} de aportes recentes
-                        sujeitos a ~{iofPreview.estimatedIofRatePct.toFixed(0)}% de IOF sobre o
-                        rendimento (~{formatCurrency(iofPreview.estimatedIofFee, true)}). Isento após{' '}
-                        {iofPreview.daysUntilNextIofFree} dia(s)
-                        {iofPreview.nextIofFreeDateISO
-                          ? ` (${iofPreview.nextIofFreeDateISO})`
-                          : ''}
-                        .
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {willBreachShieldFloor && (
-                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={confirmBelowFloor}
-                      onChange={(e) => setConfirmBelowFloor(e.target.checked)}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      Confirmo que este resgate é uma emergência e reduzirá o Escudo abaixo do
-                      Chão Intocável de {effectiveShieldHealth.shieldFloorMonths} meses (
-                      {formatCurrency(effectiveShieldHealth.shieldFloorAmount)}).
-                    </span>
-                  </label>
-                )}
-
-                {feedbackError && (
-                  <p role="alert" className="text-xs font-semibold text-rose-300">
-                    {feedbackError}
-                  </p>
-                )}
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActionModalOpen(false)}
-                    className="min-h-[44px] px-4 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-bold text-[#F4F5F7] cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busyAction}
-                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#56F09A] text-[#1E2024] text-xs font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    {busyAction
-                      ? 'Salvando...'
-                      : moveMode === 'deposit'
-                      ? 'Confirmar Aporte'
-                      : 'Confirmar Resgate'}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={(e) => void handleSubmitGoalForm(e)} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="goal-title-input" className="text-xs font-bold text-[#9CA3AF] block">
-                    Nome do Objetivo
-                  </label>
-                  <input
-                    id="goal-title-input"
-                    type="text"
-                    value={goalTitle}
-                    onChange={(e) => setGoalTitle(e.target.value)}
-                    placeholder="Ex: Viagem Europa, Troca do Carro, Entrada Imóvel..."
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-semibold text-[#F4F5F7]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="goal-pillar-select"
-                      className="text-xs font-bold text-[#9CA3AF] block"
-                    >
-                      Pilar
-                    </label>
-                    <select
-                      id="goal-pillar-select"
-                      value={goalPillar}
-                      onChange={(e) => setGoalPillar(e.target.value as GoalPillar)}
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-semibold text-[#F4F5F7]"
-                    >
-                      <option value="dreams">Sonhos &amp; Bens</option>
-                      <option value="wealth">Patrimônio &amp; Liberdade</option>
-                      <option value="shield">Escudo de Segurança</option>
-                    </select>
-                  </div>
-
-                  {goalPillar === 'dreams' && (
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="goal-layer-select"
-                        className="text-xs font-bold text-[#9CA3AF] block"
-                      >
-                        Camada de Liquidez
-                      </label>
-                      <select
-                        id="goal-layer-select"
-                        value={goalLiquidityLayer}
-                        onChange={(e) =>
-                          setGoalLiquidityLayer(e.target.value as DreamLiquidityLayer)
-                        }
-                        className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-semibold text-[#F4F5F7]"
-                      >
-                        <option value="short_term_d0">Curto Prazo (D+0 · até 2 anos)</option>
-                        <option value="medium_term_fixed">Médio Prazo (IPCA / LCI · 2–5 anos)</option>
-                      </select>
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="goal-target-input"
-                      className="text-xs font-bold text-[#9CA3AF] block"
-                    >
-                      Meta Alvo (R$)
-                    </label>
-                    <input
-                      id="goal-target-input"
-                      type="number"
-                      min="1"
-                      step="100"
-                      value={goalTargetStr}
-                      onChange={(e) => setGoalTargetStr(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-bold tabular-nums text-[#F4F5F7]"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="goal-current-input"
-                      className="text-xs font-bold text-[#9CA3AF] block"
-                    >
-                      Saldo Atual (R$)
-                    </label>
-                    <input
-                      id="goal-current-input"
-                      type="number"
-                      min="0"
-                      step="100"
-                      value={goalCurrentStr}
-                      onChange={(e) => setGoalCurrentStr(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-bold tabular-nums text-[#F4F5F7]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="goal-weight-input"
-                      className="text-xs font-bold text-[#9CA3AF] block"
-                    >
-                      Peso no Rateio
-                    </label>
-                    <input
-                      id="goal-weight-input"
-                      type="number"
-                      min="0"
-                      max="1000"
-                      value={goalWeightStr}
-                      onChange={(e) => setGoalWeightStr(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-bold tabular-nums text-[#F4F5F7]"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="goal-deadline-input"
-                      className="text-xs font-bold text-[#9CA3AF] block"
-                    >
-                      Prazo Opcional
-                    </label>
-                    <div className="relative">
-                      <Calendar className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-3.5 pointer-events-none" />
-                      <input
-                        id="goal-deadline-input"
-                        type="date"
-                        value={goalDeadline}
-                        onChange={(e) => setGoalDeadline(e.target.value)}
-                        className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-semibold text-[#F4F5F7]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {goalPillar === 'dreams' && (
-                  <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#1E2024] border border-[#383D47] text-xs text-[#F4F5F7] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={goalAdjustIpca}
-                      onChange={(e) => setGoalAdjustIpca(e.target.checked)}
-                    />
-                    <span>Corrigir meta pelo IPCA estimado (+4,5% a.a.) na linha do tempo</span>
-                  </label>
-                )}
-
-                {feedbackError && (
-                  <p role="alert" className="text-xs font-semibold text-rose-300">
-                    {feedbackError}
-                  </p>
-                )}
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActionModalOpen(false)}
-                    className="min-h-[44px] px-4 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-bold text-[#F4F5F7] cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busyAction}
-                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#56F09A] text-[#1E2024] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Target className="w-4 h-4" />
-                    <span>
-                      {busyAction ? 'Salvando...' : editingGoalId ? 'Salvar Alterações' : 'Criar Meta'}
-                    </span>
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* INTERNAL PILLAR TRANSFER MODAL */}
-      {transferModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="transfer-pillars-title"
+            aria-labelledby="deposit-modal-title"
             className="w-full max-w-md rounded-3xl border border-[#383D47] bg-[#26292E] text-[#F4F5F7] p-6 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ArrowLeftRight className="w-4 h-4 text-[#7182E3]" />
-                <h2 id="transfer-pillars-title" className="text-base font-extrabold font-display">
-                  Remanejar Entre Potes
-                </h2>
-              </div>
+              <h2 id="deposit-modal-title" className="text-base font-extrabold font-display">
+                Registrar Aporte nos 3 Potes
+              </h2>
               <button
                 type="button"
-                onClick={() => setTransferModalOpen(false)}
-                aria-label="Fechar modal de remanejamento"
+                onClick={() => setDepositModalOpen(false)}
+                aria-label="Fechar modal de aporte"
                 className="w-9 h-9 rounded-xl bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleSubmitTransfer(e)} className="space-y-4">
+            <form onSubmit={(e) => void handleSubmitDeposit(e)} className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="transfer-from" className="text-xs font-bold text-[#9CA3AF] block">
-                  Origem
+                <label htmlFor="deposit-goal-select" className="text-xs font-bold text-[#9CA3AF] block">
+                  Cofre / Meta de Destino
                 </label>
                 <select
-                  id="transfer-from"
-                  value={transferFromId}
-                  onChange={(e) => setTransferFromId(e.target.value)}
+                  id="deposit-goal-select"
+                  value={depositGoalId}
+                  onChange={(e) => setDepositGoalId(e.target.value)}
                   className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-semibold text-[#F4F5F7]"
                 >
-                  {effectiveGoals.map((g) => (
+                  {selectableGoals.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.title} ({formatCurrency(g.currentAmount)})
                     </option>
@@ -1495,77 +1178,50 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="transfer-to" className="text-xs font-bold text-[#9CA3AF] block">
-                  Destino
-                </label>
-                <select
-                  id="transfer-to"
-                  value={transferToId}
-                  onChange={(e) => setTransferToId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-semibold text-[#F4F5F7]"
-                >
-                  {effectiveGoals.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.title} ({formatCurrency(g.currentAmount)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="transfer-amount" className="text-xs font-bold text-[#9CA3AF] block">
-                  Valor a Remanejar (R$)
+                <label htmlFor="deposit-amount-input" className="text-xs font-bold text-[#9CA3AF] block">
+                  Valor (R$)
                 </label>
                 <input
-                  id="transfer-amount"
+                  id="deposit-amount-input"
                   type="number"
                   min="0.01"
                   step="0.01"
-                  value={transferAmountStr}
-                  onChange={(e) => setTransferAmountStr(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-base font-bold tabular-nums text-[#F4F5F7]"
+                  autoFocus
+                  value={depositAmountStr}
+                  onChange={(e) => setDepositAmountStr(e.target.value)}
+                  placeholder="500,00"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-base font-bold tabular-nums text-[#F4F5F7]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="transfer-reason" className="text-xs font-bold text-[#9CA3AF] block">
-                  Motivo (Opcional)
+                <label htmlFor="deposit-source-select" className="text-xs font-bold text-[#9CA3AF] block">
+                  Origem do Aporte
                 </label>
-                <input
-                  id="transfer-reason"
-                  type="text"
-                  value={transferReason}
-                  onChange={(e) => setTransferReason(e.target.value)}
-                  placeholder="Ex: Mover gordura acima de 4m para Sonho #1"
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-medium text-[#F4F5F7]"
-                />
+                <select
+                  id="deposit-source-select"
+                  value={depositSource}
+                  onChange={(e) =>
+                    setDepositSource(e.target.value as GoalContribution['source'])
+                  }
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-medium text-[#F4F5F7]"
+                >
+                  <option value="mandatory_10_percent">10% da Renda</option>
+                  <option value="cycle_surplus">Sobra do Mês</option>
+                  <option value="partner_allowance_sweep">Aporte Extra</option>
+                </select>
               </div>
 
-              {transferBreachesFloor && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={transferConfirmBelowFloor}
-                    onChange={(e) => setTransferConfirmBelowFloor(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    Confirmo que este remanejamento reduz o Escudo abaixo do Chão Intocável de{' '}
-                    {effectiveShieldHealth.shieldFloorMonths} meses.
-                  </span>
-                </label>
-              )}
-
-              {feedbackError && (
+              {depositError && (
                 <p role="alert" className="text-xs font-semibold text-rose-300">
-                  {feedbackError}
+                  {depositError}
                 </p>
               )}
 
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setTransferModalOpen(false)}
+                  onClick={() => setDepositModalOpen(false)}
                   className="min-h-[44px] px-4 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-bold text-[#F4F5F7] cursor-pointer"
                 >
                   Cancelar
@@ -1575,7 +1231,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                   disabled={busyAction}
                   className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#56F09A] text-[#1E2024] text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  {busyAction ? 'Transferindo...' : 'Confirmar Remanejamento'}
+                  {busyAction ? 'Salvando...' : 'Confirmar Aporte'}
                 </button>
               </div>
             </form>
@@ -1587,6 +1243,7 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
       {editingContrib && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div
+            ref={editContribDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="edit-contrib-modal-title"
