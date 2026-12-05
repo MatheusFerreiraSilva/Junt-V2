@@ -9,6 +9,7 @@ import type {
   CareerCostCategory,
   CreditCardConfig,
   DreamDistributionMode,
+  DreamLiquidityLayer,
   EqualizationTransfer,
   Goal,
   GoalContribution,
@@ -36,6 +37,7 @@ import type {
   SharedRuleProposal,
   SharedRuleProposalStatus,
   TransactionBucket,
+  WealthAssetClassTarget,
   YieldRoutingStrategy,
 } from '../types/finance';
 import {
@@ -49,10 +51,12 @@ import {
   executeGoalRedemption,
   executeInternalPillarTransfer,
   recordInvestmentMarkToMarket,
+  recordPotMarkToMarket,
   recordUnifiedPotMarkToMarket,
   type ExecuteGoalRedemptionResult,
   type ExecuteInternalPillarTransferResult,
   type MarkToMarketResult,
+  type PotMarkToMarketResult,
   type ShieldHealthResult,
   type ShieldMetricsResult,
   type UnifiedPotMarkToMarketResult,
@@ -1017,8 +1021,14 @@ const VALID_YIELD_ROUTING_STRATEGIES = new Set<YieldRoutingStrategy>([
 ]);
 
 const VALID_POT_MODES = new Set<InvestmentPotMode>([
+  'three_real_pots',
   'unified_daily_liquidity',
   'multi_vehicle',
+]);
+
+const VALID_DREAM_LAYERS = new Set<DreamLiquidityLayer>([
+  'short_term_d0',
+  'medium_term_fixed',
 ]);
 
 export function normalizeInvestmentPolicy(
@@ -1041,7 +1051,7 @@ export function normalizeInvestmentPolicy(
     : 'accelerate_dreams';
   const potMode: InvestmentPotMode = VALID_POT_MODES.has(r.potMode as InvestmentPotMode)
     ? (r.potMode as InvestmentPotMode)
-    : 'unified_daily_liquidity';
+    : 'three_real_pots';
 
   let customRatios: InvestmentAllocationPolicy['customRatios'] = null;
   if (r.customRatios && typeof r.customRatios === 'object' && !Array.isArray(r.customRatios)) {
@@ -1051,6 +1061,72 @@ export function normalizeInvestmentPolicy(
       dreams: clampRate(Number(cr.dreams) || 0),
       wealth: clampRate(Number(cr.wealth) || 0),
     };
+  }
+
+  let costExpansionSplit: InvestmentAllocationPolicy['costExpansionSplit'] = null;
+  if (
+    r.costExpansionSplit &&
+    typeof r.costExpansionSplit === 'object' &&
+    !Array.isArray(r.costExpansionSplit)
+  ) {
+    const ce = r.costExpansionSplit as Record<string, unknown>;
+    costExpansionSplit = {
+      shield: clampRate(Number(ce.shield) || 0),
+      dreams: clampRate(Number(ce.dreams) || 0),
+      wealth: clampRate(Number(ce.wealth) || 0),
+    };
+  }
+
+  let expectedAnnualNetYieldPct: InvestmentAllocationPolicy['expectedAnnualNetYieldPct'] = null;
+  if (
+    r.expectedAnnualNetYieldPct &&
+    typeof r.expectedAnnualNetYieldPct === 'object' &&
+    !Array.isArray(r.expectedAnnualNetYieldPct)
+  ) {
+    const ey = r.expectedAnnualNetYieldPct as Record<string, unknown>;
+    const clampPct = (val: unknown, fallback: number) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(0, Math.min(100, Number(n.toFixed(2)))) : fallback;
+    };
+    expectedAnnualNetYieldPct = {
+      shield: clampPct(ey.shield, 10.5),
+      dreams: clampPct(ey.dreams, 10.5),
+      wealth: clampPct(ey.wealth, 11.5),
+    };
+  }
+
+  let wealthCpfSplitTarget: InvestmentAllocationPolicy['wealthCpfSplitTarget'] = null;
+  if (
+    r.wealthCpfSplitTarget &&
+    typeof r.wealthCpfSplitTarget === 'object' &&
+    !Array.isArray(r.wealthCpfSplitTarget)
+  ) {
+    const wc = r.wealthCpfSplitTarget as Record<string, unknown>;
+    const a = Number(wc.partnerAPct);
+    const b = Number(wc.partnerBPct);
+    wealthCpfSplitTarget = {
+      partnerAPct: Number.isFinite(a) ? Math.max(0, Math.min(100, Number(a.toFixed(2)))) : 50,
+      partnerBPct: Number.isFinite(b) ? Math.max(0, Math.min(100, Number(b.toFixed(2)))) : 50,
+    };
+  }
+
+  let wealthAssetClasses: WealthAssetClassTarget[] | null = null;
+  if (Array.isArray(r.wealthAssetClasses)) {
+    wealthAssetClasses = r.wealthAssetClasses
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .slice(0, 20)
+      .map((item) => ({
+        assetClass:
+          typeof item.assetClass === 'string' && item.assetClass.trim()
+            ? item.assetClass.trim().slice(0, 80)
+            : 'Classe',
+        targetPct: Number.isFinite(Number(item.targetPct))
+          ? Math.max(0, Math.min(100, Number(Number(item.targetPct).toFixed(2))))
+          : 0,
+        currentPct: Number.isFinite(Number(item.currentPct))
+          ? Math.max(0, Math.min(100, Number(Number(item.currentPct).toFixed(2))))
+          : 0,
+      }));
   }
 
   return {
@@ -1079,6 +1155,10 @@ export function normalizeInvestmentPolicy(
         ? r.temporaryFocusReason.trim().slice(0, 300)
         : null,
     ...(customRatios !== null ? { customRatios } : {}),
+    ...(costExpansionSplit !== null ? { costExpansionSplit } : {}),
+    ...(expectedAnnualNetYieldPct !== null ? { expectedAnnualNetYieldPct } : {}),
+    ...(wealthCpfSplitTarget !== null ? { wealthCpfSplitTarget } : {}),
+    ...(wealthAssetClasses !== null ? { wealthAssetClasses } : {}),
     updatedAt:
       typeof r.updatedAt === 'string' && r.updatedAt.trim()
         ? r.updatedAt.trim().slice(0, 64)
@@ -1104,6 +1184,24 @@ export function normalizeGoalV24(raw: unknown, id?: string): Goal {
     typeof r.totalYieldEarned === 'number' && Number.isFinite(r.totalYieldEarned)
       ? roundMoney(r.totalYieldEarned)
       : roundMoney(currentAmount - principal);
+
+  let custodyByPartner: Record<string, number> | null | undefined;
+  if (r.custodyByPartner === null) {
+    custodyByPartner = null;
+  } else if (
+    r.custodyByPartner &&
+    typeof r.custodyByPartner === 'object' &&
+    !Array.isArray(r.custodyByPartner)
+  ) {
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(r.custodyByPartner as Record<string, unknown>).slice(0, 4)) {
+      const cleanKey = k.trim().slice(0, 128);
+      if (cleanKey && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        cleaned[cleanKey] = roundMoney(v);
+      }
+    }
+    custodyByPartner = cleaned;
+  }
 
   return {
     ...(resolvedId ? { id: resolvedId } : {}),
@@ -1133,6 +1231,23 @@ export function normalizeGoalV24(raw: unknown, id?: string): Goal {
               : null,
         }
       : {}),
+    ...(r.dreamLiquidityLayer !== undefined
+      ? {
+          dreamLiquidityLayer: VALID_DREAM_LAYERS.has(r.dreamLiquidityLayer as DreamLiquidityLayer)
+            ? (r.dreamLiquidityLayer as DreamLiquidityLayer)
+            : null,
+        }
+      : {}),
+    ...(typeof r.adjustForIpca === 'boolean' ? { adjustForIpca: r.adjustForIpca } : {}),
+    ...(r.annualIpcaRatePct !== undefined
+      ? {
+          annualIpcaRatePct:
+            typeof r.annualIpcaRatePct === 'number' && Number.isFinite(r.annualIpcaRatePct)
+              ? Math.max(0, Math.min(100, Number(r.annualIpcaRatePct.toFixed(2))))
+              : null,
+        }
+      : {}),
+    ...(custodyByPartner !== undefined ? { custodyByPartner } : {}),
   };
 }
 
@@ -1238,6 +1353,16 @@ function serializeGoalDocRecord(goal: Goal): Record<string, unknown> {
     ...(goal.priorityOrder !== undefined ? { priorityOrder: goal.priorityOrder } : {}),
     ...(goal.lastMarkToMarketAt !== undefined
       ? { lastMarkToMarketAt: goal.lastMarkToMarketAt ?? null }
+      : {}),
+    ...(goal.dreamLiquidityLayer !== undefined
+      ? { dreamLiquidityLayer: goal.dreamLiquidityLayer ?? null }
+      : {}),
+    ...(typeof goal.adjustForIpca === 'boolean' ? { adjustForIpca: goal.adjustForIpca } : {}),
+    ...(goal.annualIpcaRatePct !== undefined
+      ? { annualIpcaRatePct: goal.annualIpcaRatePct ?? null }
+      : {}),
+    ...(goal.custodyByPartner !== undefined
+      ? { custodyByPartner: goal.custodyByPartner ?? null }
       : {}),
   };
 }
@@ -1467,7 +1592,7 @@ export async function saveInvestmentAllocationPolicy(params: {
     mode: 'auto_shield_phases',
     dreamDistributionMode: 'sequential_priority',
     yieldRoutingStrategy: 'accelerate_dreams',
-    potMode: 'unified_daily_liquidity',
+    potMode: 'three_real_pots',
     updatedAt: new Date().toISOString(),
   };
   const nextRecovery =
@@ -1529,6 +1654,41 @@ export async function recordUnifiedPotMarkToMarketPersistence(params: {
   const result = recordUnifiedPotMarkToMarket(
     params.goals,
     params.newConsolidatedMarketBalance,
+    params.shieldHealth,
+    params.policy,
+    params.date
+  );
+
+  const writtenPaths: string[] = [];
+  for (const g of result.updatedGoals) {
+    if (!g.id) continue;
+    const goalPath = `households/${hid}/goals/${g.id}`;
+    await writer.setDocData(goalPath, serializeGoalDocRecord(g));
+    writtenPaths.push(goalPath);
+  }
+
+  return {
+    ...result,
+    writtenPaths,
+  };
+}
+
+export async function recordSinglePotMarkToMarket(params: {
+  householdId: string;
+  goals: Goal[];
+  targetPot: GoalPillar;
+  newMarketBalance: number;
+  shieldHealth: ShieldHealthResult;
+  policy?: Partial<InvestmentAllocationPolicy> | null;
+  date?: string;
+  writer?: PersistenceWriter;
+}): Promise<PotMarkToMarketResult & { writtenPaths: string[] }> {
+  const writer = params.writer ?? createFirestoreWriter();
+  const hid = params.householdId.trim();
+  const result = recordPotMarkToMarket(
+    params.goals,
+    params.targetPot,
+    params.newMarketBalance,
     params.shieldHealth,
     params.policy,
     params.date

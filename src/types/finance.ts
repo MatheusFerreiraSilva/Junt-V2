@@ -337,13 +337,30 @@ export type GoalPillar = 'shield' | 'dreams' | 'wealth';
 export type ShieldPhase =
   | 'emergency_floor_building'
   | 'shield_building'
-  | 'shield_complete_wealth_focus';
+  | 'shield_complete_wealth_focus'
+  | 'phase_a_building_floor'
+  | 'phase_b_growing_to_tank'
+  | 'phase_c_full_tank'
+  | 'emergency_recovery'
+  | 'cost_expansion_rebalance'
+  | 'temporary_focus';
 
 export type DreamDistributionMode = 'sequential_priority' | 'weighted';
 
 export type YieldRoutingStrategy = 'accelerate_dreams' | 'shield_first' | 'proportional';
 
-export type InvestmentPotMode = 'unified_daily_liquidity' | 'multi_vehicle';
+export type InvestmentPotMode =
+  | 'three_real_pots'
+  | 'unified_daily_liquidity'
+  | 'multi_vehicle';
+
+export type DreamLiquidityLayer = 'short_term_d0' | 'medium_term_fixed';
+
+export interface WealthAssetClassTarget {
+  assetClass: string;
+  targetPct: number;
+  currentPct: number;
+}
 
 export type InvestmentPolicyMode =
   | 'auto_shield_phases'
@@ -364,6 +381,21 @@ export interface InvestmentAllocationPolicy {
     dreams: number;
     wealth: number;
   } | null;
+  costExpansionSplit?: {
+    shield: number;
+    dreams: number;
+    wealth: number;
+  } | null;
+  expectedAnnualNetYieldPct?: {
+    shield: number;
+    dreams: number;
+    wealth: number;
+  } | null;
+  wealthCpfSplitTarget?: {
+    partnerAPct: number;
+    partnerBPct: number;
+  } | null;
+  wealthAssetClasses?: WealthAssetClassTarget[] | null;
   updatedAt: string;
 }
 
@@ -376,6 +408,119 @@ export interface UnifiedInvestmentPotSummary {
   wealthSliceBalance: number;
   activeYieldBeneficiaryLabel: string;
   lastMarkToMarketAt?: string | null;
+}
+
+export interface PotMetricsSummary {
+  potType: GoalPillar;
+  title: string;
+  recommendedInstrument: string;
+  marketBalance: number;
+  principalContributed: number;
+  yieldEarned: number;
+  yieldSharePct: number;
+  lastMarkToMarketAt: string | null;
+  goalIds: string[];
+}
+
+export interface ThreePotsSummary {
+  shieldPot: PotMetricsSummary;
+  dreamsPot: PotMetricsSummary;
+  wealthPot: PotMetricsSummary;
+  totalPortfolio: {
+    marketBalance: number;
+    principalContributed: number;
+    yieldEarned: number;
+    yieldSharePct: number;
+    activeYieldAcceleratorTargetLabel: string;
+  };
+  postTankSurplusFatAvailable: number;
+  postTankMonthlyYieldSurplus: number;
+}
+
+export interface TimelineEtaMilestone {
+  targetAmount: number;
+  monthsRemaining: number | null;
+  estimatedDateISO: string | null;
+  isAlreadyReached: boolean;
+}
+
+export interface DreamTimelineEtaItem {
+  goalId: string;
+  title: string;
+  targetAmount: number;
+  ipcaAdjustedTargetAmount: number;
+  currentAmount: number;
+  monthsRemaining: number | null;
+  estimatedDateISO: string | null;
+  monthsRemainingWithoutAccelerator: number | null;
+  acceleratedMonthsSaved: number;
+  isAlreadyReached: boolean;
+  dreamLiquidityLayer: DreamLiquidityLayer;
+}
+
+export interface InvestmentTimelineETA {
+  monthlyInvestableUsed: number;
+  annualNetYieldPctUsed: {
+    shield: number;
+    dreams: number;
+    wealth: number;
+  };
+  floor4mEta: TimelineEtaMilestone;
+  fullTank10mEta: TimelineEtaMilestone;
+  dreamsEta: DreamTimelineEtaItem[];
+  wealthFreedomEta?: TimelineEtaMilestone | null;
+}
+
+export interface IOFWithdrawalGuardResult {
+  requestedAmount: number;
+  iofFreeAvailableNow: number;
+  amountSubjectToIof: number;
+  estimatedIofRatePct: number;
+  estimatedIofFee: number;
+  nextIofFreeDateISO: string | null;
+  daysUntilNextIofFree: number;
+  hasIofWarning: boolean;
+}
+
+export interface WindfallRoutingOption {
+  optionId: 'triphasic_pilot' | 'boost_dream_1' | 'wealth_compounding';
+  title: string;
+  description: string;
+  windfallAmount: number;
+  allocations: Array<{
+    goalId: string;
+    title: string;
+    pillar: GoalPillar;
+    amount: number;
+  }>;
+  projected30yWealthValue: number;
+  monthsSavedOnTopDream: number;
+  newShieldCoverageMonths: number;
+}
+
+export interface WealthCpfRebalanceCompass {
+  totalWealthBalance: number;
+  partnerAUid: string;
+  partnerBUid: string;
+  partnerAName: string;
+  partnerBName: string;
+  partnerACurrentBalance: number;
+  partnerBCurrentBalance: number;
+  partnerACurrentPct: number;
+  partnerBCurrentPct: number;
+  targetPartnerAPct: number;
+  targetPartnerBPct: number;
+  recommendedNextDepositPartnerUid: string;
+  recommendedNextDepositPartnerName: string;
+  imbalanceAmount: number;
+  assetClassDrift: Array<{
+    assetClass: string;
+    targetPct: number;
+    currentPct: number;
+    deltaPct: number;
+    action: 'buy_next' | 'hold' | 'balanced';
+  }>;
+  recommendedNextAssetClass: string | null;
 }
 
 export interface Goal {
@@ -391,6 +536,10 @@ export interface Goal {
   totalYieldEarned?: number;
   priorityOrder?: number;
   lastMarkToMarketAt?: string | null;
+  dreamLiquidityLayer?: DreamLiquidityLayer | null;
+  adjustForIpca?: boolean;
+  annualIpcaRatePct?: number | null;
+  custodyByPartner?: Record<string, number> | null;
 }
 
 export type GoalContributionSource =

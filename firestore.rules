@@ -57,12 +57,13 @@ service cloud.firestore {
           'mode', 'temporaryFocusGoalId', 'temporaryFocusRatio',
           'temporaryFocusReason', 'dreamDistributionMode',
           'yieldRoutingStrategy', 'potMode', 'potInstitutionLabel',
-          'customRatios', 'updatedAt'
+          'customRatios', 'costExpansionSplit', 'expectedAnnualNetYieldPct',
+          'wealthCpfSplitTarget', 'wealthAssetClasses', 'updatedAt'
         ])
         && policy.mode in ['auto_shield_phases', 'temporary_focus', 'emergency_recovery']
         && policy.dreamDistributionMode in ['sequential_priority', 'weighted']
         && (!('yieldRoutingStrategy' in policy) || policy.yieldRoutingStrategy == null || policy.yieldRoutingStrategy in ['accelerate_dreams', 'shield_first', 'proportional'])
-        && (!('potMode' in policy) || policy.potMode == null || policy.potMode in ['unified_daily_liquidity', 'multi_vehicle'])
+        && (!('potMode' in policy) || policy.potMode == null || policy.potMode in ['three_real_pots', 'unified_daily_liquidity', 'multi_vehicle'])
         && (!('potInstitutionLabel' in policy) || policy.potInstitutionLabel == null || (policy.potInstitutionLabel is string && policy.potInstitutionLabel.size() <= 120))
         && (!('temporaryFocusGoalId' in policy) || policy.temporaryFocusGoalId == null || isValidId(policy.temporaryFocusGoalId))
         && (!('temporaryFocusRatio' in policy) || policy.temporaryFocusRatio == null || isRate(policy.temporaryFocusRatio))
@@ -74,6 +75,32 @@ service cloud.firestore {
           && isRate(policy.customRatios.shield)
           && isRate(policy.customRatios.dreams)
           && isRate(policy.customRatios.wealth)
+        ))
+        && (!('costExpansionSplit' in policy) || policy.costExpansionSplit == null || (
+          policy.costExpansionSplit is map
+          && policy.costExpansionSplit.keys().hasAll(['shield', 'dreams', 'wealth'])
+          && policy.costExpansionSplit.keys().hasOnly(['shield', 'dreams', 'wealth'])
+          && isRate(policy.costExpansionSplit.shield)
+          && isRate(policy.costExpansionSplit.dreams)
+          && isRate(policy.costExpansionSplit.wealth)
+        ))
+        && (!('expectedAnnualNetYieldPct' in policy) || policy.expectedAnnualNetYieldPct == null || (
+          policy.expectedAnnualNetYieldPct is map
+          && policy.expectedAnnualNetYieldPct.keys().hasAll(['shield', 'dreams', 'wealth'])
+          && policy.expectedAnnualNetYieldPct.keys().hasOnly(['shield', 'dreams', 'wealth'])
+          && policy.expectedAnnualNetYieldPct.shield is number && policy.expectedAnnualNetYieldPct.shield >= 0 && policy.expectedAnnualNetYieldPct.shield <= 100
+          && policy.expectedAnnualNetYieldPct.dreams is number && policy.expectedAnnualNetYieldPct.dreams >= 0 && policy.expectedAnnualNetYieldPct.dreams <= 100
+          && policy.expectedAnnualNetYieldPct.wealth is number && policy.expectedAnnualNetYieldPct.wealth >= 0 && policy.expectedAnnualNetYieldPct.wealth <= 100
+        ))
+        && (!('wealthCpfSplitTarget' in policy) || policy.wealthCpfSplitTarget == null || (
+          policy.wealthCpfSplitTarget is map
+          && policy.wealthCpfSplitTarget.keys().hasAll(['partnerAPct', 'partnerBPct'])
+          && policy.wealthCpfSplitTarget.keys().hasOnly(['partnerAPct', 'partnerBPct'])
+          && policy.wealthCpfSplitTarget.partnerAPct is number && policy.wealthCpfSplitTarget.partnerAPct >= 0 && policy.wealthCpfSplitTarget.partnerAPct <= 100
+          && policy.wealthCpfSplitTarget.partnerBPct is number && policy.wealthCpfSplitTarget.partnerBPct >= 0 && policy.wealthCpfSplitTarget.partnerBPct <= 100
+        ))
+        && (!('wealthAssetClasses' in policy) || policy.wealthAssetClasses == null || (
+          policy.wealthAssetClasses is list && policy.wealthAssetClasses.size() <= 20
         ))
         && policy.updatedAt is string && policy.updatedAt.size() > 0 && policy.updatedAt.size() <= 64;
     }
@@ -288,7 +315,8 @@ service cloud.firestore {
         && data.keys().hasAll(['title', 'pillar', 'targetAmount', 'currentAmount', 'autoAllocateWeight'])
         && data.keys().hasOnly([
           'title', 'pillar', 'targetAmount', 'currentAmount', 'deadline', 'autoAllocateWeight',
-          'isSystemVault', 'totalPrincipalContributed', 'totalYieldEarned', 'priorityOrder', 'lastMarkToMarketAt'
+          'isSystemVault', 'totalPrincipalContributed', 'totalYieldEarned', 'priorityOrder', 'lastMarkToMarketAt',
+          'dreamLiquidityLayer', 'adjustForIpca', 'annualIpcaRatePct', 'custodyByPartner'
         ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 160
         && data.pillar in ['shield', 'dreams', 'wealth']
@@ -300,7 +328,11 @@ service cloud.firestore {
         && (!('totalPrincipalContributed' in data) || data.totalPrincipalContributed == null || isNonNegativeMoney(data.totalPrincipalContributed))
         && (!('totalYieldEarned' in data) || data.totalYieldEarned == null || isSignedMoney(data.totalYieldEarned))
         && (!('priorityOrder' in data) || data.priorityOrder == null || (data.priorityOrder is number && data.priorityOrder >= 0 && data.priorityOrder <= 10000))
-        && (!('lastMarkToMarketAt' in data) || data.lastMarkToMarketAt == null || (data.lastMarkToMarketAt is string && data.lastMarkToMarketAt.size() <= 64));
+        && (!('lastMarkToMarketAt' in data) || data.lastMarkToMarketAt == null || (data.lastMarkToMarketAt is string && data.lastMarkToMarketAt.size() <= 64))
+        && (!('dreamLiquidityLayer' in data) || data.dreamLiquidityLayer == null || data.dreamLiquidityLayer in ['short_term_d0', 'medium_term_fixed'])
+        && (!('adjustForIpca' in data) || data.adjustForIpca is bool)
+        && (!('annualIpcaRatePct' in data) || data.annualIpcaRatePct == null || (data.annualIpcaRatePct is number && data.annualIpcaRatePct >= 0 && data.annualIpcaRatePct <= 100))
+        && (!('custodyByPartner' in data) || data.custodyByPartner == null || (data.custodyByPartner is map && data.custodyByPartner.keys().size() <= 4));
     }
 
     function isValidGoalContribution(data) {

@@ -2,21 +2,29 @@ import { describe, expect, it } from 'vitest';
 import {
   SYSTEM_SHIELD_VAULT_ID,
   SYSTEM_WEALTH_VAULT_ID,
+  calculateInvestmentTimelineETA,
+  calculateRollingEssentialCost,
   calculateShieldHealth,
   calculateShieldMetrics,
   calculateSmartMonthlyRouting,
+  calculateThreePotsSummary,
   calculateUnifiedPotSummary,
+  calculateWealthCpfAndRebalanceCompass,
+  calculateWindfallRoutingOptions,
   ensureSystemPillarVaults,
+  evaluateIOFWithdrawalGuard,
   executeGoalRedemption,
   executeInternalPillarTransfer,
+  getRegressiveIofRatePct,
   projectWealthCompoundCurve,
   recordInvestmentMarkToMarket,
+  recordPotMarkToMarket,
   recordUnifiedPotMarkToMarket,
   routeMonthlyInvestments,
   simulateBigPurchase,
 } from '../shieldEngine';
 import { evaluateWaterfall } from '../waterfallEngine';
-import type { Goal } from '../../types/finance';
+import type { Goal, GoalContribution } from '../../types/finance';
 
 const tijucaCycleSample = {
   housingTotal: 4500,
@@ -777,5 +785,441 @@ describe('shieldEngine v2 (Etapa 7 — Motor Trifásico dos 3 Pilares)', () => {
     expect(mtmProp.updatedGoals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID)?.currentAmount).toBe(
       20200
     );
+  });
+});
+
+describe('shieldEngine Protocolo X (Etapa 9 — 3 Potes Reais, ETA, IOF, Windfall & Riqueza)', () => {
+  it('11. calculateThreePotsSummary separa 3 Potes Reais e calcula liquidez pós-10m (gordura + yield mensal livre)', () => {
+    const goals: Goal[] = [
+      {
+        id: SYSTEM_SHIELD_VAULT_ID,
+        title: 'Escudo Liquidez D+0',
+        pillar: 'shield',
+        targetAmount: 100000,
+        currentAmount: 110000, // 11m para custo 10.000 (>= 10m -> tanque cheio)
+        totalPrincipalContributed: 100000,
+        totalYieldEarned: 10000,
+        autoAllocateWeight: 50,
+        isSystemVault: true,
+        lastMarkToMarketAt: '2026-12-01T10:00:00.000Z',
+      },
+      {
+        id: 'dream-apt',
+        title: 'Apartamento',
+        pillar: 'dreams',
+        targetAmount: 120000,
+        currentAmount: 33000,
+        totalPrincipalContributed: 30000,
+        totalYieldEarned: 3000,
+        autoAllocateWeight: 30,
+        priorityOrder: 1,
+        dreamLiquidityLayer: 'medium_term_fixed',
+      },
+      {
+        id: SYSTEM_WEALTH_VAULT_ID,
+        title: 'Liberdade Financeira',
+        pillar: 'wealth',
+        targetAmount: 1500000,
+        currentAmount: 55000,
+        totalPrincipalContributed: 50000,
+        totalYieldEarned: 5000,
+        autoAllocateWeight: 20,
+        isSystemVault: true,
+      },
+    ];
+
+    const health = calculateShieldHealth(110000, 10000, 4, 10);
+    expect(health.isTankFull).toBe(true);
+    expect(health.pillarRatios).toEqual({ shield: 0, dreams: 0.75, wealth: 0.25 });
+    expect(health.fatAvailableForWithdrawal).toBe(70000); // 110k - 40k chão
+    expect(health.postTankYieldSurplus).toBe(10000); // 110k - 100k teto
+
+    const summary = calculateThreePotsSummary(goals, health, {
+      expectedAnnualNetYieldPct: { shield: 10.5, dreams: 10.5, wealth: 11.5 },
+    });
+
+    expect(summary.shieldPot.marketBalance).toBe(110000);
+    expect(summary.shieldPot.principalContributed).toBe(100000);
+    expect(summary.shieldPot.yieldEarned).toBe(10000);
+    expect(summary.shieldPot.yieldSharePct).toBe(10);
+
+    expect(summary.dreamsPot.marketBalance).toBe(33000);
+    expect(summary.dreamsPot.principalContributed).toBe(30000);
+    expect(summary.dreamsPot.yieldEarned).toBe(3000);
+
+    expect(summary.wealthPot.marketBalance).toBe(55000);
+    expect(summary.wealthPot.principalContributed).toBe(50000);
+    expect(summary.wealthPot.yieldEarned).toBe(5000);
+
+    expect(summary.totalPortfolio.marketBalance).toBe(198000);
+    expect(summary.totalPortfolio.principalContributed).toBe(180000);
+    expect(summary.totalPortfolio.yieldEarned).toBe(18000);
+    expect(summary.totalPortfolio.yieldSharePct).toBe(10);
+    expect(summary.postTankSurplusFatAvailable).toBe(70000);
+    expect(summary.postTankMonthlyYieldSurplus).toBeGreaterThan(900);
+  });
+
+  it('12. Emergência Real (<4m = 100/0/0) vs Reajuste de Padrão de Vida (<4m = 65/25/10 com fallback 90/0/10) + média móvel 3M', () => {
+    const rolling = calculateRollingEssentialCost([9000, 10000, 11000, 12000]); // últimos 3: 10k, 11k, 12k
+    expect(rolling).toBe(11000);
+
+    // Subiu custo essencial de 9.000 para 11.000 (chão subiu de 36k para 44k; saldo atual 40k ficou < 4m sem saque!)
+    const expansionHealth = calculateShieldHealth(40000, rolling, 4, 10, false, {
+      previousEssentialMonthlyCost: 9000,
+      hasUnresolvedFloorBreach: false,
+    });
+    expect(expansionHealth.isBelowEmergencyFloor).toBe(true);
+    expect(expansionHealth.isCostExpansionBelowFloor).toBe(true);
+    expect(expansionHealth.phase).toBe('cost_expansion_rebalance');
+    expect(expansionHealth.pillarRatios).toEqual({ shield: 0.65, dreams: 0.25, wealth: 0.1 });
+
+    const goalsWithDream = ensureSystemPillarVaults([
+      {
+        id: 'dream-1',
+        title: 'Viagem',
+        pillar: 'dreams',
+        targetAmount: 30000,
+        currentAmount: 5000,
+        autoAllocateWeight: 30,
+      },
+    ]);
+    const expansionRoutingWithDream = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals: goalsWithDream,
+      shieldHealth: expansionHealth,
+    });
+    expect(expansionRoutingWithDream.byPillar).toEqual({
+      shield: 2600,
+      dreams: 1000,
+      wealth: 400,
+    });
+
+    const expansionRoutingNoDream = calculateSmartMonthlyRouting({
+      investableAmount: 4000,
+      goals: ensureSystemPillarVaults([]),
+      shieldHealth: expansionHealth,
+    });
+    expect(expansionRoutingNoDream.usedDreamsFallback).toBe(true);
+    expect(expansionRoutingNoDream.byPillar).toEqual({
+      shield: 3600,
+      dreams: 0,
+      wealth: 400,
+    });
+
+    // Com breach não resolvido (resgate emergencial): trava 100/0/0 mesmo se custo subiu
+    const emergencyHealth = calculateShieldHealth(40000, rolling, 4, 10, false, {
+      previousEssentialMonthlyCost: 9000,
+      hasUnresolvedFloorBreach: true,
+    });
+    expect(emergencyHealth.isCostExpansionBelowFloor).toBe(false);
+    expect(emergencyHealth.effectiveRecoveryMode).toBe(true);
+    expect(emergencyHealth.phase).toBe('emergency_floor_building');
+    expect(emergencyHealth.pillarRatios).toEqual({ shield: 1, dreams: 0, wealth: 0 });
+  });
+
+  it('13. recordPotMarkToMarket por Pote: Pote 1/2 acelera Sonho #1 (>=4m) e Pote 3 retém rendimento próprio sem alterar Principal', () => {
+    const goals: Goal[] = [
+      {
+        id: SYSTEM_SHIELD_VAULT_ID,
+        title: 'Escudo',
+        pillar: 'shield',
+        targetAmount: 100000,
+        currentAmount: 60000,
+        totalPrincipalContributed: 60000,
+        totalYieldEarned: 0,
+        autoAllocateWeight: 50,
+        isSystemVault: true,
+      },
+      {
+        id: 'dream-1',
+        title: 'Residência / Consultório',
+        pillar: 'dreams',
+        targetAmount: 50000,
+        currentAmount: 10000,
+        totalPrincipalContributed: 10000,
+        totalYieldEarned: 0,
+        autoAllocateWeight: 30,
+        priorityOrder: 1,
+      },
+      {
+        id: SYSTEM_WEALTH_VAULT_ID,
+        title: 'Riqueza',
+        pillar: 'wealth',
+        targetAmount: 1000000,
+        currentAmount: 40000,
+        totalPrincipalContributed: 40000,
+        totalYieldEarned: 0,
+        autoAllocateWeight: 20,
+        isSystemVault: true,
+      },
+    ];
+    const health = calculateShieldHealth(60000, 10000, 4, 10);
+
+    // Pote 1 rendeu +600 -> acelera Sonho #1 (Residência / Consultório)
+    const mtmShield = recordPotMarkToMarket(
+      goals,
+      'shield',
+      60600,
+      health,
+      { yieldRoutingStrategy: 'accelerate_dreams' },
+      '2026-12-05T12:00:00.000Z'
+    );
+    expect(mtmShield.deltaYield).toBe(600);
+    expect(mtmShield.didAccelerateDream).toBe(true);
+    expect(mtmShield.yieldRoutedToDreamId).toBe('dream-1');
+    expect(mtmShield.updatedGoals.find((g) => g.id === 'dream-1')?.currentAmount).toBe(10600);
+    expect(
+      mtmShield.updatedGoals.find((g) => g.id === 'dream-1')?.totalPrincipalContributed
+    ).toBe(10000);
+    expect(mtmShield.updatedGoals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID)?.currentAmount).toBe(
+      60000
+    );
+
+    // Pote 3 rendeu +800 -> fica estritamente dentro do Pote 3 sem desviar para Sonho #1
+    const mtmWealth = recordPotMarkToMarket(
+      mtmShield.updatedGoals,
+      'wealth',
+      40800,
+      health,
+      { yieldRoutingStrategy: 'accelerate_dreams' },
+      '2026-12-05T12:05:00.000Z'
+    );
+    expect(mtmWealth.didAccelerateDream).toBe(false);
+    expect(mtmWealth.updatedGoals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID)?.currentAmount).toBe(
+      40800
+    );
+    expect(
+      mtmWealth.updatedGoals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID)?.totalPrincipalContributed
+    ).toBe(40000);
+    expect(mtmWealth.updatedGoals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID)?.totalYieldEarned).toBe(
+      800
+    );
+    expect(mtmWealth.updatedGoals.find((g) => g.id === 'dream-1')?.currentAmount).toBe(10600);
+  });
+
+  it('14. calculateInvestmentTimelineETA projeta marcos multifásicos, corrige meta por IPCA e mede meses economizados pelo Acelerador', () => {
+    const goals: Goal[] = [
+      {
+        id: SYSTEM_SHIELD_VAULT_ID,
+        title: 'Escudo',
+        pillar: 'shield',
+        targetAmount: 100000,
+        currentAmount: 55000, // Acima do chão 40k, rumo ao teto 100k
+        totalPrincipalContributed: 55000,
+        autoAllocateWeight: 50,
+        isSystemVault: true,
+      },
+      {
+        id: 'dream-ipca',
+        title: 'Apartamento',
+        pillar: 'dreams',
+        targetAmount: 80000,
+        currentAmount: 10000,
+        totalPrincipalContributed: 10000,
+        autoAllocateWeight: 30,
+        priorityOrder: 1,
+        dreamLiquidityLayer: 'medium_term_fixed',
+        adjustForIpca: true,
+        annualIpcaRatePct: 4.5,
+      },
+      {
+        id: SYSTEM_WEALTH_VAULT_ID,
+        title: 'Independência',
+        pillar: 'wealth',
+        targetAmount: 1000000,
+        currentAmount: 25000,
+        totalPrincipalContributed: 25000,
+        autoAllocateWeight: 20,
+        isSystemVault: true,
+      },
+    ];
+    const health = calculateShieldHealth(55000, 10000, 4, 10);
+
+    const eta = calculateInvestmentTimelineETA({
+      goals,
+      shieldHealth: health,
+      monthlyInvestableAmount: 4000,
+      policy: {
+        mode: 'auto_shield_phases',
+        dreamDistributionMode: 'sequential_priority',
+        yieldRoutingStrategy: 'accelerate_dreams',
+        expectedAnnualNetYieldPct: { shield: 10.5, dreams: 10.5, wealth: 11.5 },
+      },
+      referenceDateISO: '2026-12-01',
+    });
+
+    expect(eta.floor4mEta.isAlreadyReached).toBe(true);
+    expect(eta.floor4mEta.monthsRemaining).toBe(0);
+    expect(eta.fullTank10mEta.isAlreadyReached).toBe(false);
+    expect(eta.fullTank10mEta.monthsRemaining).toBeGreaterThan(0);
+    expect(eta.fullTank10mEta.estimatedDateISO).toMatch(/^202\d-\d{2}-\d{2}$/);
+
+    const aptEta = eta.dreamsEta.find((d) => d.goalId === 'dream-ipca')!;
+    expect(aptEta.dreamLiquidityLayer).toBe('medium_term_fixed');
+    expect(aptEta.monthsRemaining).not.toBeNull();
+    expect(aptEta.ipcaAdjustedTargetAmount).toBeGreaterThan(80000);
+    expect(aptEta.acceleratedMonthsSaved).toBeGreaterThan(0);
+    expect((aptEta.monthsRemainingWithoutAccelerator ?? 999)).toBeGreaterThan(
+      aptEta.monthsRemaining!
+    );
+  });
+
+  it('15. evaluateIOFWithdrawalGuard respeita lotes isentos (>=30d) e alerta IOF regressivo apenas no excesso <30d', () => {
+    expect(getRegressiveIofRatePct(1)).toBe(96);
+    expect(getRegressiveIofRatePct(15)).toBe(50);
+    expect(getRegressiveIofRatePct(29)).toBe(3);
+    expect(getRegressiveIofRatePct(30)).toBe(0);
+
+    const contribs: GoalContribution[] = [
+      {
+        id: 'c-old',
+        goalId: SYSTEM_SHIELD_VAULT_ID,
+        amount: 20000,
+        source: 'mandatory_10_percent',
+        date: '2026-10-01', // > 30 dias antes de 2026-12-05
+        cycleId: '2026_10',
+        contributorUid: 'uid-a',
+      },
+      {
+        id: 'c-recent',
+        goalId: SYSTEM_SHIELD_VAULT_ID,
+        amount: 5000,
+        source: 'cycle_surplus',
+        date: '2026-11-25', // 10 dias antes de 2026-12-05 (IOF 66%)
+        cycleId: '2026_11',
+        contributorUid: 'uid-a',
+      },
+    ];
+
+    // Saque dentro dos 20.000 isentos: sem IOF
+    const freeRes = evaluateIOFWithdrawalGuard(
+      contribs,
+      [SYSTEM_SHIELD_VAULT_ID],
+      15000,
+      '2026-12-05',
+      25000
+    );
+    expect(freeRes.iofFreeAvailableNow).toBe(20000);
+    expect(freeRes.amountSubjectToIof).toBe(0);
+    expect(freeRes.hasIofWarning).toBe(false);
+    expect(freeRes.estimatedIofFee).toBe(0);
+
+    // Saque de 22.000 atinge 2.000 do lote de 10 dias -> alerta IOF 66% e data livre em 2026-12-25
+    const taxedRes = evaluateIOFWithdrawalGuard(
+      contribs,
+      [SYSTEM_SHIELD_VAULT_ID],
+      22000,
+      '2026-12-05',
+      25000
+    );
+    expect(taxedRes.hasIofWarning).toBe(true);
+    expect(taxedRes.amountSubjectToIof).toBe(2000);
+    expect(taxedRes.estimatedIofRatePct).toBe(66);
+    expect(taxedRes.estimatedIofFee).toBeGreaterThan(0);
+    expect(taxedRes.nextIofFreeDateISO).toBe('2026-12-25');
+    expect(taxedRes.daysUntilNextIofFree).toBe(20);
+  });
+
+  it('16. calculateWindfallRoutingOptions compara 3 rotas para aportes extras (13º / Plantão Extra)', () => {
+    const goals = ensureSystemPillarVaults([
+      {
+        id: SYSTEM_SHIELD_VAULT_ID,
+        title: 'Escudo',
+        pillar: 'shield',
+        targetAmount: 100000,
+        currentAmount: 50000, // 5m
+        totalPrincipalContributed: 50000,
+        autoAllocateWeight: 50,
+        isSystemVault: true,
+      },
+      {
+        id: 'dream-car',
+        title: 'Carro Família',
+        pillar: 'dreams',
+        targetAmount: 60000,
+        currentAmount: 15000,
+        totalPrincipalContributed: 15000,
+        autoAllocateWeight: 30,
+        priorityOrder: 1,
+      },
+      {
+        id: SYSTEM_WEALTH_VAULT_ID,
+        title: 'Riqueza',
+        pillar: 'wealth',
+        targetAmount: 1000000,
+        currentAmount: 30000,
+        totalPrincipalContributed: 30000,
+        autoAllocateWeight: 20,
+        isSystemVault: true,
+      },
+    ]);
+    const health = calculateShieldHealth(50000, 10000, 4, 10);
+
+    const options = calculateWindfallRoutingOptions(10000, goals, health, {
+      mode: 'auto_shield_phases',
+      dreamDistributionMode: 'sequential_priority',
+      expectedAnnualNetYieldPct: { shield: 10.5, dreams: 10.5, wealth: 11.5 },
+    });
+
+    expect(options).toHaveLength(3);
+    const pilot = options.find((o) => o.optionId === 'triphasic_pilot')!;
+    const dreamBoost = options.find((o) => o.optionId === 'boost_dream_1')!;
+    const wealthMax = options.find((o) => o.optionId === 'wealth_compounding')!;
+
+    expect(pilot.newShieldCoverageMonths).toBeCloseTo(5.5, 2);
+    expect(dreamBoost.monthsSavedOnTopDream).toBeGreaterThanOrEqual(
+      pilot.monthsSavedOnTopDream
+    );
+    expect(wealthMax.projected30yWealthValue).toBeGreaterThan(
+      pilot.projected30yWealthValue
+    );
+    expect(wealthMax.allocations[0].amount).toBe(10000);
+  });
+
+  it('17. calculateWealthCpfAndRebalanceCompass recomenda aporte no CPF defasado e na classe abaixo do alvo sem vender ativos', () => {
+    const wealthGoal: Goal = {
+      id: SYSTEM_WEALTH_VAULT_ID,
+      title: 'Patrimônio & Liberdade',
+      pillar: 'wealth',
+      targetAmount: 1000000,
+      currentAmount: 100000,
+      autoAllocateWeight: 25,
+      isSystemVault: true,
+      custodyByPartner: {
+        'uid-matheus': 72000,
+        'uid-parceiro': 28000,
+      },
+    };
+
+    const compass = calculateWealthCpfAndRebalanceCompass(
+      wealthGoal,
+      {
+        wealthCpfSplitTarget: { partnerAPct: 50, partnerBPct: 50 },
+        wealthAssetClasses: [
+          { assetClass: 'Tesouro IPCA+', targetPct: 40, currentPct: 48 },
+          { assetClass: 'ETFs Globais', targetPct: 35, currentPct: 24 },
+          { assetClass: 'Ações & FIIs Brasil', targetPct: 25, currentPct: 28 },
+        ],
+      },
+      {
+        partnerAUid: 'uid-matheus',
+        partnerBUid: 'uid-parceiro',
+        partnerAName: 'Matheus',
+        partnerBName: 'Clara',
+      }
+    );
+
+    expect(compass.partnerACurrentPct).toBe(72);
+    expect(compass.partnerBCurrentPct).toBe(28);
+    expect(compass.recommendedNextDepositPartnerUid).toBe('uid-parceiro');
+    expect(compass.recommendedNextDepositPartnerName).toBe('Clara');
+    expect(compass.imbalanceAmount).toBe(22000);
+    expect(compass.recommendedNextAssetClass).toBe('ETFs Globais');
+    expect(
+      compass.assetClassDrift.find((a) => a.assetClass === 'ETFs Globais')?.action
+    ).toBe('buy_next');
+    expect(
+      compass.assetClassDrift.find((a) => a.assetClass === 'Tesouro IPCA+')?.action
+    ).toBe('hold');
   });
 });

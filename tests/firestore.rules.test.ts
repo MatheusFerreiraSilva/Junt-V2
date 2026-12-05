@@ -757,6 +757,42 @@ describe.skipIf(!enabled)('Firestore v2.3 security & zero-surveillance rules (em
           lastMarkToMarketAt: '2026-12-04T12:00:00.000Z',
         })
       );
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}`), {
+          ...validHouseholdPayload,
+          shieldRecoveryMode: false,
+          investmentPolicy: {
+            mode: 'auto_shield_phases',
+            dreamDistributionMode: 'sequential_priority',
+            yieldRoutingStrategy: 'accelerate_dreams',
+            potMode: 'three_real_pots',
+            costExpansionSplit: { shield: 0.65, dreams: 0.25, wealth: 0.1 },
+            expectedAnnualNetYieldPct: { shield: 10.5, dreams: 10.5, wealth: 11.5 },
+            wealthCpfSplitTarget: { partnerAPct: 50, partnerBPct: 50 },
+            wealthAssetClasses: [
+              { assetClass: 'Tesouro IPCA+', targetPct: 40, currentPct: 45 },
+              { assetClass: 'ETFs Globais', targetPct: 60, currentPct: 55 },
+            ],
+            updatedAt: '2026-12-05T12:00:00.000Z',
+          },
+        })
+      );
+
+      await assertSucceeds(
+        setDoc(doc(dbA, `households/${HOUSEHOLD_ID}/goals/dream-apt-x`), {
+          title: 'Entrada Apartamento',
+          pillar: 'dreams',
+          targetAmount: 180000,
+          currentAmount: 25000,
+          deadline: '2029-12',
+          autoAllocateWeight: 50,
+          dreamLiquidityLayer: 'medium_term_fixed',
+          adjustForIpca: true,
+          annualIpcaRatePct: 4.5,
+          custodyByPartner: { [UID_A]: 15000, [UID_B]: 10000 },
+        })
+      );
     });
 
     it('allows household members to update and delete goal_contributions while blocking intruder', async () => {

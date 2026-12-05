@@ -51,7 +51,7 @@
         },
         "investmentPolicy": {
           "type": "object",
-          "description": "Three-pillar smart routing policy, temporary focus mode, dreams distribution, yieldRoutingStrategy, potMode and potInstitutionLabel (C.1 / Etapa 8)"
+          "description": "Three-pillar smart routing policy, temporary focus mode, dreams distribution, yieldRoutingStrategy, potMode (three_real_pots / unified_daily_liquidity / multi_vehicle), costExpansionSplit, expectedAnnualNetYieldPct, wealthCpfSplitTarget and wealthAssetClasses (C.1 / Etapa 8 / Protocolo X)"
         },
         "shieldRecoveryMode": {
           "type": "boolean",
@@ -239,7 +239,11 @@
         "totalPrincipalContributed": { "type": "number" },
         "totalYieldEarned": { "type": "number" },
         "priorityOrder": { "type": "number" },
-        "lastMarkToMarketAt": { "type": "string", "maxLength": 64 }
+        "lastMarkToMarketAt": { "type": "string", "maxLength": 64 },
+        "dreamLiquidityLayer": { "type": "string", "enum": ["short_term_d0", "medium_term_fixed"] },
+        "adjustForIpca": { "type": "boolean" },
+        "annualIpcaRatePct": { "type": "number" },
+        "custodyByPartner": { "type": "object", "description": "Optional per-partner custody balance map keyed by UID" }
       },
       "required": ["title", "pillar", "targetAmount", "currentAmount", "autoAllocateWeight"]
     },

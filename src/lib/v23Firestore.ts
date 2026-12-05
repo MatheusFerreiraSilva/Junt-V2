@@ -807,6 +807,37 @@ function serializeGoalDocPayload(
         ? null
         : undefined;
 
+  const safeDreamLayer =
+    goal.dreamLiquidityLayer === 'short_term_d0' ||
+    goal.dreamLiquidityLayer === 'medium_term_fixed'
+      ? goal.dreamLiquidityLayer
+      : goal.dreamLiquidityLayer === null
+        ? null
+        : undefined;
+  const safeIpcaRate =
+    typeof goal.annualIpcaRatePct === 'number' && Number.isFinite(goal.annualIpcaRatePct)
+      ? Math.max(0, Math.min(100, Number(goal.annualIpcaRatePct.toFixed(2))))
+      : goal.annualIpcaRatePct === null
+        ? null
+        : undefined;
+  let safeCustodyByPartner: Record<string, number> | null | undefined;
+  if (goal.custodyByPartner === null) {
+    safeCustodyByPartner = null;
+  } else if (
+    goal.custodyByPartner &&
+    typeof goal.custodyByPartner === 'object' &&
+    !Array.isArray(goal.custodyByPartner)
+  ) {
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(goal.custodyByPartner).slice(0, 4)) {
+      const cleanKey = k.trim().slice(0, 128);
+      if (cleanKey && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        cleaned[cleanKey] = roundMoney(v);
+      }
+    }
+    safeCustodyByPartner = cleaned;
+  }
+
   return {
     title: safeTitle,
     pillar: safePillar,
@@ -819,6 +850,10 @@ function serializeGoalDocPayload(
     totalYieldEarned: yieldEarned,
     ...(safePriority !== undefined ? { priorityOrder: safePriority } : {}),
     ...(safeLastMtm !== undefined ? { lastMarkToMarketAt: safeLastMtm } : {}),
+    ...(safeDreamLayer !== undefined ? { dreamLiquidityLayer: safeDreamLayer } : {}),
+    ...(typeof goal.adjustForIpca === 'boolean' ? { adjustForIpca: goal.adjustForIpca } : {}),
+    ...(safeIpcaRate !== undefined ? { annualIpcaRatePct: safeIpcaRate } : {}),
+    ...(safeCustodyByPartner !== undefined ? { custodyByPartner: safeCustodyByPartner } : {}),
   };
 }
 
@@ -1030,7 +1065,7 @@ export async function clearHouseholdFinancialDataRemote(
               ? 'weighted'
               : 'sequential_priority',
           yieldRoutingStrategy: 'accelerate_dreams',
-          potMode: 'unified_daily_liquidity',
+          potMode: 'three_real_pots',
           temporaryFocusGoalId: null,
           temporaryFocusRatio: null,
           temporaryFocusReason: null,
@@ -1486,7 +1521,7 @@ export async function saveInvestmentAllocationPolicyRemote(
     mode: 'auto_shield_phases',
     dreamDistributionMode: 'sequential_priority',
     yieldRoutingStrategy: 'accelerate_dreams',
-    potMode: 'unified_daily_liquidity',
+    potMode: 'three_real_pots',
     updatedAt: new Date().toISOString(),
   };
   const nextConfig: HouseholdConfig = {
@@ -1546,6 +1581,14 @@ export async function recordUnifiedPotMarkToMarketRemote(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function recordSinglePotMarkToMarketRemote(
+  firestore: Firestore,
+  householdId: string,
+  updatedGoals: Goal[]
+): Promise<void> {
+  return recordUnifiedPotMarkToMarketRemote(firestore, householdId, updatedGoals);
 }
 
 export async function recordGoalRedemptionRemote(

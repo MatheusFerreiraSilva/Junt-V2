@@ -652,12 +652,23 @@ export function simulateBigPurchase(
 
 import type {
   DreamDistributionMode,
+  DreamLiquidityLayer,
+  DreamTimelineEtaItem,
+  GoalContribution,
   GoalRedemption,
+  IOFWithdrawalGuardResult,
   InternalPillarTransfer,
   InvestmentAllocationPolicy,
   InvestmentPolicyMode,
+  InvestmentTimelineETA,
+  PotMetricsSummary,
   ShieldPhase,
+  ThreePotsSummary,
+  TimelineEtaMilestone,
   UnifiedInvestmentPotSummary,
+  WealthAssetClassTarget,
+  WealthCpfRebalanceCompass,
+  WindfallRoutingOption,
   YieldRoutingStrategy,
 } from '../types/finance';
 
@@ -832,15 +843,74 @@ export interface ShieldHealthResult {
   isFloorSecured: boolean;
   isTankFull: boolean;
   usableFatAmount: number;
+  fatAvailableForWithdrawal: number;
+  postTankYieldSurplus: number;
   missingToFloorAmount: number;
   missingToTargetAmount: number;
   effectiveRecoveryMode: boolean;
+  isCostExpansionBelowFloor: boolean;
+  hasUnresolvedFloorBreach: boolean;
   pillarRatios: { shield: number; dreams: number; wealth: number };
+}
+
+export interface CalculateShieldHealthOptions {
+  hasUnresolvedFloorBreach?: boolean;
+  previousEssentialMonthlyCost?: number | null;
+  costExpansionDetected?: boolean;
+  costExpansionSplit?: { shield: number; dreams: number; wealth: number } | null;
+}
+
+export const DEFAULT_COST_EXPANSION_SPLIT = {
+  shield: 0.65,
+  dreams: 0.25,
+  wealth: 0.1,
+} as const;
+
+export const DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT = {
+  shield: 10.5,
+  dreams: 10.5,
+  wealth: 11.5,
+} as const;
+
+/**
+ * Protocolo X — Média móvel de até 3 meses do custo essencial real (sem canceláveis).
+ */
+export function calculateRollingEssentialCost(
+  monthlyEssentialHistory: number[],
+  fallbackCurrentMonthCost = 0
+): number {
+  const valid = (monthlyEssentialHistory ?? [])
+    .filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .slice(-3);
+
+  if (valid.length === 0) {
+    return roundMoney(Math.max(0, fallbackCurrentMonthCost || 0));
+  }
+
+  const avg = valid.reduce((sum, val) => sum + val, 0) / valid.length;
+  return roundMoney(Math.max(0, avg));
+}
+
+function normalizeSplitRatios(
+  split?: { shield: number; dreams: number; wealth: number } | null
+): { shield: number; dreams: number; wealth: number } {
+  if (!split) return { ...DEFAULT_COST_EXPANSION_SPLIT };
+  const s = Math.max(0, Number.isFinite(split.shield) ? split.shield : 0);
+  const d = Math.max(0, Number.isFinite(split.dreams) ? split.dreams : 0);
+  const w = Math.max(0, Number.isFinite(split.wealth) ? split.wealth : 0);
+  const sum = s + d + w;
+  if (sum <= 0) return { ...DEFAULT_COST_EXPANSION_SPLIT };
+  return {
+    shield: Number((s / sum).toFixed(4)),
+    dreams: Number((d / sum).toFixed(4)),
+    wealth: Number((w / sum).toFixed(4)),
+  };
 }
 
 /**
  * Calcula a saúde trifásica do Escudo de Segurança:
- * - Fase 1 (< 4m ou modo recuperação): `emergency_floor_building` -> 100% Shield / 0% Dreams / 0% Wealth
+ * - Emergência Real (< 4m com breach/resgate ou construção inicial): 100% Shield / 0% Dreams / 0% Wealth
+ * - Reajuste de Padrão de Vida (< 4m por aumento de custo sem saque): 65% Shield / 25% Dreams / 10% Wealth (`cost_expansion_rebalance`)
  * - Fase 2 (4m – 10m): `shield_building` -> 50% Shield / 25% Dreams / 25% Wealth
  * - Fase 3 (>= 10m): `shield_complete_wealth_focus` -> 0% Shield / 75% Dreams / 25% Wealth
  */
@@ -849,7 +919,8 @@ export function calculateShieldHealth(
   monthlyEssentialCost: number,
   shieldFloorMonths = DEFAULT_HOUSEHOLD_CONFIG.shieldFloorMonths,
   shieldTargetMonths = DEFAULT_HOUSEHOLD_CONFIG.shieldTargetMonths,
-  shieldRecoveryMode = false
+  shieldRecoveryMode = false,
+  options?: CalculateShieldHealthOptions
 ): ShieldHealthResult {
   const shieldBalance = roundMoney(
     Math.max(
@@ -884,12 +955,31 @@ export function calculateShieldHealth(
       ? shieldBalance >= shieldTargetAmount - 0.005
       : false;
 
-  const effectiveRecoveryMode = Boolean(shieldRecoveryMode || isBelowEmergencyFloor);
+  const explicitBreach = Boolean(options?.hasUnresolvedFloorBreach);
+  const prevCost = options?.previousEssentialMonthlyCost;
+  const costIncreased =
+    typeof prevCost === 'number' &&
+    Number.isFinite(prevCost) &&
+    prevCost > 0 &&
+    essentialMonthlyCost > prevCost + 0.01;
+
+  const isCostExpansionBelowFloor =
+    isBelowEmergencyFloor &&
+    !shieldRecoveryMode &&
+    !explicitBreach &&
+    Boolean(options?.costExpansionDetected || costIncreased);
+
+  const effectiveRecoveryMode = Boolean(
+    !isCostExpansionBelowFloor && (shieldRecoveryMode || isBelowEmergencyFloor || explicitBreach)
+  );
 
   let phase: ShieldPhase;
   let pillarRatios: { shield: number; dreams: number; wealth: number };
 
-  if (effectiveRecoveryMode) {
+  if (isCostExpansionBelowFloor) {
+    phase = 'cost_expansion_rebalance';
+    pillarRatios = normalizeSplitRatios(options?.costExpansionSplit);
+  } else if (effectiveRecoveryMode) {
     phase = 'emergency_floor_building';
     pillarRatios = { shield: 1, dreams: 0, wealth: 0 };
   } else if (!isTankFull) {
@@ -899,6 +989,12 @@ export function calculateShieldHealth(
     phase = 'shield_complete_wealth_focus';
     pillarRatios = { shield: 0, dreams: 0.75, wealth: 0.25 };
   }
+
+  const usableFatAmount = roundMoney(Math.max(0, shieldBalance - shieldFloorAmount));
+  const postTankYieldSurplus =
+    isTankFull && shieldTargetAmount > 0
+      ? roundMoney(Math.max(0, shieldBalance - shieldTargetAmount))
+      : 0;
 
   return {
     shieldBalance,
@@ -912,10 +1008,14 @@ export function calculateShieldHealth(
     isBelowEmergencyFloor,
     isFloorSecured,
     isTankFull,
-    usableFatAmount: roundMoney(Math.max(0, shieldBalance - shieldFloorAmount)),
+    usableFatAmount,
+    fatAvailableForWithdrawal: usableFatAmount,
+    postTankYieldSurplus,
     missingToFloorAmount: roundMoney(Math.max(0, shieldFloorAmount - shieldBalance)),
     missingToTargetAmount: roundMoney(Math.max(0, shieldTargetAmount - shieldBalance)),
     effectiveRecoveryMode,
+    isCostExpansionBelowFloor,
+    hasUnresolvedFloorBreach: explicitBreach,
     pillarRatios,
   };
 }
@@ -1072,25 +1172,45 @@ export function calculateSmartMonthlyRouting(
 
   let ratios = { ...input.shieldHealth.pillarRatios };
 
-  if (recoveryActive || input.shieldHealth.phase === 'emergency_floor_building') {
+  if (
+    recoveryActive ||
+    input.shieldHealth.phase === 'emergency_floor_building' ||
+    input.shieldHealth.phase === 'phase_a_building_floor' ||
+    input.shieldHealth.phase === 'emergency_recovery'
+  ) {
     appliedMode = recoveryActive ? 'emergency_recovery' : 'auto_shield_phases';
     ratios = { shield: 1, dreams: 0, wealth: 0 };
-  } else {
-    if (input.shieldHealth.phase === 'shield_building') {
-      if (hasActiveDreams) {
-        ratios = { shield: 0.5, dreams: 0.25, wealth: 0.25 };
-      } else {
-        usedDreamsFallback = true;
-        ratios = { shield: 0.75, dreams: 0, wealth: 0.25 };
-      }
+  } else if (input.shieldHealth.phase === 'cost_expansion_rebalance') {
+    const baseSplit = normalizeSplitRatios(
+      input.policy?.costExpansionSplit ?? input.shieldHealth.pillarRatios
+    );
+    if (hasActiveDreams) {
+      ratios = baseSplit;
     } else {
-      // shield_complete_wealth_focus (>= 10m)
-      if (hasActiveDreams) {
-        ratios = { shield: 0, dreams: 0.75, wealth: 0.25 };
-      } else {
-        usedDreamsFallback = true;
-        ratios = { shield: 0, dreams: 0, wealth: 1 };
-      }
+      usedDreamsFallback = true;
+      ratios = {
+        shield: Number((baseSplit.shield + baseSplit.dreams).toFixed(4)),
+        dreams: 0,
+        wealth: baseSplit.wealth,
+      };
+    }
+  } else if (
+    input.shieldHealth.phase === 'shield_building' ||
+    input.shieldHealth.phase === 'phase_b_growing_to_tank'
+  ) {
+    if (hasActiveDreams) {
+      ratios = { shield: 0.5, dreams: 0.25, wealth: 0.25 };
+    } else {
+      usedDreamsFallback = true;
+      ratios = { shield: 0.75, dreams: 0, wealth: 0.25 };
+    }
+  } else {
+    // shield_complete_wealth_focus / phase_c_full_tank (>= 10m)
+    if (hasActiveDreams) {
+      ratios = { shield: 0, dreams: 0.75, wealth: 0.25 };
+    } else {
+      usedDreamsFallback = true;
+      ratios = { shield: 0, dreams: 0, wealth: 1 };
     }
   }
 
@@ -2002,7 +2122,12 @@ export function recordUnifiedPotMarkToMarket(
     shieldHealth.shieldFloorMonths,
     shieldHealth.shieldTargetMonths,
     shieldHealth.effectiveRecoveryMode &&
-      nextShieldBalance < shieldHealth.shieldFloorAmount - 0.005
+      nextShieldBalance < shieldHealth.shieldFloorAmount - 0.005,
+    {
+      hasUnresolvedFloorBreach: shieldHealth.hasUnresolvedFloorBreach,
+      costExpansionDetected: shieldHealth.isCostExpansionBelowFloor,
+      costExpansionSplit: policy?.costExpansionSplit,
+    }
   );
 
   const summary = calculateUnifiedPotSummary(updatedGoals, nextShieldHealth, policy);
@@ -2018,4 +2143,1195 @@ export function recordUnifiedPotMarkToMarket(
   };
 }
 
+// =============================================================================
+// ETAPA 9 (PROTOCOLO X) — 3 POTES REAIS, ETA MULTIFÁSICO, IOF, WINDFALL & RIQUEZA
+// =============================================================================
+
+const ANNUAL_YIELD_LABELS: Record<GoalPillar, { title: string; instrument: string }> = {
+  shield: {
+    title: 'Pote 1 · Escudo de Segurança',
+    instrument: 'CDB Liquidez Diária 100%+ CDI / Tesouro Selic D+0',
+  },
+  dreams: {
+    title: 'Pote 2 · Sonhos & Objetivos',
+    instrument: 'Camada 2A (D+0 Liquidez) + Camada 2B (LCI/LCA ou CDB Prazo Fixo)',
+  },
+  wealth: {
+    title: 'Pote 3 · Patrimônio & Liberdade',
+    instrument: 'Tesouro IPCA+ · ETFs Globais · Ações & FIIs',
+  },
+};
+
+function resolveExpectedAnnualYieldPct(
+  policy?: Partial<InvestmentAllocationPolicy> | null
+): { shield: number; dreams: number; wealth: number } {
+  const raw = policy?.expectedAnnualNetYieldPct;
+  return {
+    shield:
+      typeof raw?.shield === 'number' && Number.isFinite(raw.shield) && raw.shield >= 0
+        ? Math.min(100, raw.shield)
+        : DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT.shield,
+    dreams:
+      typeof raw?.dreams === 'number' && Number.isFinite(raw.dreams) && raw.dreams >= 0
+        ? Math.min(100, raw.dreams)
+        : DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT.dreams,
+    wealth:
+      typeof raw?.wealth === 'number' && Number.isFinite(raw.wealth) && raw.wealth >= 0
+        ? Math.min(100, raw.wealth)
+        : DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT.wealth,
+  };
+}
+
+function buildPotMetricsSummary(goals: Goal[], potType: GoalPillar): PotMetricsSummary {
+  const matching = goals.filter((g) => g.pillar === potType);
+  let marketBalance = 0;
+  let principalContributed = 0;
+  let lastMarkToMarketAt: string | null = null;
+  const goalIds: string[] = [];
+
+  for (const g of matching) {
+    const cur = roundMoney(Math.max(0, g.currentAmount || 0));
+    const principal = roundMoney(Math.max(0, g.totalPrincipalContributed ?? cur));
+    marketBalance = roundMoney(marketBalance + cur);
+    principalContributed = roundMoney(principalContributed + principal);
+    if (g.id) goalIds.push(g.id);
+    if (
+      typeof g.lastMarkToMarketAt === 'string' &&
+      g.lastMarkToMarketAt.trim() &&
+      (!lastMarkToMarketAt || g.lastMarkToMarketAt > lastMarkToMarketAt)
+    ) {
+      lastMarkToMarketAt = g.lastMarkToMarketAt.trim();
+    }
+  }
+
+  const yieldEarned = roundMoney(marketBalance - principalContributed);
+  const yieldSharePct =
+    principalContributed > 0
+      ? Number(((yieldEarned / principalContributed) * 100).toFixed(2))
+      : marketBalance > 0 && yieldEarned > 0
+      ? 100
+      : 0;
+
+  return {
+    potType,
+    title: ANNUAL_YIELD_LABELS[potType].title,
+    recommendedInstrument: ANNUAL_YIELD_LABELS[potType].instrument,
+    marketBalance,
+    principalContributed,
+    yieldEarned,
+    yieldSharePct,
+    lastMarkToMarketAt,
+    goalIds,
+  };
+}
+
+/**
+ * Protocolo X — Consolida os 3 Potes Reais independentes (Escudo, Sonhos, Riqueza),
+ * com principal vs. rendimento por pote e liquidez pós-10 meses.
+ */
+export function calculateThreePotsSummary(
+  goals: Goal[],
+  shieldHealth: ShieldHealthResult,
+  policy?: Partial<InvestmentAllocationPolicy> | null
+): ThreePotsSummary {
+  const safeGoals = (goals ?? []).filter(Boolean);
+  const shieldPot = buildPotMetricsSummary(safeGoals, 'shield');
+  const dreamsPot = buildPotMetricsSummary(safeGoals, 'dreams');
+  const wealthPot = buildPotMetricsSummary(safeGoals, 'wealth');
+
+  const marketBalance = roundMoney(
+    shieldPot.marketBalance + dreamsPot.marketBalance + wealthPot.marketBalance
+  );
+  const principalContributed = roundMoney(
+    shieldPot.principalContributed +
+      dreamsPot.principalContributed +
+      wealthPot.principalContributed
+  );
+  const yieldEarned = roundMoney(marketBalance - principalContributed);
+  const yieldSharePct =
+    principalContributed > 0
+      ? Number(((yieldEarned / principalContributed) * 100).toFixed(2))
+      : marketBalance > 0 && yieldEarned > 0
+      ? 100
+      : 0;
+
+  const beneficiary = resolveYieldBeneficiaryInfo(safeGoals, shieldHealth, policy);
+  const annualYields = resolveExpectedAnnualYieldPct(policy);
+  const monthlyShieldRate = Math.pow(1 + annualYields.shield / 100, 1 / 12) - 1;
+  const postTankMonthlyYieldSurplus = shieldHealth.isTankFull
+    ? roundMoney(shieldPot.marketBalance * monthlyShieldRate)
+    : 0;
+
+  return {
+    shieldPot,
+    dreamsPot,
+    wealthPot,
+    totalPortfolio: {
+      marketBalance,
+      principalContributed,
+      yieldEarned,
+      yieldSharePct,
+      activeYieldAcceleratorTargetLabel: beneficiary.label,
+    },
+    postTankSurplusFatAvailable: shieldHealth.fatAvailableForWithdrawal,
+    postTankMonthlyYieldSurplus,
+  };
+}
+
+export interface PotMarkToMarketResult {
+  targetPot: GoalPillar;
+  updatedGoals: Goal[];
+  threePotsSummary: ThreePotsSummary;
+  unifiedPotSummary: UnifiedInvestmentPotSummary;
+  deltaYield: number;
+  previousPotMarketBalance: number;
+  newPotMarketBalance: number;
+  yieldRoutedToDreamId: string | null;
+  yieldRoutedToDreamLabel: string | null;
+  didAccelerateDream: boolean;
+}
+
+/**
+ * Marcação a mercado independente por Pote Real (Pote 1 Escudo, Pote 2 Sonhos ou Pote 3 Riqueza).
+ * - Pote 3 (Riqueza): rendimento compõe exclusivamente no próprio Pote 3.
+ * - Pote 1 e Pote 2 sob `accelerate_dreams`: se Escudo >= 4m e houver Sonho ativo, redireciona
+ *   o rendimento do mês para acelerar o Sonho #1 (com spillover sequencial), sem jamais alterar `totalPrincipalContributed`.
+ */
+export function recordPotMarkToMarket(
+  goals: Goal[],
+  targetPot: GoalPillar,
+  newPotMarketBalance: number,
+  shieldHealth: ShieldHealthResult,
+  policy?: Partial<InvestmentAllocationPolicy> | null,
+  recordedAtISO: string = new Date().toISOString()
+): PotMarkToMarketResult {
+  const safeGoals: Goal[] = (goals ?? []).filter(Boolean).map((g) => {
+    const cur = roundMoney(Math.max(0, g.currentAmount || 0));
+    const principal = roundMoney(Math.max(0, g.totalPrincipalContributed ?? cur));
+    return {
+      ...g,
+      currentAmount: cur,
+      totalPrincipalContributed: principal,
+      totalYieldEarned: roundMoney(g.totalYieldEarned ?? cur - principal),
+    };
+  });
+
+  const potIndices = safeGoals
+    .map((g, idx) => (g.pillar === targetPot ? idx : -1))
+    .filter((idx) => idx >= 0);
+
+  const previousPotMarketBalance = roundMoney(
+    potIndices.reduce((sum, idx) => sum + (safeGoals[idx].currentAmount || 0), 0)
+  );
+  const clampedNewBalance = roundMoney(Math.max(0, newPotMarketBalance));
+  const deltaYield = roundMoney(clampedNewBalance - previousPotMarketBalance);
+  const deltaCents = Math.round(deltaYield * 100);
+  const deltaCentsByIdx = new Array<number>(safeGoals.length).fill(0);
+
+  const strategy = resolveYieldStrategy(policy);
+  const activeDreams = getSortedActiveDreamItems(safeGoals);
+  const topDream = activeDreams[0] ?? null;
+
+  let yieldRoutedToDreamId: string | null = null;
+  let yieldRoutedToDreamLabel: string | null = null;
+  let didAccelerateDream = false;
+
+  if (deltaCents !== 0 && safeGoals.length > 0) {
+    if (deltaCents > 0) {
+      const canAccelerateDreams =
+        targetPot !== 'wealth' &&
+        strategy === 'accelerate_dreams' &&
+        !shieldHealth.isBelowEmergencyFloor &&
+        !shieldHealth.effectiveRecoveryMode &&
+        activeDreams.length > 0;
+
+      if (canAccelerateDreams) {
+        let remaining = deltaCents;
+        for (const item of activeDreams) {
+          if (remaining <= 0) break;
+          const roomCents =
+            item.goal.targetAmount > 0
+              ? Math.max(
+                  0,
+                  Math.round((item.goal.targetAmount - (item.goal.currentAmount || 0)) * 100)
+                )
+              : remaining;
+          const give = Math.min(remaining, roomCents);
+          if (give > 0) {
+            deltaCentsByIdx[item.originalIdx] += give;
+            remaining -= give;
+          }
+        }
+        if (topDream && deltaCentsByIdx[topDream.originalIdx] > 0) {
+          didAccelerateDream = true;
+          yieldRoutedToDreamId = topDream.goal.id ?? null;
+          yieldRoutedToDreamLabel = topDream.goal.title;
+        }
+        if (remaining > 0 && potIndices.length > 0) {
+          const weights = potIndices.map((idx) =>
+            Math.max(0, Math.round((safeGoals[idx].currentAmount || 0) * 100))
+          );
+          const hasPos = weights.some((w) => w > 0);
+          const shares = allocateCentsByWeights(
+            remaining,
+            hasPos ? weights : potIndices.map(() => 1)
+          );
+          potIndices.forEach((goalIdx, pos) => {
+            deltaCentsByIdx[goalIdx] += shares[pos];
+          });
+        }
+      } else if (potIndices.length > 0) {
+        // Keep yield inside the target pot (Wealth always keeps; Shield <4m or proportional keeps)
+        const weights = potIndices.map((idx) =>
+          Math.max(0, Math.round((safeGoals[idx].currentAmount || 0) * 100))
+        );
+        const hasPos = weights.some((w) => w > 0);
+        const shares = allocateCentsByWeights(
+          deltaCents,
+          hasPos ? weights : potIndices.map(() => 1)
+        );
+        potIndices.forEach((goalIdx, pos) => {
+          deltaCentsByIdx[goalIdx] += shares[pos];
+        });
+      }
+    } else if (potIndices.length > 0) {
+      // Negative MTM applies strictly inside targetPot without draining other pots
+      let lossToAbsorb = Math.abs(deltaCents);
+      const balancesCents = potIndices.map((idx) =>
+        Math.max(0, Math.round((safeGoals[idx].currentAmount || 0) * 100))
+      );
+      const totalAvail = balancesCents.reduce((s, c) => s + c, 0);
+      if (totalAvail > 0) {
+        const shares = allocateCentsByWeights(
+          Math.min(lossToAbsorb, totalAvail),
+          balancesCents
+        );
+        shares.forEach((s, pos) => {
+          const goalIdx = potIndices[pos];
+          const take = Math.min(s, balancesCents[pos]);
+          deltaCentsByIdx[goalIdx] -= take;
+          balancesCents[pos] -= take;
+          lossToAbsorb -= take;
+        });
+        for (let pos = 0; pos < potIndices.length && lossToAbsorb > 0; pos++) {
+          const goalIdx = potIndices[pos];
+          const take = Math.min(lossToAbsorb, balancesCents[pos]);
+          deltaCentsByIdx[goalIdx] -= take;
+          balancesCents[pos] -= take;
+          lossToAbsorb -= take;
+        }
+      }
+    }
+  }
+
+  const updatedGoals: Goal[] = safeGoals.map((g, idx) => {
+    const principal = roundMoney(Math.max(0, g.totalPrincipalContributed ?? g.currentAmount ?? 0));
+    const nextCurrent = roundMoney(
+      Math.max(0, ((g.currentAmount || 0) * 100 + deltaCentsByIdx[idx]) / 100)
+    );
+    return {
+      ...g,
+      currentAmount: nextCurrent,
+      totalPrincipalContributed: principal,
+      totalYieldEarned: roundMoney(nextCurrent - principal),
+      ...(g.pillar === targetPot || deltaCentsByIdx[idx] !== 0
+        ? { lastMarkToMarketAt: recordedAtISO }
+        : {}),
+    };
+  });
+
+  const nextShieldBalance = roundMoney(
+    updatedGoals
+      .filter((g) => g.pillar === 'shield')
+      .reduce((sum, g) => sum + (g.currentAmount || 0), 0)
+  );
+  const nextShieldHealth = calculateShieldHealth(
+    nextShieldBalance,
+    shieldHealth.essentialMonthlyCost,
+    shieldHealth.shieldFloorMonths,
+    shieldHealth.shieldTargetMonths,
+    shieldHealth.effectiveRecoveryMode &&
+      nextShieldBalance < shieldHealth.shieldFloorAmount - 0.005,
+    {
+      hasUnresolvedFloorBreach: shieldHealth.hasUnresolvedFloorBreach,
+      costExpansionDetected: shieldHealth.isCostExpansionBelowFloor,
+      costExpansionSplit: policy?.costExpansionSplit,
+    }
+  );
+
+  const threePotsSummary = calculateThreePotsSummary(updatedGoals, nextShieldHealth, policy);
+  const unifiedPotSummary = calculateUnifiedPotSummary(updatedGoals, nextShieldHealth, policy);
+
+  return {
+    targetPot,
+    updatedGoals,
+    threePotsSummary,
+    unifiedPotSummary,
+    deltaYield,
+    previousPotMarketBalance,
+    newPotMarketBalance: clampedNewBalance,
+    yieldRoutedToDreamId,
+    yieldRoutedToDreamLabel,
+    didAccelerateDream,
+  };
+}
+
+function addMonthsToIsoDate(referenceDateISO: string, monthsToAdd: number): string {
+  const clean = (referenceDateISO || '').slice(0, 10);
+  const match = clean.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/);
+  const now = new Date();
+  const baseYear = match ? Number(match[1]) : now.getUTCFullYear();
+  const baseMonth = match ? Number(match[2]) - 1 : now.getUTCMonth();
+  const baseDay = match && match[3] ? Number(match[3]) : now.getUTCDate();
+
+  const totalMonths = baseYear * 12 + baseMonth + Math.max(0, Math.trunc(monthsToAdd));
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = totalMonths % 12;
+  const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(baseDay, daysInTargetMonth);
+
+  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth + 1).padStart(
+    2,
+    '0'
+  )}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+function addDaysToIsoDate(dateISO: string, daysToAdd: number): string {
+  const clean = (dateISO || '').slice(0, 10);
+  const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return clean;
+  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const next = new Date(ms + Math.trunc(daysToAdd) * 86400000);
+  return next.toISOString().slice(0, 10);
+}
+
+function diffDaysIso(fromDateISO: string, toDateISO: string): number {
+  const m1 = (fromDateISO || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const m2 = (toDateISO || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m1 || !m2) return 30;
+  const ms1 = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]));
+  const ms2 = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+  return Math.floor((ms2 - ms1) / 86400000);
+}
+
+export interface InvestmentTimelineETAInput {
+  goals: Goal[];
+  shieldHealth: ShieldHealthResult;
+  monthlyInvestableAmount: number;
+  policy?: Partial<InvestmentAllocationPolicy> | null;
+  referenceDateISO?: string;
+  maxMonths?: number;
+}
+
+function runEtaSimulation(params: {
+  goals: Goal[];
+  shieldHealth: ShieldHealthResult;
+  monthlyInvestableAmount: number;
+  policy?: Partial<InvestmentAllocationPolicy> | null;
+  yieldRatesPct: { shield: number; dreams: number; wealth: number };
+  forceProportionalYield: boolean;
+  referenceDateISO: string;
+  maxMonths: number;
+}): {
+  floorMonths: number | null;
+  tankMonths: number | null;
+  wealthMonths: number | null;
+  dreamCompletionById: Map<string, { months: number | null; ipcaTarget: number }>;
+} {
+  const simGoals: Goal[] = (params.goals ?? []).filter(Boolean).map((g, idx) => ({
+    ...g,
+    id: g.id ?? `goal-${idx}`,
+    currentAmount: Math.max(0, g.currentAmount || 0),
+    targetAmount: Math.max(1, g.targetAmount || 1),
+  }));
+
+  const dreamItemsInitial = simGoals.filter((g) => g.pillar === 'dreams');
+  const dreamCompletionById = new Map<string, { months: number | null; ipcaTarget: number }>();
+
+  let floorMonths: number | null = params.shieldHealth.isFloorSecured ? 0 : null;
+  let tankMonths: number | null = params.shieldHealth.isTankFull ? 0 : null;
+
+  const wealthGoalsInit = simGoals.filter((g) => g.pillar === 'wealth');
+  const wealthTargetTotal = roundMoney(
+    wealthGoalsInit.reduce((s, g) => s + (g.targetAmount || 0), 0)
+  );
+  const wealthBalanceInit = roundMoney(
+    wealthGoalsInit.reduce((s, g) => s + (g.currentAmount || 0), 0)
+  );
+  let wealthMonths: number | null =
+    wealthTargetTotal > 0 && wealthBalanceInit >= wealthTargetTotal - 0.005 ? 0 : null;
+
+  for (const d of dreamItemsInitial) {
+    if (d.currentAmount >= d.targetAmount - 0.005) {
+      dreamCompletionById.set(d.id!, { months: 0, ipcaTarget: roundMoney(d.targetAmount) });
+    }
+  }
+
+  const rShieldM = Math.pow(1 + params.yieldRatesPct.shield / 100, 1 / 12) - 1;
+  const rDreamsM = Math.pow(1 + params.yieldRatesPct.dreams / 100, 1 / 12) - 1;
+  const rWealthM = Math.pow(1 + params.yieldRatesPct.wealth / 100, 1 / 12) - 1;
+
+  const effStrategy: YieldRoutingStrategy = params.forceProportionalYield
+    ? 'proportional'
+    : resolveYieldStrategy(params.policy);
+
+  const essentialMonthly = params.shieldHealth.essentialMonthlyCost;
+  const floorMonthsCfg = params.shieldHealth.shieldFloorMonths;
+  const targetMonthsCfg = params.shieldHealth.shieldTargetMonths;
+  const floorAmt = params.shieldHealth.shieldFloorAmount;
+  const targetAmt = params.shieldHealth.shieldTargetAmount;
+  const monthlyContrib = Math.max(0, roundMoney(params.monthlyInvestableAmount));
+
+  let wasRecovery = params.shieldHealth.effectiveRecoveryMode;
+  let wasCostExpansion = params.shieldHealth.isCostExpansionBelowFloor;
+
+  for (let m = 1; m <= params.maxMonths; m++) {
+    const shieldCur = simGoals
+      .filter((g) => g.pillar === 'shield')
+      .reduce((s, g) => s + g.currentAmount, 0);
+
+    // Update effective targets with IPCA for dreams at month m
+    const effectiveGoalsForRouting: Goal[] = simGoals.map((g) => {
+      if (g.pillar !== 'dreams' || !g.adjustForIpca || !(g.annualIpcaRatePct && g.annualIpcaRatePct > 0)) {
+        return g;
+      }
+      const adjustedTarget = roundMoney(
+        g.targetAmount * Math.pow(1 + g.annualIpcaRatePct / 100, m / 12)
+      );
+      return {
+        ...g,
+        targetAmount: adjustedTarget,
+      };
+    });
+
+    if (essentialMonthly > 0 && shieldCur >= floorAmt - 0.005) {
+      wasRecovery = false;
+      wasCostExpansion = false;
+    }
+
+    const simHealth = calculateShieldHealth(
+      shieldCur,
+      essentialMonthly,
+      floorMonthsCfg,
+      targetMonthsCfg,
+      wasRecovery && shieldCur < floorAmt - 0.005,
+      {
+        hasUnresolvedFloorBreach:
+          params.shieldHealth.hasUnresolvedFloorBreach && shieldCur < floorAmt - 0.005,
+        costExpansionDetected: wasCostExpansion && shieldCur < floorAmt - 0.005,
+        costExpansionSplit: params.policy?.costExpansionSplit,
+      }
+    );
+
+    if (monthlyContrib > 0) {
+      const routing = calculateSmartMonthlyRouting({
+        investableAmount: monthlyContrib,
+        goals: effectiveGoalsForRouting,
+        shieldHealth: simHealth,
+        policy: params.policy,
+        shieldRecoveryMode: simHealth.effectiveRecoveryMode,
+      });
+
+      const allocMap = new Map<string, number>();
+      for (const a of routing.goalAllocations) {
+        if (a.amount > 0) {
+          allocMap.set(a.goalId, (allocMap.get(a.goalId) ?? 0) + a.amount);
+        }
+      }
+      for (const g of simGoals) {
+        const added = allocMap.get(g.id!) ?? 0;
+        if (added > 0) {
+          g.currentAmount = roundMoney(g.currentAmount + added);
+        }
+      }
+    }
+
+    // Monthly compound yield
+    const shieldPoolBal = simGoals
+      .filter((g) => g.pillar === 'shield')
+      .reduce((s, g) => s + g.currentAmount, 0);
+    const dreamsPoolBal = simGoals
+      .filter((g) => g.pillar === 'dreams')
+      .reduce((s, g) => s + g.currentAmount, 0);
+
+    const shieldMonthYield = roundMoney(shieldPoolBal * rShieldM);
+    const dreamsMonthYield = roundMoney(dreamsPoolBal * rDreamsM);
+
+    // Pote 3 always compounds inside Pote 3
+    for (const g of simGoals) {
+      if (g.pillar === 'wealth' && g.currentAmount > 0 && rWealthM > 0) {
+        g.currentAmount = roundMoney(g.currentAmount * (1 + rWealthM));
+      }
+    }
+
+    const shieldVaultGoal =
+      simGoals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID) ||
+      simGoals.find((g) => g.pillar === 'shield') ||
+      null;
+    const wealthVaultGoal =
+      simGoals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID) ||
+      simGoals.find((g) => g.pillar === 'wealth') ||
+      null;
+
+    const activeDreamsAtM = effectiveGoalsForRouting
+      .filter((g) => g.pillar === 'dreams' && !dreamCompletionById.has(g.id!))
+      .sort((a, b) => {
+        const pa = a.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+        const pb = b.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+        if (pa !== pb) return pa - pb;
+        return (a.deadline || '9999-12-31').localeCompare(b.deadline || '9999-12-31');
+      });
+
+    if (effStrategy === 'proportional') {
+      if (shieldVaultGoal && shieldMonthYield > 0) {
+        shieldVaultGoal.currentAmount = roundMoney(shieldVaultGoal.currentAmount + shieldMonthYield);
+      }
+      if (dreamsMonthYield > 0) {
+        const dreamWithBal = simGoals.filter((g) => g.pillar === 'dreams' && g.currentAmount > 0);
+        const totalD = dreamWithBal.reduce((s, g) => s + g.currentAmount, 0);
+        if (totalD > 0) {
+          for (const dg of dreamWithBal) {
+            dg.currentAmount = roundMoney(
+              dg.currentAmount + dreamsMonthYield * (dg.currentAmount / totalD)
+            );
+          }
+        } else if (wealthVaultGoal) {
+          wealthVaultGoal.currentAmount = roundMoney(wealthVaultGoal.currentAmount + dreamsMonthYield);
+        }
+      }
+    } else {
+      let combinedYield = roundMoney(shieldMonthYield + dreamsMonthYield);
+
+      if (simHealth.isBelowEmergencyFloor || simHealth.effectiveRecoveryMode) {
+        if (shieldVaultGoal && combinedYield > 0) {
+          shieldVaultGoal.currentAmount = roundMoney(shieldVaultGoal.currentAmount + combinedYield);
+          combinedYield = 0;
+        }
+      } else if (effStrategy === 'shield_first' && !simHealth.isTankFull && shieldVaultGoal) {
+        const room = Math.max(0, roundMoney(targetAmt - shieldVaultGoal.currentAmount));
+        const give = Math.min(combinedYield, room);
+        shieldVaultGoal.currentAmount = roundMoney(shieldVaultGoal.currentAmount + give);
+        combinedYield = roundMoney(combinedYield - give);
+      }
+
+      if (combinedYield > 0 && activeDreamsAtM.length > 0) {
+        for (const dEff of activeDreamsAtM) {
+          if (combinedYield <= 0) break;
+          const realDream = simGoals.find((g) => g.id === dEff.id);
+          if (!realDream) continue;
+          const room = Math.max(0, roundMoney(dEff.targetAmount - realDream.currentAmount));
+          const give = Math.min(combinedYield, room);
+          if (give > 0) {
+            realDream.currentAmount = roundMoney(realDream.currentAmount + give);
+            combinedYield = roundMoney(combinedYield - give);
+          }
+        }
+      }
+
+      if (combinedYield > 0) {
+        const afterShieldBal = shieldVaultGoal?.currentAmount ?? 0;
+        if (shieldVaultGoal && targetAmt > 0 && afterShieldBal < targetAmt - 0.005) {
+          const room = Math.max(0, roundMoney(targetAmt - afterShieldBal));
+          const give = Math.min(combinedYield, room);
+          shieldVaultGoal.currentAmount = roundMoney(shieldVaultGoal.currentAmount + give);
+          combinedYield = roundMoney(combinedYield - give);
+        }
+        if (combinedYield > 0 && wealthVaultGoal) {
+          wealthVaultGoal.currentAmount = roundMoney(wealthVaultGoal.currentAmount + combinedYield);
+        }
+      }
+    }
+
+    const updatedShieldSum = simGoals
+      .filter((g) => g.pillar === 'shield')
+      .reduce((s, g) => s + g.currentAmount, 0);
+
+    if (floorMonths === null && (floorAmt <= 0 || updatedShieldSum >= floorAmt - 0.005)) {
+      floorMonths = m;
+    }
+    if (tankMonths === null && (targetAmt <= 0 || updatedShieldSum >= targetAmt - 0.005)) {
+      tankMonths = m;
+    }
+
+    for (const d of simGoals) {
+      if (d.pillar !== 'dreams' || dreamCompletionById.has(d.id!)) continue;
+      const ipcaTarget =
+        d.adjustForIpca && d.annualIpcaRatePct && d.annualIpcaRatePct > 0
+          ? roundMoney(d.targetAmount * Math.pow(1 + d.annualIpcaRatePct / 100, m / 12))
+          : roundMoney(d.targetAmount);
+      if (d.currentAmount >= ipcaTarget - 0.005) {
+        dreamCompletionById.set(d.id!, { months: m, ipcaTarget });
+      }
+    }
+
+    const updatedWealthSum = simGoals
+      .filter((g) => g.pillar === 'wealth')
+      .reduce((s, g) => s + g.currentAmount, 0);
+    if (wealthMonths === null && wealthTargetTotal > 0 && updatedWealthSum >= wealthTargetTotal - 0.005) {
+      wealthMonths = m;
+    }
+
+    const allDreamsDone = dreamItemsInitial.every((d) => dreamCompletionById.has(d.id!));
+    if (
+      floorMonths !== null &&
+      tankMonths !== null &&
+      allDreamsDone &&
+      (wealthTargetTotal <= 0 || wealthMonths !== null)
+    ) {
+      break;
+    }
+  }
+
+  for (const d of dreamItemsInitial) {
+    if (!dreamCompletionById.has(d.id!)) {
+      const horizonIpca =
+        d.adjustForIpca && d.annualIpcaRatePct && d.annualIpcaRatePct > 0
+          ? roundMoney(d.targetAmount * Math.pow(1 + d.annualIpcaRatePct / 100, params.maxMonths / 12))
+          : roundMoney(d.targetAmount);
+      dreamCompletionById.set(d.id!, { months: null, ipcaTarget: horizonIpca });
+    }
+  }
+
+  return {
+    floorMonths,
+    tankMonths,
+    wealthMonths,
+    dreamCompletionById,
+  };
+}
+
+/**
+ * Protocolo X — Motor de Previsão de Datas Multifásico (ETA):
+ * Simula mês a mês (até 240 meses) transição automática entre fases, IPCA opcional em sonhos
+ * e compara o prazo com vs. sem Acelerador de Rendimentos (`acceleratedMonthsSaved`).
+ */
+export function calculateInvestmentTimelineETA(
+  input: InvestmentTimelineETAInput
+): InvestmentTimelineETA {
+  const referenceDateISO =
+    (input.referenceDateISO || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const maxMonths = Math.max(12, Math.min(480, Math.trunc(input.maxMonths ?? 240)));
+  const yieldRatesPct = resolveExpectedAnnualYieldPct(input.policy);
+  const monthlyInvestableUsed = roundMoney(Math.max(0, input.monthlyInvestableAmount || 0));
+
+  const withAccel = runEtaSimulation({
+    goals: input.goals,
+    shieldHealth: input.shieldHealth,
+    monthlyInvestableAmount: monthlyInvestableUsed,
+    policy: input.policy,
+    yieldRatesPct,
+    forceProportionalYield: false,
+    referenceDateISO,
+    maxMonths,
+  });
+
+  const withoutAccel = runEtaSimulation({
+    goals: input.goals,
+    shieldHealth: input.shieldHealth,
+    monthlyInvestableAmount: monthlyInvestableUsed,
+    policy: input.policy,
+    yieldRatesPct,
+    forceProportionalYield: true,
+    referenceDateISO,
+    maxMonths,
+  });
+
+  const makeMilestone = (targetAmount: number, monthsRemaining: number | null, alreadyReached: boolean): TimelineEtaMilestone => ({
+    targetAmount: roundMoney(targetAmount),
+    monthsRemaining,
+    estimatedDateISO:
+      monthsRemaining !== null ? addMonthsToIsoDate(referenceDateISO, monthsRemaining) : null,
+    isAlreadyReached: alreadyReached,
+  });
+
+  const dreams = (input.goals ?? [])
+    .filter((g) => Boolean(g) && g.pillar === 'dreams')
+    .sort((a, b) => {
+      const pa = a.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+      const pb = b.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+      if (pa !== pb) return pa - pb;
+      return (a.deadline || '9999-12-31').localeCompare(b.deadline || '9999-12-31');
+    });
+
+  const dreamsEta: DreamTimelineEtaItem[] = dreams.map((d, idx) => {
+    const id = d.id ?? `goal-${idx}`;
+    const simRes = withAccel.dreamCompletionById.get(id);
+    const noAccelRes = withoutAccel.dreamCompletionById.get(id);
+    const monthsRemaining = simRes?.months ?? null;
+    const monthsNoAccel = noAccelRes?.months ?? null;
+    const acceleratedMonthsSaved =
+      monthsRemaining !== null && monthsNoAccel !== null
+        ? Math.max(0, monthsNoAccel - monthsRemaining)
+        : monthsRemaining !== null && monthsNoAccel === null
+        ? Math.max(1, maxMonths - monthsRemaining)
+        : 0;
+    const isAlreadyReached = monthsRemaining === 0;
+    const layer: DreamLiquidityLayer =
+      d.dreamLiquidityLayer === 'medium_term_fixed' ? 'medium_term_fixed' : 'short_term_d0';
+
+    return {
+      goalId: id,
+      title: d.title,
+      targetAmount: roundMoney(d.targetAmount),
+      ipcaAdjustedTargetAmount: simRes?.ipcaTarget ?? roundMoney(d.targetAmount),
+      currentAmount: roundMoney(Math.max(0, d.currentAmount || 0)),
+      monthsRemaining,
+      estimatedDateISO:
+        monthsRemaining !== null ? addMonthsToIsoDate(referenceDateISO, monthsRemaining) : null,
+      monthsRemainingWithoutAccelerator: monthsNoAccel,
+      acceleratedMonthsSaved,
+      isAlreadyReached,
+      dreamLiquidityLayer: layer,
+    };
+  });
+
+  const wealthTargetTotal = roundMoney(
+    (input.goals ?? [])
+      .filter((g) => g.pillar === 'wealth')
+      .reduce((s, g) => s + Math.max(0, g.targetAmount || 0), 0)
+  );
+  const wealthBalanceTotal = roundMoney(
+    (input.goals ?? [])
+      .filter((g) => g.pillar === 'wealth')
+      .reduce((s, g) => s + Math.max(0, g.currentAmount || 0), 0)
+  );
+
+  return {
+    monthlyInvestableUsed,
+    annualNetYieldPctUsed: yieldRatesPct,
+    floor4mEta: makeMilestone(
+      input.shieldHealth.shieldFloorAmount,
+      withAccel.floorMonths,
+      input.shieldHealth.isFloorSecured
+    ),
+    fullTank10mEta: makeMilestone(
+      input.shieldHealth.shieldTargetAmount,
+      withAccel.tankMonths,
+      input.shieldHealth.isTankFull
+    ),
+    dreamsEta,
+    wealthFreedomEta:
+      wealthTargetTotal > 0
+        ? makeMilestone(
+            wealthTargetTotal,
+            withAccel.wealthMonths,
+            wealthBalanceTotal >= wealthTargetTotal - 0.005
+          )
+        : null,
+  };
+}
+
+// Tabela oficial regressiva de IOF (Decreto 6.306/2007), dias 1..29
+const BRAZIL_REGRESSIVE_IOF_TABLE_PCT = [
+  96, 93, 90, 86, 83, 80, 76, 73, 70, 66,
+  63, 60, 56, 53, 50, 46, 43, 40, 36, 33,
+  30, 26, 23, 20, 16, 13, 10, 6, 3,
+] as const;
+
+export function getRegressiveIofRatePct(daysElapsed: number): number {
+  const safeDays = Math.trunc(daysElapsed);
+  if (safeDays >= 30) return 0;
+  if (safeDays <= 1) return BRAZIL_REGRESSIVE_IOF_TABLE_PCT[0];
+  return BRAZIL_REGRESSIVE_IOF_TABLE_PCT[safeDays - 1] ?? 0;
+}
+
+/**
+ * Protocolo X — Radar de IOF (30 dias):
+ * Identifica quanto já está livre de IOF no pote e alerta se o resgate atingir aportes < 30 dias.
+ */
+export function evaluateIOFWithdrawalGuard(
+  contributions: GoalContribution[],
+  goalIds: string[],
+  requestedAmount: number,
+  referenceDateISO: string = new Date().toISOString().slice(0, 10),
+  potTotalBalance?: number
+): IOFWithdrawalGuardResult {
+  const safeRequested = roundMoney(Math.max(0, requestedAmount || 0));
+  const idSet = new Set((goalIds ?? []).filter(Boolean));
+  const refDate = referenceDateISO.slice(0, 10);
+
+  const matching = (contributions ?? []).filter(
+    (c) => Boolean(c) && idSet.has(c.goalId) && Number.isFinite(c.amount) && c.amount > 0
+  );
+
+  const recentContribs: Array<{ amount: number; daysElapsed: number; freeDateISO: string }> = [];
+  let olderTotal = 0;
+
+  for (const c of matching) {
+    const cDate = (c.date || '').slice(0, 10);
+    const daysElapsed = Math.max(0, diffDaysIso(cDate, refDate));
+    if (daysElapsed < 30) {
+      recentContribs.push({
+        amount: roundMoney(c.amount),
+        daysElapsed,
+        freeDateISO: addDaysToIsoDate(cDate, 30),
+      });
+    } else {
+      olderTotal = roundMoney(olderTotal + c.amount);
+    }
+  }
+
+  recentContribs.sort((a, b) => b.daysElapsed - a.daysElapsed); // closest to 30 days first
+  const recentTotal = roundMoney(recentContribs.reduce((s, r) => s + r.amount, 0));
+
+  const iofFreeAvailableNow =
+    typeof potTotalBalance === 'number' && Number.isFinite(potTotalBalance)
+      ? roundMoney(Math.max(0, potTotalBalance - recentTotal))
+      : olderTotal;
+
+  const rawExcess = Math.max(0, roundMoney(safeRequested - iofFreeAvailableNow));
+  const amountSubjectToIof = roundMoney(Math.min(rawExcess, recentTotal));
+
+  if (amountSubjectToIof <= 0 || recentContribs.length === 0) {
+    return {
+      requestedAmount: safeRequested,
+      iofFreeAvailableNow,
+      amountSubjectToIof: 0,
+      estimatedIofRatePct: 0,
+      estimatedIofFee: 0,
+      nextIofFreeDateISO: null,
+      daysUntilNextIofFree: 0,
+      hasIofWarning: false,
+    };
+  }
+
+  // Consume recent tranches closest to expiring or evaluate weighted IOF
+  let rem = amountSubjectToIof;
+  let weightedRateNum = 0;
+  let estimatedIofFee = 0;
+  let nextIofFreeDateISO: string | null = null;
+  let daysUntilNextIofFree = 30;
+
+  for (const tranche of recentContribs) {
+    if (rem <= 0) break;
+    const used = Math.min(rem, tranche.amount);
+    const ratePct = getRegressiveIofRatePct(tranche.daysElapsed);
+    const daysLeft = Math.max(1, 30 - tranche.daysElapsed);
+
+    if (!nextIofFreeDateISO || daysLeft < daysUntilNextIofFree) {
+      nextIofFreeDateISO = tranche.freeDateISO;
+      daysUntilNextIofFree = daysLeft;
+    }
+
+    // IOF sobre o rendimento proporcional estimado do lote no período (~10.5% a.a. CDI líquido)
+    const estimatedAccruedYield = used * Math.max(1, tranche.daysElapsed) * (0.105 / 365);
+    estimatedIofFee += estimatedAccruedYield * (ratePct / 100);
+    weightedRateNum += used * ratePct;
+    rem = roundMoney(rem - used);
+  }
+
+  const estimatedIofRatePct =
+    amountSubjectToIof > 0 ? Number((weightedRateNum / amountSubjectToIof).toFixed(1)) : 0;
+
+  return {
+    requestedAmount: safeRequested,
+    iofFreeAvailableNow,
+    amountSubjectToIof,
+    estimatedIofRatePct,
+    estimatedIofFee: Math.max(0.01, roundMoney(estimatedIofFee)),
+    nextIofFreeDateISO,
+    daysUntilNextIofFree,
+    hasIofWarning: true,
+  };
+}
+
+/**
+ * Protocolo X — Simulador de Aporte Extra / Bônus (13º / Plantão Extra):
+ * Compara 3 rotas estratégicas para um valor extraordinário.
+ */
+export function calculateWindfallRoutingOptions(
+  windfallAmount: number,
+  goals: Goal[],
+  shieldHealth: ShieldHealthResult,
+  policy?: Partial<InvestmentAllocationPolicy> | null
+): WindfallRoutingOption[] {
+  const safeAmount = roundMoney(Math.max(0, windfallAmount || 0));
+  const safeGoals = ensureSystemPillarVaults(goals);
+  const yieldRates = resolveExpectedAnnualYieldPct(policy);
+  const annualWealthRate = yieldRates.wealth / 100;
+
+  const shieldVault =
+    safeGoals.find((g) => g.id === SYSTEM_SHIELD_VAULT_ID) ||
+    safeGoals.find((g) => g.pillar === 'shield')!;
+  const wealthVault =
+    safeGoals.find((g) => g.id === SYSTEM_WEALTH_VAULT_ID) ||
+    safeGoals.find((g) => g.pillar === 'wealth')!;
+  const activeDreams = getSortedActiveDreamItems(safeGoals);
+  const topDream = activeDreams[0]?.goal ?? null;
+
+  const baseEta = calculateInvestmentTimelineETA({
+    goals: safeGoals,
+    shieldHealth,
+    monthlyInvestableAmount: Math.max(1000, safeAmount * 0.2),
+    policy,
+  });
+  const baseTopDreamMonths = baseEta.dreamsEta.find((d) => d.goalId === topDream?.id)?.monthsRemaining ?? null;
+
+  const evaluateOptionMetrics = (
+    allocations: Array<{ goalId: string; title: string; pillar: GoalPillar; amount: number }>
+  ) => {
+    const addedById = new Map<string, number>();
+    let shieldAdded = 0;
+    let wealthAdded = 0;
+    for (const a of allocations) {
+      addedById.set(a.goalId, (addedById.get(a.goalId) ?? 0) + a.amount);
+      if (a.pillar === 'shield') shieldAdded += a.amount;
+      if (a.pillar === 'wealth') wealthAdded += a.amount;
+    }
+
+    const projectedGoals = safeGoals.map((g) => {
+      const add = addedById.get(g.id!) ?? 0;
+      return add > 0 ? { ...g, currentAmount: roundMoney(g.currentAmount + add) } : g;
+    });
+    const nextShieldBal = roundMoney(shieldHealth.shieldBalance + shieldAdded);
+    const nextShieldHealth = calculateShieldHealth(
+      nextShieldBal,
+      shieldHealth.essentialMonthlyCost,
+      shieldHealth.shieldFloorMonths,
+      shieldHealth.shieldTargetMonths,
+      shieldHealth.effectiveRecoveryMode && nextShieldBal < shieldHealth.shieldFloorAmount - 0.005,
+      {
+        hasUnresolvedFloorBreach: shieldHealth.hasUnresolvedFloorBreach,
+        costExpansionDetected: shieldHealth.isCostExpansionBelowFloor,
+        costExpansionSplit: policy?.costExpansionSplit,
+      }
+    );
+
+    let monthsSavedOnTopDream = 0;
+    if (topDream) {
+      const nextEta = calculateInvestmentTimelineETA({
+        goals: projectedGoals,
+        shieldHealth: nextShieldHealth,
+        monthlyInvestableAmount: Math.max(1000, safeAmount * 0.2),
+        policy,
+      });
+      const nextTopDreamMonths =
+        nextEta.dreamsEta.find((d) => d.goalId === topDream.id)?.monthsRemaining ?? null;
+      if (baseTopDreamMonths !== null && nextTopDreamMonths !== null) {
+        monthsSavedOnTopDream = Math.max(0, baseTopDreamMonths - nextTopDreamMonths);
+      }
+    }
+
+    return {
+      projected30yWealthValue: roundMoney(wealthAdded * Math.pow(1 + annualWealthRate, 30)),
+      monthsSavedOnTopDream,
+      newShieldCoverageMonths: nextShieldHealth.coverageMonths,
+    };
+  };
+
+  // Option 1: Piloto Automático Trifásico
+  const triphasic = calculateSmartMonthlyRouting({
+    investableAmount: safeAmount,
+    goals: safeGoals,
+    shieldHealth,
+    policy,
+    shieldRecoveryMode: shieldHealth.effectiveRecoveryMode,
+  });
+  const opt1Allocations = triphasic.goalAllocations
+    .filter((a) => a.amount > 0)
+    .map((a) => ({
+      goalId: a.goalId,
+      title: a.title,
+      pillar: a.pillar,
+      amount: a.amount,
+    }));
+
+  // Option 2: Turbinar Sonho #1 (com proteção ao chão de 4m se em recovery)
+  const opt2Allocations: Array<{ goalId: string; title: string; pillar: GoalPillar; amount: number }> = [];
+  if (safeAmount > 0) {
+    let rem = safeAmount;
+    if (shieldHealth.isBelowEmergencyFloor && shieldHealth.effectiveRecoveryMode) {
+      const floorNeed = Math.min(rem, shieldHealth.missingToFloorAmount);
+      if (floorNeed > 0) {
+        opt2Allocations.push({
+          goalId: shieldVault.id!,
+          title: shieldVault.title,
+          pillar: 'shield',
+          amount: roundMoney(floorNeed),
+        });
+        rem = roundMoney(rem - floorNeed);
+      }
+    }
+    if (rem > 0 && topDream) {
+      const room = Math.max(0, roundMoney(topDream.targetAmount - topDream.currentAmount));
+      const give = room > 0 ? Math.min(rem, room) : rem;
+      if (give > 0) {
+        opt2Allocations.push({
+          goalId: topDream.id!,
+          title: topDream.title,
+          pillar: 'dreams',
+          amount: roundMoney(give),
+        });
+        rem = roundMoney(rem - give);
+      }
+    }
+    if (rem > 0) {
+      opt2Allocations.push({
+        goalId: wealthVault.id!,
+        title: wealthVault.title,
+        pillar: 'wealth',
+        amount: roundMoney(rem),
+      });
+    }
+  }
+
+  // Option 3: Acelerar Riqueza 30 Anos (100% Pote 3)
+  const opt3Allocations =
+    safeAmount > 0
+      ? [
+          {
+            goalId: wealthVault.id!,
+            title: wealthVault.title,
+            pillar: 'wealth' as GoalPillar,
+            amount: safeAmount,
+          },
+        ]
+      : [];
+
+  return [
+    {
+      optionId: 'triphasic_pilot',
+      title: 'Piloto Automático Trifásico',
+      description: 'Segue exatamente as proporções da fase atual entre Escudo, Sonhos e Riqueza.',
+      windfallAmount: safeAmount,
+      allocations: opt1Allocations,
+      ...evaluateOptionMetrics(opt1Allocations),
+    },
+    {
+      optionId: 'boost_dream_1',
+      title: topDream ? `Turbinar Sonho: ${topDream.title}` : 'Turbinar Sonhos & Projetos',
+      description: topDream
+        ? `Prioriza o objetivo "${topDream.title}" para encurtar a data de realização.`
+        : 'Prioriza objetivos de curto/médio prazo antes da liberdade de longo prazo.',
+      windfallAmount: safeAmount,
+      allocations: opt2Allocations,
+      ...evaluateOptionMetrics(opt2Allocations),
+    },
+    {
+      optionId: 'wealth_compounding',
+      title: 'Acelerar Riqueza 30 Anos',
+      description: 'Direciona 100% para o Pote 3 maximizando os juros compostos em 30 anos.',
+      windfallAmount: safeAmount,
+      allocations: opt3Allocations,
+      ...evaluateOptionMetrics(opt3Allocations),
+    },
+  ];
+}
+
+const DEFAULT_WEALTH_ASSET_CLASSES: WealthAssetClassTarget[] = [
+  { assetClass: 'Tesouro IPCA+', targetPct: 40, currentPct: 40 },
+  { assetClass: 'ETFs Globais', targetPct: 35, currentPct: 35 },
+  { assetClass: 'Ações & FIIs Brasil', targetPct: 25, currentPct: 25 },
+];
+
+/**
+ * Protocolo X — Bússola do Pote 3 (Equilíbrio de CPF 50/50 + Rebalanceamento por Aporte Sem Venda).
+ */
+export function calculateWealthCpfAndRebalanceCompass(
+  wealthGoalsOrGoal: Goal | Goal[] | null | undefined,
+  policy?: Partial<InvestmentAllocationPolicy> | null,
+  partners?: {
+    partnerAUid?: string;
+    partnerBUid?: string;
+    partnerAName?: string;
+    partnerBName?: string;
+  }
+): WealthCpfRebalanceCompass {
+  const partnerAUid = partners?.partnerAUid || 'partnerA';
+  const partnerBUid = partners?.partnerBUid || 'partnerB';
+  const partnerAName = partners?.partnerAName || 'Parceiro A';
+  const partnerBName = partners?.partnerBName || 'Parceiro B';
+
+  const wealthList = Array.isArray(wealthGoalsOrGoal)
+    ? wealthGoalsOrGoal.filter((g) => Boolean(g) && g.pillar === 'wealth')
+    : wealthGoalsOrGoal
+    ? [wealthGoalsOrGoal]
+    : [];
+
+  let totalWealthBalance = 0;
+  let partnerACurrentBalance = 0;
+  let partnerBCurrentBalance = 0;
+
+  for (const g of wealthList) {
+    totalWealthBalance = roundMoney(totalWealthBalance + Math.max(0, g.currentAmount || 0));
+    const custody = g.custodyByPartner;
+    if (custody && typeof custody === 'object') {
+      partnerACurrentBalance = roundMoney(
+        partnerACurrentBalance + Math.max(0, Number(custody[partnerAUid]) || 0)
+      );
+      partnerBCurrentBalance = roundMoney(
+        partnerBCurrentBalance + Math.max(0, Number(custody[partnerBUid]) || 0)
+      );
+    }
+  }
+
+  const custodySum = roundMoney(partnerACurrentBalance + partnerBCurrentBalance);
+  const rawTargetA = policy?.wealthCpfSplitTarget?.partnerAPct ?? 50;
+  const rawTargetB = policy?.wealthCpfSplitTarget?.partnerBPct ?? 50;
+  const targetSum = rawTargetA + rawTargetB > 0 ? rawTargetA + rawTargetB : 100;
+  const targetPartnerAPct = Number(((rawTargetA / targetSum) * 100).toFixed(2));
+  const targetPartnerBPct = Number(((rawTargetB / targetSum) * 100).toFixed(2));
+
+  const partnerACurrentPct =
+    custodySum > 0 ? Number(((partnerACurrentBalance / custodySum) * 100).toFixed(2)) : 50;
+  const partnerBCurrentPct =
+    custodySum > 0 ? Number(((partnerBCurrentBalance / custodySum) * 100).toFixed(2)) : 50;
+
+  const deficitPctA = targetPartnerAPct - partnerACurrentPct;
+  const deficitPctB = targetPartnerBPct - partnerBCurrentPct;
+
+  const recommendA = deficitPctA >= deficitPctB;
+  const recommendedNextDepositPartnerUid = recommendA ? partnerAUid : partnerBUid;
+  const recommendedNextDepositPartnerName = recommendA ? partnerAName : partnerBName;
+
+  const effectiveTotal = custodySum > 0 ? custodySum : totalWealthBalance;
+  const idealBalanceA = roundMoney(effectiveTotal * (targetPartnerAPct / 100));
+  const imbalanceAmount =
+    custodySum > 0 ? roundMoney(Math.abs(idealBalanceA - partnerACurrentBalance)) : 0;
+
+  const classes =
+    policy?.wealthAssetClasses && policy.wealthAssetClasses.length > 0
+      ? policy.wealthAssetClasses
+      : DEFAULT_WEALTH_ASSET_CLASSES;
+
+  const assetClassDrift = classes.map((c) => {
+    const targetPct = Number((Number(c.targetPct) || 0).toFixed(2));
+    const currentPct = Number((Number(c.currentPct) || 0).toFixed(2));
+    const deltaPct = Number((targetPct - currentPct).toFixed(2));
+    const action: 'buy_next' | 'hold' | 'balanced' =
+      deltaPct > 1 ? 'buy_next' : deltaPct < -1 ? 'hold' : 'balanced';
+    return {
+      assetClass: c.assetClass,
+      targetPct,
+      currentPct,
+      deltaPct,
+      action,
+    };
+  });
+
+  const sortedByDeficit = [...assetClassDrift].sort((a, b) => b.deltaPct - a.deltaPct);
+  const recommendedNextAssetClass =
+    sortedByDeficit.find((item) => item.deltaPct > 0)?.assetClass ??
+    sortedByDeficit[0]?.assetClass ??
+    null;
+
+  return {
+    totalWealthBalance,
+    partnerAUid,
+    partnerBUid,
+    partnerAName,
+    partnerBName,
+    partnerACurrentBalance,
+    partnerBCurrentBalance,
+    partnerACurrentPct,
+    partnerBCurrentPct,
+    targetPartnerAPct,
+    targetPartnerBPct,
+    recommendedNextDepositPartnerUid,
+    recommendedNextDepositPartnerName,
+    imbalanceAmount,
+    assetClassDrift,
+    recommendedNextAssetClass,
+  };
+}
 
