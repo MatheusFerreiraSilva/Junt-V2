@@ -20,6 +20,7 @@ import { DepositPiggyModal } from '../components/modals/DepositPiggyModal';
 import { MonthSelector } from '../components/MonthSelector';
 import { ScreenId } from '../components/Navigation';
 import { CoupleMonogramPair, PartnerMonogram } from '../components/PartnerMonogram';
+import { BillReserveVaultCard } from '../components/cards/BillReserveVaultCard';
 import { useFinance } from '../context/FinanceContext';
 import { calculateSmartMonthlyRouting } from '../domain/shieldEngine';
 import { roundMoney, type MandatoryGoalsStatus } from '../domain/waterfallEngine';
@@ -78,6 +79,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     viewLens = 'couple',
     setViewLens,
     individualCycleSummary,
+    billReserveVault = [],
+    billReserveVaultBalance = 0,
+    settleBillReserveEntry,
+    settleBillReserveGroup,
   } = useFinance();
 
   const [structureExpanded, setStructureExpanded] = useState(true);
@@ -148,13 +153,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         Math.max(0, allowance.unlockedAllowanceB || 0)
     );
   const taxVaultLockedTotal = Math.max(0, liquidity.taxVaultLockedTotal || 0);
+  const safeBillReserveBalance = Math.max(
+    0,
+    billReserveVaultBalance || waterfallResult.billReserveVaultBalance || 0
+  );
+  const safeProgrammedLockedBalance = Math.max(
+    0,
+    waterfallResult.programmedPurchaseLockedBalance || 0
+  );
   const totalAllocatedOrSpent =
     waterfallResult.totalAllocatedOrSpent ??
     roundMoney(
       mandatoryGoalsAllocated +
         (structure.actualStructureTotal || 0) +
         allowancesAllocatedTotal +
-        taxVaultLockedTotal
+        taxVaultLockedTotal +
+        safeBillReserveBalance +
+        safeProgrammedLockedBalance
     );
   const freeCashInAccountNow =
     waterfallResult.freeCashInAccountNow ??
@@ -168,6 +183,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const structureBarPct = Math.max(0, (structure.actualStructureTotal / poolBarBase) * 100);
   const allowancesBarPct = Math.max(0, (allowancesAllocatedTotal / poolBarBase) * 100);
   const taxVaultBarPct = Math.max(0, (taxVaultLockedTotal / poolBarBase) * 100);
+  const vaultsReservedBarPct = Math.max(
+    0,
+    ((safeBillReserveBalance + safeProgrammedLockedBalance) / poolBarBase) * 100
+  );
   const freeCashBarPct = Math.max(0, (freeCashInAccountNow / poolBarBase) * 100);
 
   const mandatoryStepPct =
@@ -654,6 +673,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     title={`Cofre Fiscal: ${formatCurrency(taxVaultLockedTotal)}`}
                   />
                 )}
+                {vaultsReservedBarPct > 0 && (
+                  <div
+                    className="h-full bg-[#7182E3] transition-all duration-300"
+                    style={{ width: `${vaultsReservedBarPct}%` }}
+                    title={`Cofre de Fatura 1x + Pote 2A: ${formatCurrency(
+                      safeBillReserveBalance + safeProgrammedLockedBalance
+                    )}`}
+                  />
+                )}
                 {freeCashBarPct > 0 && (
                   <div
                     className="h-full transition-all duration-300"
@@ -1007,6 +1035,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         </section>
       )}
+
+      {/* BLOCO 1B — COFRE DE FATURA (CRÉDITO 1x) */}
+      <BillReserveVaultCard
+        billReserveVault={billReserveVault}
+        billReserveVaultBalance={safeBillReserveBalance}
+        creditCards={householdConfig?.creditCards}
+        expenses={state.expenses}
+        viewLens={viewLens}
+        myPartnerRole={
+          coupleAccount?.partner2Uid && currentUser?.uid === coupleAccount.partner2Uid
+            ? 'partner2'
+            : 'partner1'
+        }
+        myUid={currentUser?.uid}
+        onSettleEntry={async (entryId) => {
+          if (settleBillReserveEntry) await settleBillReserveEntry(entryId);
+        }}
+        onSettleGroup={async (cardId, dueDate) => {
+          if (settleBillReserveGroup) await settleBillReserveGroup(cardId, dueDate);
+        }}
+      />
 
       {/* BLOCO 2 — ROTEIRO DA CASCATA 60 / 30 / 10 (4 PASSOS NUMERADOS) */}
       <section aria-label="Roteiro da Cascata 60 / 30 / 10" className="space-y-4">

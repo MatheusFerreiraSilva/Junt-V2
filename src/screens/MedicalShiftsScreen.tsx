@@ -35,6 +35,7 @@ import {
   shiftCivilToday,
   getShiftBalance,
   getCycleIdFromDate,
+  calculateHospitalReliabilityMetrics,
 } from '../utils/shiftsEngine';
 import { formatCurrency, formatMonthYear, getNextMonth, getPreviousMonth } from '../utils/formatters';
 import { MedicalShiftModal } from '../components/modals/MedicalShiftModal';
@@ -404,8 +405,34 @@ export const MedicalShiftsScreen: React.FC = () => {
       .sort((a, b) => new Date(b.legacy.dateWorked).getTime() - new Date(a.legacy.dateWorked).getTime());
   }, [monthScopedShifts, selectedHospitalKey, statusFilter]);
 
+  const scopedHospitalReliabilityMap = useMemo(() => {
+    if (partnerFilter === 'both') return hospitalReliabilityMap;
+    const partnerIds = new Set(partnerShifts.map((s) => s.id));
+    const partnerUid =
+      partnerFilter === 'partner2'
+        ? coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+        : coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+    const filteredRecords = (v23MedicalShifts || []).filter(
+      (rec) =>
+        (rec.id && partnerIds.has(rec.id)) ||
+        rec.doctorUid === partnerFilter ||
+        rec.doctorUid === partnerUid
+    );
+    return calculateHospitalReliabilityMetrics(filteredRecords, householdConfig.hospitals);
+  }, [
+    partnerFilter,
+    hospitalReliabilityMap,
+    partnerShifts,
+    coupleAccount?.partner1Uid,
+    coupleAccount?.partner2Uid,
+    householdConfig.memberUids,
+    householdConfig.hospitals,
+    currentUser?.uid,
+    v23MedicalShifts,
+  ]);
+
   const selectedHospitalName = selectedHospitalKey
-    ? hospitalReliabilityMap[selectedHospitalKey]?.hospitalName || selectedHospitalKey
+    ? scopedHospitalReliabilityMap[selectedHospitalKey]?.hospitalName || selectedHospitalKey
     : null;
 
   const formattedMonthLabel = useMemo(() => formatMonthYear(selectedMonth), [selectedMonth]);
@@ -897,7 +924,7 @@ export const MedicalShiftsScreen: React.FC = () => {
 
       {/* Layer 4: Score por Hospital & Pagador */}
       <HospitalScoreBoard
-        hospitalReliabilityMap={hospitalReliabilityMap}
+        hospitalReliabilityMap={scopedHospitalReliabilityMap}
         selectedHospitalKey={selectedHospitalKey}
         onSelectHospital={setSelectedHospitalKey}
       />

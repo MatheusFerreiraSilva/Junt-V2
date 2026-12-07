@@ -845,7 +845,7 @@ export interface EvaluateInstallmentCommitmentInput {
   partnerId?: string;
   partnerUidMap?: { partner1Uid?: string; partner2Uid?: string };
   currentCycleId?: string;
-  shifts?: Array<Partial<MedicalShiftRecord> & Partial<MedicalShift>>;
+  shifts?: Array<Partial<MedicalShiftRecord> | Partial<MedicalShift>>;
   hospitals?: HospitalConfig[];
   creditCards?: CreditCardConfig[];
   billReserveVault?: BillReserveVaultEntry[];
@@ -960,15 +960,16 @@ export function evaluateInstallmentCommitment(
     if (!s) continue;
     const status = String((s as MedicalShiftRecord).status || (s as MedicalShift).v2Status || '');
     const amt = Math.max(0, roundMoney(Number(s.netAmount ?? s.grossAmount ?? 0)));
+    const institution = (s as MedicalShiftRecord).institution || (s as MedicalShift).hospitalName;
     if (status === 'defaulted') {
       defaultedTotal = roundMoney(defaultedTotal + amt);
-      if (s.institution || (s as MedicalShift).hospitalName) {
-        riskyHospitals.add(String(s.institution || (s as MedicalShift).hospitalName));
+      if (institution) {
+        riskyHospitals.add(String(institution));
       }
     } else if (status === 'overdue' || status === 'disputed') {
       overdueOrDisputedTotal = roundMoney(overdueOrDisputedTotal + amt);
-      if (s.institution || (s as MedicalShift).hospitalName) {
-        riskyHospitals.add(String(s.institution || (s as MedicalShift).hospitalName));
+      if (institution) {
+        riskyHospitals.add(String(institution));
       }
     }
   }

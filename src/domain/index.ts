@@ -12,6 +12,7 @@ export type {
   CashForecastClimate,
   ConservativeBaseIncomeResult,
   CreditDebitScope,
+  CreditDebitSummary,
   DatedEventGuardResult,
   DreamDistributionMode,
   DreamLiquidityLayer,

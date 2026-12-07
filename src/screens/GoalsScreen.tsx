@@ -28,6 +28,7 @@ import {
 import { InternalPillarTransferModal } from '../components/investments/InternalPillarTransferModal';
 import { WindfallRouterModal } from '../components/investments/WindfallRouterModal';
 import { WealthCompassModal } from '../components/investments/WealthCompassModal';
+import { ProgrammedPurchasesCard } from '../components/cards/ProgrammedPurchasesCard';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   calculateInvestmentTimelineETA,
@@ -105,6 +106,13 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
     activateTemporaryFocus,
     clearTemporaryFocus,
     updateInvestmentPolicy,
+    viewLens = 'couple',
+    programmedPurchases = [],
+    programmedPurchaseLockedBalance = 0,
+    createProgrammedPurchase,
+    fundProgrammedPurchase,
+    completeProgrammedPurchasePix,
+    cancelProgrammedPurchase,
   } = finance;
 
   const editGoalContribution = updateGoalContribution ?? updateV23GoalContribution;
@@ -182,8 +190,13 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
   const effectiveThreePots = useMemo(
     () =>
       threePotsSummary ??
-      calculateThreePotsSummary(effectiveGoals, effectiveShieldHealth, effectivePolicy),
-    [threePotsSummary, effectiveGoals, effectiveShieldHealth, effectivePolicy]
+      calculateThreePotsSummary(
+        effectiveGoals,
+        effectiveShieldHealth,
+        effectivePolicy,
+        programmedPurchases
+      ),
+    [threePotsSummary, effectiveGoals, effectiveShieldHealth, effectivePolicy, programmedPurchases]
   );
 
   const effectiveEta = useMemo(
@@ -913,6 +926,46 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
         onOpenRedeemWealth={() => openRedemptionModal('wealth_extraordinary', wealthGoal)}
         onQuickRouteDeposit={(id, amt) => void handleQuickRouteDeposit(id, amt)}
         busyAction={busyAction}
+      />
+
+      {/* 3B. ENVELOPES DE COMPRA PROGRAMADA (POTE 2A BLINDADO) */}
+      <ProgrammedPurchasesCard
+        programmedPurchases={programmedPurchases}
+        programmedPurchaseLockedBalance={
+          programmedPurchaseLockedBalance ||
+          effectiveThreePots.dreamsPot.programmedPurchaseLockedBalance ||
+          0
+        }
+        dreamsFreeForQueueBalance={
+          effectiveThreePots.dreamsPot.dreamsFreeForQueueBalance ??
+          effectiveThreePots.dreamsPot.marketBalance
+        }
+        freeCashInAccountNow={waterfallResult?.freeCashInAccountNow ?? 0}
+        viewLens={viewLens}
+        goals={effectiveGoals}
+        onCreateEnvelope={async (input) => {
+          if (!createProgrammedPurchase) {
+            throw new Error('Criação de Compra Programada indisponível.');
+          }
+          return createProgrammedPurchase(input);
+        }}
+        onFundEnvelope={async (envelopeId, amount, source) => {
+          if (!fundProgrammedPurchase) {
+            throw new Error('Aporte em Compra Programada indisponível.');
+          }
+          await fundProgrammedPurchase(envelopeId, amount, source);
+        }}
+        onCompletePixPurchase={async (envelopeId) => {
+          if (!completeProgrammedPurchasePix) {
+            throw new Error('Conclusão no Pix indisponível.');
+          }
+          await completeProgrammedPurchasePix(envelopeId);
+        }}
+        onCancelEnvelope={async (envelopeId) => {
+          if (cancelProgrammedPurchase) {
+            await cancelProgrammedPurchase(envelopeId);
+          }
+        }}
       />
 
       {/* 4. PAINEL DE GRÁFICOS INTERATIVOS (3 ABAS) */}

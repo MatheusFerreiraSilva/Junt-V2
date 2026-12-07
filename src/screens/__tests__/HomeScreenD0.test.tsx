@@ -243,7 +243,9 @@ describe('Protocolo D.0 + D.6 — Novo Topo Executivo & Seletor de Lente (Nós v
     expect(screen.queryByText(/Saldo de Ana/i)).toBeNull();
 
     // Abas Extrato e Plantões exibem banner discreto com botão de retorno em 1 clique
-    const banners = screen.getAllByText(/Filtro ativo: Meu Espaço \(mostrando apenas seus registros\)/i);
+    const banners = screen.getAllByText(
+      /Filtro ativo: Meu Espaço \(mostrando apenas seus (registros|plantões)\)/i
+    );
     expect(banners.length).toBe(2);
 
     // Plantões filtrados apenas para Matheus (Hospital Albert Einstein) no modo individual

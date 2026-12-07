@@ -295,6 +295,29 @@ export const ThreePotsOverviewGrid: React.FC<ThreePotsOverviewGridProps> = ({
                   {formatSignedCurrency(dreamsPot.yieldEarned)}
                 </strong>
               </div>
+              <div className="pt-2 border-t border-[#383D47] space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[#9CA3AF]">Livre para Sonhos (Fila)</span>
+                  <strong
+                    data-testid="pot-dreams-free-queue"
+                    className="text-[#F4F5F7]"
+                  >
+                    {formatCurrency(
+                      dreamsPot.dreamsFreeForQueueBalance ?? dreamsPot.marketBalance,
+                      true
+                    )}
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[#9CA3AF]">Carimbado em Compras Programadas (2A)</span>
+                  <strong
+                    data-testid="pot-dreams-programmed-locked"
+                    className="text-[#7182E3]"
+                  >
+                    {formatCurrency(dreamsPot.programmedPurchaseLockedBalance ?? 0, true)}
+                  </strong>
+                </div>
+              </div>
             </div>
 
             {/* Priority Queue */}

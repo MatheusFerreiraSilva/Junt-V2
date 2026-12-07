@@ -163,6 +163,9 @@ import {
   IOFWithdrawalGuardResult,
   WindfallRoutingOption,
   WealthCpfRebalanceCompass,
+  BillReserveVaultEntry,
+  CreditDebitSummary,
+  ProgrammedPurchaseEnvelope,
 } from '../types/finance';
 import {
   addCyclesToCycleId,
@@ -171,6 +174,15 @@ import {
   type InstallmentSimulationResult,
   type WaterfallEvaluationResult,
 } from '../domain/waterfallEngine';
+import {
+  buildInvoiceTripartiteBreakdown,
+  computeConservativeBaseIncome,
+  computeSmartSpendingScore,
+  createBillReserveEntry,
+  evaluateInstallmentCommitment,
+  settleBillReserveEntry as applySettleBillReserveEntry,
+  summarizeBillReserveVault,
+} from '../domain/creditDebitEngine';
 import {
   DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT,
   DEFAULT_PHASE_RATIOS,
@@ -234,6 +246,10 @@ import {
   upsertMedicalShiftRemote,
   deleteMedicalShiftRemote,
   persistTaxGuidePaymentRemote,
+  persistBillReserveVaultEntryRemote,
+  settleBillReserveVaultEntryRemote,
+  deleteBillReserveVaultEntryRemote,
+  persistProgrammedPurchaseEnvelopeRemote,
 } from '../lib/v23Firestore';
 import {
   DEFAULT_V23_PREFERENCES,
@@ -1218,6 +1234,30 @@ export interface FinanceContextType {
   previewWithdrawalIOF: (potType: GoalPillar, amount: number) => IOFWithdrawalGuardResult;
   getWindfallOptions: (amount: number) => WindfallRoutingOption[];
   executeWindfallRouting: (option: WindfallRoutingOption) => Promise<void>;
+  // v2.5 (Etapa 15 — Protocolo Y v4: Cofre de Fatura 1x & Compras Programadas Pote 2A)
+  billReserveVault: BillReserveVaultEntry[];
+  billReserveVaultBalance: number;
+  programmedPurchases: ProgrammedPurchaseEnvelope[];
+  programmedPurchaseLockedBalance: number;
+  creditDebitSummary: CreditDebitSummary;
+  settleBillReserveEntry: (entryId: string, settledAt?: string) => Promise<void>;
+  settleBillReserveGroup: (cardId: string, dueDate: string, settledAt?: string) => Promise<void>;
+  createProgrammedPurchase: (
+    input: Omit<
+      ProgrammedPurchaseEnvelope,
+      'id' | 'createdAt' | 'currentAmount' | 'monthlyRequiredContribution' | 'status'
+    > & {
+      currentAmount?: number;
+      monthlyRequiredContribution?: number;
+    }
+  ) => Promise<ProgrammedPurchaseEnvelope>;
+  fundProgrammedPurchase: (
+    envelopeId: string,
+    amount: number,
+    source: 'free_cash' | 'pot2_free'
+  ) => Promise<void>;
+  completeProgrammedPurchasePix: (envelopeId: string) => Promise<void>;
+  cancelProgrammedPurchase: (envelopeId: string) => Promise<void>;
 
   // Auth & Cloud Sync & Couple Fusion
   currentUser: User | null;
@@ -3581,6 +3621,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   // ==========================================
   // ACTIONS: EXPENSES (CRIAR E EDITAR)
   // ==========================================
+  const syncBillReserveRef = useRef<(expense: ExpenseItem | null, deletedId?: string) => void>(
+    () => {}
+  );
+
   const addExpense = (expense: Omit<ExpenseItem, 'id'>) => {
     const desc = (expense.description || '').trim();
     let finalCat = expense.category;
@@ -3657,6 +3701,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     );
 
     if (!res.idempotentReplay) {
+      if (res.expense) {
+        syncBillReserveRef.current(res.expense, res.expense.id);
+      }
       triggerCelebration();
     }
   };
@@ -3674,6 +3721,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         reserveFloorR$: emergencyReserveFloorAmount,
       })
     );
+    syncBillReserveRef.current(null, id);
   };
 
   // ==========================================
@@ -3771,7 +3819,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       isExcludedFromMonthlyBudget?: boolean;
     }
   ) => {
-    commitCommandTransition(
+    const res = commitCommandTransition(
       (snap) =>
         executeExpenseTriageCommand(snap, expenseId, triageData, {
           authoredByUid: getCommandAuthorUid(),
@@ -3806,6 +3854,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         };
       }
     );
+
+    const updatedTriageExpense =
+      res.expense || stateRef.current.expenses.find((e) => e.id === expenseId) || null;
+    syncBillReserveRef.current(updatedTriageExpense, expenseId);
 
     triggerCelebration();
   };
@@ -5260,6 +5312,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     goalRedemptions?: GoalRedemption[];
     pillarTransfers?: InternalPillarTransfer[];
     taxGuidePayments?: TaxGuidePaymentRecord[];
+    billReserveVault?: BillReserveVaultEntry[];
+    programmedPurchases?: ProgrammedPurchaseEnvelope[];
     myAllowanceWallets?: Record<string, AllowanceWallet>;
     myAllowanceExpenses?: AllowanceExpense[];
   }
@@ -5311,6 +5365,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [v23RemoteGoalRedemptions, setV23RemoteGoalRedemptions] = useState<GoalRedemption[]>([]);
   const [v23RemotePillarTransfers, setV23RemotePillarTransfers] = useState<InternalPillarTransfer[]>([]);
   const [v23RemoteTaxGuidePayments, setV23RemoteTaxGuidePayments] = useState<TaxGuidePaymentRecord[]>([]);
+  const [v23RemoteBillReserveVault, setV23RemoteBillReserveVault] = useState<BillReserveVaultEntry[]>([]);
+  const [v23RemoteProgrammedPurchases, setV23RemoteProgrammedPurchases] = useState<ProgrammedPurchaseEnvelope[]>([]);
   const [v23RemoteWallets, setV23RemoteWallets] = useState<Record<string, AllowanceWallet>>({});
   const [v23RemoteMyExpenses, setV23RemoteMyExpenses] = useState<AllowanceExpense[]>([]);
 
@@ -5333,6 +5389,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       setV23RemoteGoalRedemptions([]);
       setV23RemotePillarTransfers([]);
       setV23RemoteTaxGuidePayments([]);
+      setV23RemoteBillReserveVault([]);
+      setV23RemoteProgrammedPurchases([]);
       setV23RemoteWallets({});
       setV23RemoteMyExpenses([]);
       return;
@@ -5378,6 +5436,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         onGoalRedemptions: setV23RemoteGoalRedemptions,
         onPillarTransfers: setV23RemotePillarTransfers,
         onTaxGuidePayments: setV23RemoteTaxGuidePayments,
+        onBillReserveVault: setV23RemoteBillReserveVault,
+        onProgrammedPurchases: setV23RemoteProgrammedPurchases,
         onMyAllowanceWallets: setV23RemoteWallets,
         onMyAllowanceExpenses: setV23RemoteMyExpenses,
         onError: (err) => {
@@ -5713,6 +5773,42 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     );
   }, [isV23CloudActive, v23RemotePillarTransfers, v23LocalStore.pillarTransfers]);
 
+  const billReserveVault = useMemo<BillReserveVaultEntry[]>(() => {
+    const byId = new Map<string, BillReserveVaultEntry>();
+    for (const item of v23LocalStore.billReserveVault || []) {
+      if (item.id) byId.set(item.id, item);
+    }
+    if (isV23CloudActive) {
+      for (const item of v23RemoteBillReserveVault) {
+        if (item.id) byId.set(item.id, item);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.purchaseDate || b.createdAt || '').localeCompare(a.purchaseDate || a.createdAt || '')
+    );
+  }, [isV23CloudActive, v23RemoteBillReserveVault, v23LocalStore.billReserveVault]);
+
+  const programmedPurchases = useMemo<ProgrammedPurchaseEnvelope[]>(() => {
+    const byId = new Map<string, ProgrammedPurchaseEnvelope>();
+    for (const item of v23LocalStore.programmedPurchases || []) {
+      if (item.id) byId.set(item.id, item);
+    }
+    if (isV23CloudActive) {
+      for (const item of v23RemoteProgrammedPurchases) {
+        if (item.id) byId.set(item.id, item);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+  }, [isV23CloudActive, v23RemoteProgrammedPurchases, v23LocalStore.programmedPurchases]);
+
+  const billReserveVaultRef = useRef<BillReserveVaultEntry[]>(billReserveVault);
+  billReserveVaultRef.current = billReserveVault;
+
+  const programmedPurchasesRef = useRef<ProgrammedPurchaseEnvelope[]>(programmedPurchases);
+  programmedPurchasesRef.current = programmedPurchases;
+
   const investmentPolicy = useMemo<InvestmentAllocationPolicy>(
     () =>
       householdConfig.investmentPolicy
@@ -5803,6 +5899,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         myAllowanceWallets,
         goals: v23Goals,
         goalContributions: v23GoalContributions,
+        billReserveVault,
+        programmedPurchases,
         uid: currentUser?.uid || 'local-user',
         partnerUid: partnerUidForLedger,
       }),
@@ -5824,6 +5922,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       myAllowanceWallets,
       v23Goals,
       v23GoalContributions,
+      billReserveVault,
+      programmedPurchases,
       currentUser?.uid,
       partnerUidForLedger,
     ]
@@ -5855,6 +5955,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       myAllowanceWallet: myAllowanceWallets[activeCycleId],
       goals: v23Goals,
       goalContributions: v23GoalContributions,
+      billReserveVault,
+      programmedPurchases,
       uid: currentUser?.uid || 'local-user',
       partnerUid: partnerUidForLedger,
       historicalCycles,
@@ -5878,6 +5980,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     myAllowanceWallets,
     v23Goals,
     v23GoalContributions,
+    billReserveVault,
+    programmedPurchases,
     currentUser?.uid,
     partnerUidForLedger,
   ]);
@@ -5973,8 +6077,14 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   );
 
   const threePotsSummary = useMemo<ThreePotsSummary>(
-    () => calculateThreePotsSummary(v23PillarGoals, shieldHealth, investmentPolicy),
-    [v23PillarGoals, shieldHealth, investmentPolicy]
+    () =>
+      calculateThreePotsSummary(
+        v23PillarGoals,
+        shieldHealth,
+        investmentPolicy,
+        programmedPurchases
+      ),
+    [v23PillarGoals, shieldHealth, investmentPolicy, programmedPurchases]
   );
 
   const investmentTimelineETA = useMemo<InvestmentTimelineETA>(
@@ -6688,6 +6798,590 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       isV23CloudActive,
       coupleAccount?.id,
     ]
+  );
+
+  // =========================================================================
+  // PROTOCOLO Y v4 — COFRE DE FATURA (CRÉDITO 1x) & COMPRAS PROGRAMADAS (POTE 2A)
+  // =========================================================================
+
+  const billReserveVaultBalance = activeWorkspaceEval.waterfall.billReserveVaultBalance;
+  const programmedPurchaseLockedBalance =
+    activeWorkspaceEval.waterfall.programmedPurchaseLockedBalance;
+
+  const creditDebitSummary = useMemo<CreditDebitSummary>(() => {
+    const scope = viewLens === 'individual' ? 'individual' : 'couple';
+    const partnerUidMap = {
+      partner1Uid: coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid,
+      partner2Uid: coupleAccount?.partner2Uid || householdConfig.memberUids[1] || partnerUidForLedger,
+    };
+
+    const conservativeBase = computeConservativeBaseIncome({
+      incomes: state.incomes || [],
+      shifts: v23MedicalShifts,
+      scope,
+      partnerId: scope === 'individual' ? myPartnerRoleForLens : undefined,
+      partnerUidMap,
+      defaultShiftTaxRate: householdConfig.defaultShiftTaxRate,
+      referenceMonthKey: state.currentMonth,
+      fallbackFixedMonthlyIncome: declaredMonthlyIncomeFallback,
+    });
+
+    const installmentCommitment = evaluateInstallmentCommitment({
+      conservativeBaseMonthly: conservativeBase.conservativeBaseMonthly,
+      activePlans: v23InstallmentPlans,
+      scope,
+      partnerId: scope === 'individual' ? myPartnerRoleForLens : undefined,
+      partnerUidMap,
+      currentCycleId: activeCycleId,
+      shifts: v23MedicalShifts,
+      hospitals: householdConfig.hospitals,
+      creditCards: householdConfig.creditCards,
+      billReserveVault,
+      freeCashInAccountNow: activeWorkspaceEval.waterfall.freeCashInAccountNow,
+    });
+
+    const invoiceTripartite = buildInvoiceTripartiteBreakdown({
+      cycleId: activeCycleId,
+      creditCards: householdConfig.creditCards,
+      transactions: v23Transactions,
+      legacyExpenses: state.expenses || [],
+      installmentPlans: v23InstallmentPlans,
+      legacyInstallments: state.installments || [],
+      billReserveVault,
+    });
+
+    const billReserveSummary = summarizeBillReserveVault(billReserveVault);
+    const cashArbitrageSavingsTotal = roundMoney(
+      programmedPurchases.reduce((sum, env) => {
+        if (!env || env.status !== 'purchased' || !env.cashDiscountPct || env.cashDiscountPct <= 0) {
+          return sum;
+        }
+        const pct = Math.min(90, Math.max(0, env.cashDiscountPct)) / 100;
+        const fullNominal = pct > 0 ? env.targetAmount / (1 - pct) : env.targetAmount;
+        return sum + Math.max(0, fullNominal - env.targetAmount);
+      }, 0)
+    );
+
+    const smartSpendingScore = computeSmartSpendingScore({
+      commitment: installmentCommitment,
+      credit1xTotalInMonth: invoiceTripartite.layer4OneTimeCashVaultTotal,
+      credit1xReservedInVaultTotal: roundMoney(
+        billReserveSummary.activeReservedTotal + billReserveSummary.settledTotal
+      ),
+      cashArbitrageSavingsTotal,
+    });
+
+    return {
+      scope,
+      conservativeBase,
+      sixLayerCascade: activeWorkspaceEval.waterfall.cascadeLayers,
+      installmentCommitment,
+      invoiceTripartite,
+      smartSpendingScore,
+      billReserveSummary,
+      programmedPurchaseLockedBalance,
+    };
+  }, [
+    viewLens,
+    coupleAccount?.partner1Uid,
+    coupleAccount?.partner2Uid,
+    householdConfig.memberUids,
+    householdConfig.defaultShiftTaxRate,
+    householdConfig.hospitals,
+    householdConfig.creditCards,
+    currentUser?.uid,
+    partnerUidForLedger,
+    state.incomes,
+    state.currentMonth,
+    state.expenses,
+    state.installments,
+    v23MedicalShifts,
+    myPartnerRoleForLens,
+    declaredMonthlyIncomeFallback,
+    v23InstallmentPlans,
+    activeCycleId,
+    billReserveVault,
+    activeWorkspaceEval.waterfall.freeCashInAccountNow,
+    activeWorkspaceEval.waterfall.cascadeLayers,
+    v23Transactions,
+    programmedPurchases,
+    programmedPurchaseLockedBalance,
+  ]);
+
+  const resolveCardForExpense = useCallback(
+    (exp: Partial<ExpenseItem>) => {
+      const cards = householdConfig.creditCards || [];
+      const matched =
+        cards.find((c) => c.id === exp.cardId) ||
+        cards.find(
+          (c) =>
+            exp.bankName &&
+            (c.id === exp.bankName || c.name.toLowerCase() === exp.bankName.toLowerCase())
+        ) ||
+        (cards.length === 1 ? cards[0] : undefined);
+      return {
+        cardId: matched?.id || exp.cardId || exp.bankName || 'default_card',
+        cardConfig: matched ?? null,
+      };
+    },
+    [householdConfig.creditCards]
+  );
+
+  const syncBillReserveForExpense = useCallback(
+    (expense: ExpenseItem | null, deletedId?: string) => {
+      const targetExpenseId = expense?.id || deletedId;
+      if (!targetExpenseId) return;
+
+      const isEligibleCredit1x = Boolean(
+        expense &&
+          expense.paymentMethod === 'credit' &&
+          !expense.installmentId &&
+          !expense.isRecurringSubscription &&
+          !expense.isSplitParent &&
+          !expense.isExcludedFromMonthlyBudget &&
+          expense.fundingSource !== 'personal_allowance' &&
+          Number.isFinite(expense.amount) &&
+          expense.amount > 0
+      );
+
+      const deterministicId = `billres_${targetExpenseId}`;
+      const existingReserved = billReserveVaultRef.current.filter(
+        (e) =>
+          e &&
+          e.status === 'reserved' &&
+          (e.expenseId === targetExpenseId ||
+            e.id === deterministicId ||
+            (expense?.billReserveId && e.id === expense.billReserveId))
+      );
+
+      if (!isEligibleCredit1x || !expense) {
+        const removeIds = new Set<string>([
+          deterministicId,
+          ...existingReserved.map((e) => e.id).filter((id): id is string => Boolean(id)),
+        ]);
+        const filterOut = (list: BillReserveVaultEntry[]) =>
+          list.filter(
+            (e) =>
+              !(
+                e.status === 'reserved' &&
+                (e.expenseId === targetExpenseId || (e.id && removeIds.has(e.id)))
+              )
+          );
+        billReserveVaultRef.current = filterOut(billReserveVaultRef.current);
+        setV23LocalStore((prev) => ({
+          ...prev,
+          billReserveVault: filterOut(prev.billReserveVault || []),
+        }));
+        if (isV23CloudActive && coupleAccount?.id) {
+          setV23RemoteBillReserveVault((prev) => filterOut(prev));
+          for (const entry of existingReserved) {
+            if (entry.id) {
+              void deleteBillReserveVaultEntryRemote(db, coupleAccount.id, entry.id);
+            }
+          }
+        }
+        return;
+      }
+
+      const { cardId, cardConfig } = resolveCardForExpense(expense);
+      const entryId =
+        existingReserved[0]?.id || expense.billReserveId || deterministicId;
+      const purchaseDate = (
+        expense.purchaseDate ||
+        expense.date ||
+        new Date().toISOString().slice(0, 10)
+      ).slice(0, 10);
+
+      const paidByUid =
+        expense.authoredByUid ||
+        (expense.paidBy === 'partner2'
+          ? coupleAccount?.partner2Uid ||
+            householdConfig.memberUids[1] ||
+            currentUser?.uid ||
+            'partner2'
+          : expense.paidBy === 'partner1'
+          ? coupleAccount?.partner1Uid ||
+            householdConfig.memberUids[0] ||
+            currentUser?.uid ||
+            'local-user'
+          : null);
+
+      const entry = createBillReserveEntry({
+        id: entryId,
+        cardId,
+        expenseId: expense.id,
+        title: expense.description || 'Compra Crédito 1x',
+        amount: expense.amount,
+        purchaseDate,
+        card: cardConfig,
+        paidByUid,
+        createdAt: existingReserved[0]?.createdAt || new Date().toISOString(),
+      });
+
+      const upsertEntry = (list: BillReserveVaultEntry[]) => {
+        const matchIdx = list.findIndex(
+          (item) =>
+            item.id === entryId ||
+            (item.status === 'reserved' && item.expenseId === expense.id)
+        );
+        return matchIdx >= 0
+          ? list.map((item, idx) => (idx === matchIdx ? entry : item))
+          : [entry, ...list];
+      };
+      billReserveVaultRef.current = upsertEntry(billReserveVaultRef.current);
+
+      setV23LocalStore((prev) => ({
+        ...prev,
+        billReserveVault: upsertEntry(prev.billReserveVault || []),
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteBillReserveVault((prev) => upsertEntry(prev));
+        void persistBillReserveVaultEntryRemote(db, coupleAccount.id, entry, entryId);
+      }
+    },
+    [
+      coupleAccount?.id,
+      coupleAccount?.partner1Uid,
+      coupleAccount?.partner2Uid,
+      currentUser?.uid,
+      householdConfig.memberUids,
+      isV23CloudActive,
+      resolveCardForExpense,
+    ]
+  );
+
+  syncBillReserveRef.current = syncBillReserveForExpense;
+
+  const settleBillReserveEntry = useCallback(
+    async (entryId: string, settledAt: string = new Date().toISOString()): Promise<void> => {
+      const target = billReserveVaultRef.current.find((e) => e.id === entryId);
+      if (!target || target.status === 'settled') return;
+      const updated = applySettleBillReserveEntry(target, settledAt);
+
+      billReserveVaultRef.current = billReserveVaultRef.current.map((item) =>
+        item.id === entryId ? updated : item
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        billReserveVault: (prev.billReserveVault || []).map((item) =>
+          item.id === entryId ? updated : item
+        ),
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteBillReserveVault((prev) =>
+          prev.map((item) => (item.id === entryId ? updated : item))
+        );
+        await settleBillReserveVaultEntryRemote(db, coupleAccount.id, entryId, settledAt);
+      }
+      triggerCelebration();
+    },
+    [isV23CloudActive, coupleAccount?.id]
+  );
+
+  const settleBillReserveGroup = useCallback(
+    async (
+      cardId: string,
+      dueDate: string,
+      settledAt: string = new Date().toISOString()
+    ): Promise<void> => {
+      const targets = billReserveVaultRef.current.filter(
+        (e) =>
+          e.status === 'reserved' &&
+          e.cardId === cardId &&
+          (e.dueDate || '').slice(0, 10) === dueDate.slice(0, 10) &&
+          Boolean(e.id)
+      );
+      if (targets.length === 0) return;
+
+      const targetIds = new Set(targets.map((t) => t.id!));
+      const updatedMap = new Map(
+        targets.map((t) => [t.id!, applySettleBillReserveEntry(t, settledAt)])
+      );
+
+      billReserveVaultRef.current = billReserveVaultRef.current.map((item) =>
+        item.id && updatedMap.has(item.id) ? updatedMap.get(item.id)! : item
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        billReserveVault: (prev.billReserveVault || []).map((item) =>
+          item.id && updatedMap.has(item.id) ? updatedMap.get(item.id)! : item
+        ),
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteBillReserveVault((prev) =>
+          prev.map((item) =>
+            item.id && updatedMap.has(item.id) ? updatedMap.get(item.id)! : item
+          )
+        );
+        await Promise.all(
+          Array.from(targetIds).map((id) =>
+            settleBillReserveVaultEntryRemote(db, coupleAccount.id, id, settledAt)
+          )
+        );
+      }
+      triggerCelebration();
+    },
+    [isV23CloudActive, coupleAccount?.id]
+  );
+
+  const createProgrammedPurchase = useCallback(
+    async (
+      input: Omit<
+        ProgrammedPurchaseEnvelope,
+        'id' | 'createdAt' | 'currentAmount' | 'monthlyRequiredContribution' | 'status'
+      > & {
+        currentAmount?: number;
+        monthlyRequiredContribution?: number;
+      }
+    ): Promise<ProgrammedPurchaseEnvelope> => {
+      const targetAmount = roundMoney(Math.max(0.01, input.targetAmount || 0));
+      const currentAmount = roundMoney(Math.max(0, input.currentAmount ?? 0));
+      const targetMonths = Math.max(1, Math.trunc(input.targetMonths ?? 3));
+      const monthlyRequiredContribution =
+        input.monthlyRequiredContribution !== undefined
+          ? roundMoney(Math.max(0, input.monthlyRequiredContribution))
+          : roundMoney(Math.max(0, targetAmount - currentAmount) / targetMonths);
+
+      const id = `progenv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const created: ProgrammedPurchaseEnvelope = {
+        id,
+        title: (input.title || 'Compra Programada').trim().slice(0, 200),
+        targetAmount,
+        currentAmount,
+        ...(input.targetDate !== undefined ? { targetDate: input.targetDate } : {}),
+        targetMonths,
+        monthlyRequiredContribution,
+        ...(input.cashDiscountPct !== undefined
+          ? { cashDiscountPct: Math.max(0, Math.min(100, Number(input.cashDiscountPct))) }
+          : {}),
+        category: (input.category || 'outro').trim() || 'outro',
+        status: currentAmount >= targetAmount - 0.005 ? 'ready' : 'saving',
+        ...(input.goalId !== undefined ? { goalId: input.goalId } : {}),
+        createdAt: new Date().toISOString(),
+      };
+
+      programmedPurchasesRef.current = [created, ...programmedPurchasesRef.current];
+      setV23LocalStore((prev) => ({
+        ...prev,
+        programmedPurchases: [created, ...(prev.programmedPurchases || [])],
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteProgrammedPurchases((prev) => [created, ...prev]);
+        await persistProgrammedPurchaseEnvelopeRemote(db, coupleAccount.id, created, id);
+      }
+      return created;
+    },
+    [isV23CloudActive, coupleAccount?.id]
+  );
+
+  const fundProgrammedPurchase = useCallback(
+    async (
+      envelopeId: string,
+      amount: number,
+      source: 'free_cash' | 'pot2_free'
+    ): Promise<void> => {
+      const safeAmount = roundMoney(Math.max(0, amount));
+      if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+        throw new Error('Informe um valor positivo para aportar na Compra Programada.');
+      }
+
+      const target = programmedPurchasesRef.current.find((env) => env.id === envelopeId);
+      if (!target || (target.status !== 'saving' && target.status !== 'ready')) {
+        throw new Error('Envelope de Compra Programada não encontrado ou inativo.');
+      }
+
+      if (source === 'pot2_free') {
+        const freeDreamGoals = v23PillarGoals
+          .filter((g) => g.pillar === 'dreams' && (g.currentAmount || 0) > 0)
+          .slice()
+          .sort((a, b) => (b.priorityOrder ?? 999) - (a.priorityOrder ?? 999));
+
+        const freeTotal = roundMoney(
+          freeDreamGoals.reduce((sum, g) => sum + Math.max(0, g.currentAmount || 0), 0)
+        );
+        if (freeTotal + 0.005 < safeAmount) {
+          throw new Error(
+            'Saldo livre no Pote 2 (Sonhos) insuficiente para transferir para esta Compra Programada.'
+          );
+        }
+
+        let remainingToDeduct = safeAmount;
+        const modifiedGoals = new Map<string, Goal>();
+        for (const g of freeDreamGoals) {
+          if (remainingToDeduct <= 0.004 || !g.id) break;
+          const avail = Math.max(0, g.currentAmount || 0);
+          const take = roundMoney(Math.min(remainingToDeduct, avail));
+          if (take <= 0) continue;
+          const nextCurrent = roundMoney(Math.max(0, avail - take));
+          const basePrincipal = g.totalPrincipalContributed ?? avail;
+          const principalRatio = avail > 0 ? Math.min(1, basePrincipal / avail) : 1;
+          const nextPrincipal = roundMoney(Math.max(0, nextCurrent * principalRatio));
+          modifiedGoals.set(g.id, {
+            ...g,
+            currentAmount: nextCurrent,
+            totalPrincipalContributed: nextPrincipal,
+            totalYieldEarned: roundMoney(nextCurrent - nextPrincipal),
+          });
+          remainingToDeduct = roundMoney(remainingToDeduct - take);
+        }
+
+        const updatedGoalsList = v23PillarGoals.map((g) =>
+          g.id && modifiedGoals.has(g.id) ? modifiedGoals.get(g.id)! : g
+        );
+
+        setV23LocalStore((prev) => ({
+          ...prev,
+          goals: updatedGoalsList,
+        }));
+        setState((prev) => ({
+          ...prev,
+          piggyBanks: prev.piggyBanks.map((pb) => {
+            const mod = modifiedGoals.get(pb.id);
+            return mod ? { ...pb, currentAmount: mod.currentAmount } : pb;
+          }),
+        }));
+
+        if (isV23CloudActive && coupleAccount?.id) {
+          setV23RemoteGoals(updatedGoalsList);
+          await Promise.all(
+            Array.from(modifiedGoals.values()).map((g) =>
+              persistGoalRemote(db, coupleAccount.id, g, g.id!)
+            )
+          );
+        }
+      }
+
+      const nextAmount = roundMoney(target.currentAmount + safeAmount);
+      const updatedEnvelope: ProgrammedPurchaseEnvelope = {
+        ...target,
+        currentAmount: nextAmount,
+        status: nextAmount >= target.targetAmount - 0.005 ? 'ready' : 'saving',
+      };
+
+      programmedPurchasesRef.current = programmedPurchasesRef.current.map((item) =>
+        item.id === envelopeId ? updatedEnvelope : item
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        programmedPurchases: (prev.programmedPurchases || []).map((item) =>
+          item.id === envelopeId ? updatedEnvelope : item
+        ),
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteProgrammedPurchases((prev) =>
+          prev.map((item) => (item.id === envelopeId ? updatedEnvelope : item))
+        );
+        await persistProgrammedPurchaseEnvelopeRemote(
+          db,
+          coupleAccount.id,
+          updatedEnvelope,
+          envelopeId
+        );
+      }
+
+      triggerCelebration();
+    },
+    [v23PillarGoals, isV23CloudActive, coupleAccount?.id]
+  );
+
+  const completeProgrammedPurchasePix = useCallback(
+    async (envelopeId: string): Promise<void> => {
+      const target = programmedPurchasesRef.current.find((env) => env.id === envelopeId);
+      if (!target || (target.status !== 'saving' && target.status !== 'ready')) {
+        throw new Error('Envelope de Compra Programada não disponível para conclusão.');
+      }
+      if (target.currentAmount + 0.005 < target.targetAmount && target.status !== 'ready') {
+        throw new Error('Meta ainda não atingida: aporte o restante antes de concluir no Pix.');
+      }
+
+      const updatedEnvelope: ProgrammedPurchaseEnvelope = {
+        ...target,
+        status: 'purchased',
+      };
+
+      programmedPurchasesRef.current = programmedPurchasesRef.current.map((item) =>
+        item.id === envelopeId ? updatedEnvelope : item
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        programmedPurchases: (prev.programmedPurchases || []).map((item) =>
+          item.id === envelopeId ? updatedEnvelope : item
+        ),
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteProgrammedPurchases((prev) =>
+          prev.map((item) => (item.id === envelopeId ? updatedEnvelope : item))
+        );
+        await persistProgrammedPurchaseEnvelopeRemote(
+          db,
+          coupleAccount.id,
+          updatedEnvelope,
+          envelopeId
+        );
+      }
+
+      const pct = Math.max(0, Math.min(90, target.cashDiscountPct ?? 0)) / 100;
+      const estimatedSavings =
+        pct > 0
+          ? roundMoney(target.targetAmount / (1 - pct) - target.targetAmount)
+          : 0;
+      setState((prev) => ({
+        ...prev,
+        notifications: [
+          {
+            id: `notif-progenv-pix-${Date.now()}`,
+            title: 'Compra Programada Concluída no Pix!',
+            message:
+              estimatedSavings > 0
+                ? `"${target.title}" quitada à vista no Pote 2A com economia estimada de R$ ${estimatedSavings.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} sem tocar no orçamento mensal.`
+                : `"${target.title}" quitada à vista com saldo do Pote 2A sem comprometer o orçamento mensal.`,
+            timestamp: 'Agora mesmo',
+            type: 'success',
+            isRead: false,
+          },
+          ...prev.notifications,
+        ],
+      }));
+
+      triggerCelebration();
+    },
+    [isV23CloudActive, coupleAccount?.id]
+  );
+
+  const cancelProgrammedPurchase = useCallback(
+    async (envelopeId: string): Promise<void> => {
+      const target = programmedPurchasesRef.current.find((env) => env.id === envelopeId);
+      if (!target || (target.status !== 'saving' && target.status !== 'ready')) return;
+
+      const updatedEnvelope: ProgrammedPurchaseEnvelope = {
+        ...target,
+        status: 'cancelled',
+      };
+
+      programmedPurchasesRef.current = programmedPurchasesRef.current.map((item) =>
+        item.id === envelopeId ? updatedEnvelope : item
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        programmedPurchases: (prev.programmedPurchases || []).map((item) =>
+          item.id === envelopeId ? updatedEnvelope : item
+        ),
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteProgrammedPurchases((prev) =>
+          prev.map((item) => (item.id === envelopeId ? updatedEnvelope : item))
+        );
+        await persistProgrammedPurchaseEnvelopeRemote(
+          db,
+          coupleAccount.id,
+          updatedEnvelope,
+          envelopeId
+        );
+      }
+    },
+    [isV23CloudActive, coupleAccount?.id]
   );
 
   const v23ExistingHashes = useMemo<string[]>(() => {
@@ -9276,13 +9970,16 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     if (!stateRef.current.expenses.some((e) => e.id === targetId)) return;
 
-    commitCommandTransition((snap) =>
+    const res = commitCommandTransition((snap) =>
       executeExpenseEditCommand(snap, targetId, incomingFields, {
         authoredByUid: getCommandAuthorUid(),
         scope: getCommandScope(),
         reserveFloorR$: emergencyReserveFloorAmount,
       })
     );
+    const updatedExp =
+      res.expense || stateRef.current.expenses.find((e) => e.id === targetId) || null;
+    syncBillReserveRef.current(updatedExp, targetId);
   };
 
   const clearAllNotifications = () => {
@@ -11141,6 +11838,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       goalRedemptions: [],
       pillarTransfers: [],
       taxGuidePayments: [],
+      billReserveVault: [],
+      programmedPurchases: [],
       myAllowanceWallets: {},
       myAllowanceExpenses: [],
     };
@@ -11162,6 +11861,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     setV23RemoteGoalRedemptions([]);
     setV23RemotePillarTransfers([]);
     setV23RemoteTaxGuidePayments([]);
+    setV23RemoteBillReserveVault([]);
+    setV23RemoteProgrammedPurchases([]);
     setV23RemoteWallets({});
     setV23RemoteMyExpenses([]);
     setV23RemoteHousehold((cur) =>
@@ -12151,6 +12852,17 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         previewWithdrawalIOF,
         getWindfallOptions,
         executeWindfallRouting,
+        billReserveVault,
+        billReserveVaultBalance,
+        programmedPurchases,
+        programmedPurchaseLockedBalance,
+        creditDebitSummary,
+        settleBillReserveEntry,
+        settleBillReserveGroup,
+        createProgrammedPurchase,
+        fundProgrammedPurchase,
+        completeProgrammedPurchasePix,
+        cancelProgrammedPurchase,
       }}
     >
       {isHydratingCloud ? (

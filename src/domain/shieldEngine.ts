@@ -4,6 +4,7 @@ import type {
   GoalAllocationRule,
   GoalPillar,
   HouseholdConfig,
+  ProgrammedPurchaseEnvelope,
 } from '../types/finance';
 import {
   DEFAULT_HOUSEHOLD_CONFIG,
@@ -2319,12 +2320,57 @@ function buildPotMetricsSummary(goals: Goal[], potType: GoalPillar): PotMetricsS
 export function calculateThreePotsSummary(
   goals: Goal[],
   shieldHealth: ShieldHealthResult,
-  policy?: Partial<InvestmentAllocationPolicy> | null
+  policy?: Partial<InvestmentAllocationPolicy> | null,
+  programmedPurchases?: ProgrammedPurchaseEnvelope[]
 ): ThreePotsSummary {
   const safeGoals = (goals ?? []).filter(Boolean);
   const shieldPot = buildPotMetricsSummary(safeGoals, 'shield');
-  const dreamsPot = buildPotMetricsSummary(safeGoals, 'dreams');
+  const rawDreamsPot = buildPotMetricsSummary(safeGoals, 'dreams');
   const wealthPot = buildPotMetricsSummary(safeGoals, 'wealth');
+
+  const goalIdSet = new Set(
+    safeGoals.map((g) => g.id).filter((id): id is string => Boolean(id))
+  );
+  const activeEnvelopes = (programmedPurchases ?? []).filter(
+    (env) =>
+      env &&
+      (env.status === 'saving' || env.status === 'ready') &&
+      Number.isFinite(env.currentAmount) &&
+      env.currentAmount > 0
+  );
+  let programmedPurchaseLockedBalance = 0;
+  let unlinkedEnvelopeBalance = 0;
+  for (const env of activeEnvelopes) {
+    const amt = roundMoney(env.currentAmount);
+    programmedPurchaseLockedBalance = roundMoney(programmedPurchaseLockedBalance + amt);
+    if (!env.goalId || !goalIdSet.has(env.goalId)) {
+      unlinkedEnvelopeBalance = roundMoney(unlinkedEnvelopeBalance + amt);
+    }
+  }
+  const linkedEnvelopeBalance = roundMoney(
+    programmedPurchaseLockedBalance - unlinkedEnvelopeBalance
+  );
+  const dreamsFreeForQueueBalance = roundMoney(
+    Math.max(0, rawDreamsPot.marketBalance - linkedEnvelopeBalance)
+  );
+  const dreamsMarketBalance = roundMoney(rawDreamsPot.marketBalance + unlinkedEnvelopeBalance);
+  const dreamsPrincipal = roundMoney(rawDreamsPot.principalContributed + unlinkedEnvelopeBalance);
+  const dreamsYieldEarned = roundMoney(dreamsMarketBalance - dreamsPrincipal);
+  const dreamsYieldSharePct =
+    dreamsPrincipal > 0
+      ? Number(((dreamsYieldEarned / dreamsPrincipal) * 100).toFixed(2))
+      : dreamsMarketBalance > 0 && dreamsYieldEarned > 0
+      ? 100
+      : 0;
+  const dreamsPot: PotMetricsSummary = {
+    ...rawDreamsPot,
+    marketBalance: dreamsMarketBalance,
+    principalContributed: dreamsPrincipal,
+    yieldEarned: dreamsYieldEarned,
+    yieldSharePct: dreamsYieldSharePct,
+    dreamsFreeForQueueBalance,
+    programmedPurchaseLockedBalance,
+  };
 
   const marketBalance = roundMoney(
     shieldPot.marketBalance + dreamsPot.marketBalance + wealthPot.marketBalance

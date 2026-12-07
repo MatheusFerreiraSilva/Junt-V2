@@ -15,6 +15,7 @@ import { formatMonthYear } from './formatters';
 import type {
   AllowanceExpense,
   AllowanceWallet,
+  BillReserveVaultEntry,
   BudgetCycle,
   CategoryKey,
   ExpenseItem,
@@ -27,6 +28,7 @@ import type {
   InstallmentPlan,
   InstallmentPurchase,
   MedicalShiftRecord,
+  ProgrammedPurchaseEnvelope,
   SavingsPiggyBank,
   SharedAllowanceExpense,
   TransactionBucket,
@@ -265,6 +267,8 @@ export function computeCycleInputsFromWorkspace(params: {
   myAllowanceWallet?: AllowanceWallet;
   goals: Goal[];
   goalContributions?: GoalContribution[];
+  billReserveVault?: BillReserveVaultEntry[];
+  programmedPurchases?: ProgrammedPurchaseEnvelope[];
   uid: string;
   partnerUid: string;
   historicalCycles: Array<{ cycleId: string; newNetIncome: number; cycle?: BudgetCycle }>;
@@ -277,6 +281,25 @@ export function computeCycleInputsFromWorkspace(params: {
 } {
   const monthKey = cycleIdToMonthKey(params.cycleId);
   const config = resolveHouseholdConfig(params.householdConfig);
+
+  // Entradas ativas ('reserved') do Cofre de Fatura que já travam dinheiro no ciclo até quitação
+  const activeReservedVaultForCycle = (params.billReserveVault ?? []).filter((entry) => {
+    if (!entry || entry.status !== 'reserved') return false;
+    if (!Number.isFinite(entry.amount) || entry.amount <= 0) return false;
+    const purchaseMonth = (entry.purchaseDate || '').slice(0, 7);
+    if (!purchaseMonth) return true;
+    return purchaseMonth <= monthKey;
+  });
+  const activeReservedExpenseIds = new Set(
+    activeReservedVaultForCycle
+      .map((entry) => entry.expenseId)
+      .filter((id): id is string => Boolean(id))
+  );
+  const activeReservedVaultIds = new Set(
+    activeReservedVaultForCycle
+      .map((entry) => entry.id)
+      .filter((id): id is string => Boolean(id))
+  );
 
   // 1. Transactions in cycle (avoid double counting v2.3/csv expenses mirrored into state.expenses)
   const v23TxInCycle = params.transactions.filter((tx) => tx.cycleId === params.cycleId);
@@ -294,6 +317,12 @@ export function computeCycleInputsFromWorkspace(params: {
   };
 
   for (const tx of v23TxInCycle) {
+    if (
+      (tx.id && activeReservedExpenseIds.has(tx.id)) ||
+      (tx.billReserveId && activeReservedVaultIds.has(tx.billReserveId))
+    ) {
+      continue;
+    }
     bucketBreakdown[tx.bucket] = roundMoney((bucketBreakdown[tx.bucket] || 0) + tx.amount);
   }
 
@@ -301,6 +330,12 @@ export function computeCycleInputsFromWorkspace(params: {
     if (!exp || exp.isSplitParent || exp.isExcludedFromMonthlyBudget) continue;
     if (exp.fundingSource === 'personal_allowance') continue;
     if ((exp.date || '').slice(0, 7) !== monthKey) continue;
+    if (
+      (exp.id && activeReservedExpenseIds.has(exp.id)) ||
+      (exp.billReserveId && activeReservedVaultIds.has(exp.billReserveId))
+    ) {
+      continue;
+    }
     if (exp.operationId?.startsWith('csv-hash:') && v23Hashes.has(exp.operationId.slice('csv-hash:'.length))) {
       continue;
     }
@@ -480,6 +515,8 @@ export function computeCycleInputsFromWorkspace(params: {
       personalInstallments: 0,
       sweptToSharedGoals: 0,
     },
+    billReserveVault: activeReservedVaultForCycle,
+    programmedPurchases: params.programmedPurchases ?? [],
     surplusRouting: params.storedCycle?.surplusRouting ?? 'carry_over',
   });
 
@@ -561,6 +598,8 @@ export function buildDualLedgerHistory6M(params: {
   myAllowanceWallets: Record<string, AllowanceWallet>;
   goals: Goal[];
   goalContributions?: GoalContribution[];
+  billReserveVault?: BillReserveVaultEntry[];
+  programmedPurchases?: ProgrammedPurchaseEnvelope[];
   uid: string;
   partnerUid: string;
 }): V23DualLedgerHistoryPoint[] {
@@ -587,6 +626,8 @@ export function buildDualLedgerHistory6M(params: {
       myAllowanceWallet: params.myAllowanceWallets[cid],
       goals: params.goals,
       goalContributions: params.goalContributions,
+      billReserveVault: params.billReserveVault,
+      programmedPurchases: params.programmedPurchases,
       uid: params.uid,
       partnerUid: params.partnerUid,
       historicalCycles,

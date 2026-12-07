@@ -482,6 +482,8 @@ export interface PotMetricsSummary {
   yieldSharePct: number;
   lastMarkToMarketAt: string | null;
   goalIds: string[];
+  dreamsFreeForQueueBalance?: number;
+  programmedPurchaseLockedBalance?: number;
 }
 
 export interface ThreePotsSummary {
@@ -2553,4 +2555,21 @@ export interface SmartSpendingScoreResult {
   };
   insights: string[];
 }
+
+export interface CreditDebitSummary {
+  scope: CreditDebitScope;
+  conservativeBase: ConservativeBaseIncomeResult;
+  sixLayerCascade: SixLayerCascadeSummary;
+  installmentCommitment: InstallmentCommitmentResult;
+  invoiceTripartite: InvoiceTripartiteSummary;
+  smartSpendingScore: SmartSpendingScoreResult;
+  billReserveSummary: {
+    activeReservedTotal: number;
+    settledTotal: number;
+    activeCount: number;
+    byCardActive: Record<string, number>;
+  };
+  programmedPurchaseLockedBalance: number;
+}
+
 
