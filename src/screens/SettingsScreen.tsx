@@ -45,6 +45,7 @@ import {
 import { formatCurrency } from '../utils/formatters';
 import { BankSyncModal } from '../components/BankSyncModal';
 import { MedicalCareerSettings } from '../components/MedicalCareerSettings';
+import { ProtocolXStrategySettings } from '../components/investments/ProtocolXStrategySettings';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { BudgetRebalanceModal } from '../components/modals/BudgetRebalanceModal';
 import {
@@ -2879,6 +2880,8 @@ export const SettingsScreen: React.FC = () => {
               )}
             </div>
           </div>
+
+          <ProtocolXStrategySettings />
         </section>
       )}
 

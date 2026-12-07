@@ -661,6 +661,8 @@ import type {
   InvestmentAllocationPolicy,
   InvestmentPolicyMode,
   InvestmentTimelineETA,
+  PhaseRatiosConfig,
+  PillarRatioTriple,
   PotMetricsSummary,
   ShieldPhase,
   ThreePotsSummary,
@@ -675,6 +677,12 @@ import type {
 export const SYSTEM_SHIELD_VAULT_ID = 'vault_shield';
 export const SYSTEM_WEALTH_VAULT_ID = 'vault_wealth';
 export const DEFAULT_REAL_ANNUAL_RETURN_RATE = 0.08;
+
+export const DEFAULT_PHASE_RATIOS: PhaseRatiosConfig = {
+  phaseA: { shield: 1, dreams: 0, wealth: 0 },
+  phaseB: { shield: 0.5, dreams: 0.25, wealth: 0.25 },
+  phaseC: { shield: 0, dreams: 0.75, wealth: 0.25 },
+};
 
 export interface EnsureSystemPillarVaultsOptions {
   defaultShieldTarget?: number;
@@ -858,6 +866,7 @@ export interface CalculateShieldHealthOptions {
   previousEssentialMonthlyCost?: number | null;
   costExpansionDetected?: boolean;
   costExpansionSplit?: { shield: number; dreams: number; wealth: number } | null;
+  phaseRatios?: PhaseRatiosConfig | null;
 }
 
 export const DEFAULT_COST_EXPANSION_SPLIT = {
@@ -891,19 +900,45 @@ export function calculateRollingEssentialCost(
   return roundMoney(Math.max(0, avg));
 }
 
-function normalizeSplitRatios(
-  split?: { shield: number; dreams: number; wealth: number } | null
-): { shield: number; dreams: number; wealth: number } {
-  if (!split) return { ...DEFAULT_COST_EXPANSION_SPLIT };
-  const s = Math.max(0, Number.isFinite(split.shield) ? split.shield : 0);
-  const d = Math.max(0, Number.isFinite(split.dreams) ? split.dreams : 0);
-  const w = Math.max(0, Number.isFinite(split.wealth) ? split.wealth : 0);
+function normalizeSplitRatiosWithFallback(
+  split: Partial<PillarRatioTriple> | null | undefined,
+  fallback: PillarRatioTriple
+): PillarRatioTriple {
+  if (!split) return { ...fallback };
+  const s = Math.max(0, Number.isFinite(split.shield) ? Number(split.shield) : 0);
+  const d = Math.max(0, Number.isFinite(split.dreams) ? Number(split.dreams) : 0);
+  const w = Math.max(0, Number.isFinite(split.wealth) ? Number(split.wealth) : 0);
   const sum = s + d + w;
-  if (sum <= 0) return { ...DEFAULT_COST_EXPANSION_SPLIT };
+  if (sum <= 0) return { ...fallback };
   return {
     shield: Number((s / sum).toFixed(4)),
     dreams: Number((d / sum).toFixed(4)),
     wealth: Number((w / sum).toFixed(4)),
+  };
+}
+
+function normalizeSplitRatios(
+  split?: { shield: number; dreams: number; wealth: number } | null
+): { shield: number; dreams: number; wealth: number } {
+  return normalizeSplitRatiosWithFallback(split, DEFAULT_COST_EXPANSION_SPLIT);
+}
+
+export function resolvePhaseRatios(
+  policy?: Partial<InvestmentAllocationPolicy> | null
+): PhaseRatiosConfig {
+  return {
+    phaseA: normalizeSplitRatiosWithFallback(
+      policy?.phaseRatios?.phaseA,
+      DEFAULT_PHASE_RATIOS.phaseA
+    ),
+    phaseB: normalizeSplitRatiosWithFallback(
+      policy?.phaseRatios?.phaseB,
+      DEFAULT_PHASE_RATIOS.phaseB
+    ),
+    phaseC: normalizeSplitRatiosWithFallback(
+      policy?.phaseRatios?.phaseC,
+      DEFAULT_PHASE_RATIOS.phaseC
+    ),
   };
 }
 
@@ -975,19 +1010,36 @@ export function calculateShieldHealth(
 
   let phase: ShieldPhase;
   let pillarRatios: { shield: number; dreams: number; wealth: number };
+  const resolvedPhases: PhaseRatiosConfig = {
+    phaseA: normalizeSplitRatiosWithFallback(
+      options?.phaseRatios?.phaseA,
+      DEFAULT_PHASE_RATIOS.phaseA
+    ),
+    phaseB: normalizeSplitRatiosWithFallback(
+      options?.phaseRatios?.phaseB,
+      DEFAULT_PHASE_RATIOS.phaseB
+    ),
+    phaseC: normalizeSplitRatiosWithFallback(
+      options?.phaseRatios?.phaseC,
+      DEFAULT_PHASE_RATIOS.phaseC
+    ),
+  };
 
   if (isCostExpansionBelowFloor) {
     phase = 'cost_expansion_rebalance';
     pillarRatios = normalizeSplitRatios(options?.costExpansionSplit);
   } else if (effectiveRecoveryMode) {
     phase = 'emergency_floor_building';
-    pillarRatios = { shield: 1, dreams: 0, wealth: 0 };
+    const explicitEmergency = Boolean(shieldRecoveryMode || explicitBreach);
+    pillarRatios = explicitEmergency
+      ? { shield: 1, dreams: 0, wealth: 0 }
+      : resolvedPhases.phaseA;
   } else if (!isTankFull) {
     phase = 'shield_building';
-    pillarRatios = { shield: 0.5, dreams: 0.25, wealth: 0.25 };
+    pillarRatios = resolvedPhases.phaseB;
   } else {
     phase = 'shield_complete_wealth_focus';
-    pillarRatios = { shield: 0, dreams: 0.75, wealth: 0.25 };
+    pillarRatios = resolvedPhases.phaseC;
   }
 
   const usableFatAmount = roundMoney(Math.max(0, shieldBalance - shieldFloorAmount));
@@ -1140,11 +1192,15 @@ export function calculateSmartMonthlyRouting(
   const goals = (input.goals ?? []).filter(Boolean);
   const dreamMode: DreamDistributionMode =
     input.policy?.dreamDistributionMode === 'weighted' ? 'weighted' : 'sequential_priority';
-  const recoveryActive = Boolean(
+  const hasExplicitBreachOrRecovery = Boolean(
     input.shieldRecoveryMode ||
-      input.shieldHealth.effectiveRecoveryMode ||
+      input.shieldHealth.hasUnresolvedFloorBreach ||
       input.policy?.mode === 'emergency_recovery'
   );
+  const recoveryActive = Boolean(
+    hasExplicitBreachOrRecovery || input.shieldHealth.effectiveRecoveryMode
+  );
+  const resolvedPhases = resolvePhaseRatios(input.policy);
 
   const shieldGoals = goals
     .map((goal, originalIdx) => ({ goal, originalIdx }))
@@ -1178,8 +1234,23 @@ export function calculateSmartMonthlyRouting(
     input.shieldHealth.phase === 'phase_a_building_floor' ||
     input.shieldHealth.phase === 'emergency_recovery'
   ) {
+    const forceFullShieldEmergency =
+      hasExplicitBreachOrRecovery ||
+      input.policy?.mode === 'temporary_focus' ||
+      !input.policy?.phaseRatios?.phaseA;
     appliedMode = recoveryActive ? 'emergency_recovery' : 'auto_shield_phases';
-    ratios = { shield: 1, dreams: 0, wealth: 0 };
+    if (forceFullShieldEmergency) {
+      ratios = { shield: 1, dreams: 0, wealth: 0 };
+    } else if (hasActiveDreams) {
+      ratios = resolvedPhases.phaseA;
+    } else {
+      usedDreamsFallback = resolvedPhases.phaseA.dreams > 0;
+      ratios = {
+        shield: Number((resolvedPhases.phaseA.shield + resolvedPhases.phaseA.dreams).toFixed(4)),
+        dreams: 0,
+        wealth: resolvedPhases.phaseA.wealth,
+      };
+    }
   } else if (input.shieldHealth.phase === 'cost_expansion_rebalance') {
     const baseSplit = normalizeSplitRatios(
       input.policy?.costExpansionSplit ?? input.shieldHealth.pillarRatios
@@ -1187,7 +1258,7 @@ export function calculateSmartMonthlyRouting(
     if (hasActiveDreams) {
       ratios = baseSplit;
     } else {
-      usedDreamsFallback = true;
+      usedDreamsFallback = baseSplit.dreams > 0;
       ratios = {
         shield: Number((baseSplit.shield + baseSplit.dreams).toFixed(4)),
         dreams: 0,
@@ -1198,19 +1269,29 @@ export function calculateSmartMonthlyRouting(
     input.shieldHealth.phase === 'shield_building' ||
     input.shieldHealth.phase === 'phase_b_growing_to_tank'
   ) {
+    const baseB = resolvedPhases.phaseB;
     if (hasActiveDreams) {
-      ratios = { shield: 0.5, dreams: 0.25, wealth: 0.25 };
+      ratios = baseB;
     } else {
-      usedDreamsFallback = true;
-      ratios = { shield: 0.75, dreams: 0, wealth: 0.25 };
+      usedDreamsFallback = baseB.dreams > 0;
+      ratios = {
+        shield: Number((baseB.shield + baseB.dreams).toFixed(4)),
+        dreams: 0,
+        wealth: baseB.wealth,
+      };
     }
   } else {
     // shield_complete_wealth_focus / phase_c_full_tank (>= 10m)
+    const baseC = resolvedPhases.phaseC;
     if (hasActiveDreams) {
-      ratios = { shield: 0, dreams: 0.75, wealth: 0.25 };
+      ratios = baseC;
     } else {
-      usedDreamsFallback = true;
-      ratios = { shield: 0, dreams: 0, wealth: 1 };
+      usedDreamsFallback = baseC.dreams > 0;
+      ratios = {
+        shield: baseC.shield,
+        dreams: 0,
+        wealth: Number((baseC.wealth + baseC.dreams).toFixed(4)),
+      };
     }
   }
 
@@ -1277,26 +1358,32 @@ export function calculateSmartMonthlyRouting(
           ? Math.max(0, Math.round((focusGoal.targetAmount - focusGoal.currentAmount) * 100))
           : totalCents;
 
+      const autoDisableFocus = input.policy?.autoDisableFocusOnCompletion !== false;
+
       if (remainingNeedCents <= 0) {
-        temporaryFocusAutoCompleted = true;
+        if (autoDisableFocus) {
+          temporaryFocusAutoCompleted = true;
+          suggestedNextPolicy = {
+            ...input.policy,
+            mode: 'auto_shield_phases',
+            dreamDistributionMode: dreamMode,
+            temporaryFocusGoalId: null,
+            temporaryFocusRatio: null,
+            temporaryFocusReason: null,
+            updatedAt: new Date().toISOString(),
+          };
+        }
         appliedMode = 'auto_shield_phases';
-        suggestedNextPolicy = {
-          mode: 'auto_shield_phases',
-          dreamDistributionMode: dreamMode,
-          temporaryFocusGoalId: null,
-          temporaryFocusRatio: null,
-          temporaryFocusReason: null,
-          updatedAt: new Date().toISOString(),
-        };
       } else {
         const focusShare = clampRate(input.policy?.temporaryFocusRatio ?? 0.75, 0.1, 1);
         const desiredFocusCents = Math.round(totalCents * focusShare);
         const grantedFocusCents = Math.min(desiredFocusCents, remainingNeedCents);
         allocatedCents[focusGoalIdx] += grantedFocusCents;
 
-        if (grantedFocusCents >= remainingNeedCents) {
+        if (grantedFocusCents >= remainingNeedCents && autoDisableFocus) {
           temporaryFocusAutoCompleted = true;
           suggestedNextPolicy = {
+            ...input.policy,
             mode: 'auto_shield_phases',
             dreamDistributionMode: dreamMode,
             temporaryFocusGoalId: null,
@@ -2620,6 +2707,7 @@ function runEtaSimulation(params: {
           params.shieldHealth.hasUnresolvedFloorBreach && shieldCur < floorAmt - 0.005,
         costExpansionDetected: wasCostExpansion && shieldCur < floorAmt - 0.005,
         costExpansionSplit: params.policy?.costExpansionSplit,
+        phaseRatios: params.policy?.phaseRatios,
       }
     );
 

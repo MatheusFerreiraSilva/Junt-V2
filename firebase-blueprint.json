@@ -51,7 +51,7 @@
         },
         "investmentPolicy": {
           "type": "object",
-          "description": "Three-pillar smart routing policy, temporary focus mode, dreams distribution, yieldRoutingStrategy, potMode (three_real_pots / unified_daily_liquidity / multi_vehicle), costExpansionSplit, expectedAnnualNetYieldPct, wealthCpfSplitTarget and wealthAssetClasses (C.1 / Etapa 8 / Protocolo X)"
+          "description": "Three-pillar smart routing policy, configurable phaseRatios (phaseA/phaseB/phaseC), temporary focus mode (with autoDisableFocusOnCompletion), dreams distribution, yieldRoutingStrategy, potMode (three_real_pots / unified_daily_liquidity / multi_vehicle), costExpansionSplit, expectedAnnualNetYieldPct, wealthCpfSplitTarget and wealthAssetClasses (C.1 / Etapa 8 / Protocolo X / Etapa 12)"
         },
         "shieldRecoveryMode": {
           "type": "boolean",

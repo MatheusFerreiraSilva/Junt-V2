@@ -31,6 +31,8 @@ import type {
   MedicalTaxRegime,
   MemberTaxProfile,
   PartnerCareerProfile,
+  PhaseRatiosConfig,
+  PillarRatioTriple,
   ScholarshipGrant,
   ScholarshipType,
   SharedAllowanceExpense,
@@ -1129,6 +1131,36 @@ export function normalizeInvestmentPolicy(
       }));
   }
 
+  const parseRatioTriple = (
+    rawTriple: unknown,
+    fallback: PillarRatioTriple
+  ): PillarRatioTriple => {
+    if (!rawTriple || typeof rawTriple !== 'object' || Array.isArray(rawTriple)) {
+      return { ...fallback };
+    }
+    const t = rawTriple as Record<string, unknown>;
+    const s = Math.max(0, clampRate(Number(t.shield) || 0));
+    const d = Math.max(0, clampRate(Number(t.dreams) || 0));
+    const w = Math.max(0, clampRate(Number(t.wealth) || 0));
+    const sum = s + d + w;
+    if (sum <= 0) return { ...fallback };
+    return {
+      shield: Number((s / sum).toFixed(4)),
+      dreams: Number((d / sum).toFixed(4)),
+      wealth: Number((w / sum).toFixed(4)),
+    };
+  };
+
+  let phaseRatios: PhaseRatiosConfig | null = null;
+  if (r.phaseRatios && typeof r.phaseRatios === 'object' && !Array.isArray(r.phaseRatios)) {
+    const pr = r.phaseRatios as Record<string, unknown>;
+    phaseRatios = {
+      phaseA: parseRatioTriple(pr.phaseA, { shield: 1, dreams: 0, wealth: 0 }),
+      phaseB: parseRatioTriple(pr.phaseB, { shield: 0.5, dreams: 0.25, wealth: 0.25 }),
+      phaseC: parseRatioTriple(pr.phaseC, { shield: 0, dreams: 0.75, wealth: 0.25 }),
+    };
+  }
+
   return {
     mode,
     dreamDistributionMode,
@@ -1154,6 +1186,10 @@ export function normalizeInvestmentPolicy(
       typeof r.temporaryFocusReason === 'string' && r.temporaryFocusReason.trim()
         ? r.temporaryFocusReason.trim().slice(0, 300)
         : null,
+    ...(typeof r.autoDisableFocusOnCompletion === 'boolean'
+      ? { autoDisableFocusOnCompletion: r.autoDisableFocusOnCompletion }
+      : {}),
+    ...(phaseRatios !== null ? { phaseRatios } : {}),
     ...(customRatios !== null ? { customRatios } : {}),
     ...(costExpansionSplit !== null ? { costExpansionSplit } : {}),
     ...(expectedAnnualNetYieldPct !== null ? { expectedAnnualNetYieldPct } : {}),

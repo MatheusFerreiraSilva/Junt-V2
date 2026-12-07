@@ -185,6 +185,12 @@ export function resolveHouseholdConfig(
             })),
         }
       : {}),
+    ...(partial?.investmentPolicy !== undefined
+      ? { investmentPolicy: partial.investmentPolicy }
+      : {}),
+    ...(typeof partial?.shieldRecoveryMode === 'boolean'
+      ? { shieldRecoveryMode: partial.shieldRecoveryMode }
+      : {}),
   };
 }
 

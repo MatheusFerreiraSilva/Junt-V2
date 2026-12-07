@@ -15,10 +15,13 @@ import {
 } from 'lucide-react';
 import { ActiveIncomeConfirmationModal } from '../components/ActiveIncomeConfirmationModal';
 import { CollegeModeView } from '../components/CollegeModeView';
+import { WindfallRouterModal } from '../components/investments/WindfallRouterModal';
+import { DepositPiggyModal } from '../components/modals/DepositPiggyModal';
 import { MonthSelector } from '../components/MonthSelector';
 import { ScreenId } from '../components/Navigation';
 import { CoupleMonogramPair, PartnerMonogram } from '../components/PartnerMonogram';
 import { useFinance } from '../context/FinanceContext';
+import { calculateSmartMonthlyRouting } from '../domain/shieldEngine';
 import { roundMoney, type MandatoryGoalsStatus } from '../domain/waterfallEngine';
 import { CategoryKey, ExpenseItem, PendingIncomeConfirmation, SurplusRouting } from '../types/finance';
 import { formatCurrency, formatMonthYear, getMonthProgress } from '../utils/formatters';
@@ -44,12 +47,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onNavigate,
   onOpenExpenseModal,
   onOpenIncomeModal,
+  onOpenDepositModal,
   onOpenBankSyncModal,
 }) => {
   const {
     state,
     waterfallResult,
     shieldMetrics,
+    shieldHealth,
+    smartMonthlyRouting,
+    investmentPolicy,
+    shieldRecoveryMode,
+    v23PillarGoals = [],
+    executeSmartMonthlyRouting,
+    getWindfallOptions,
+    executeWindfallRouting,
     myAllowanceWallet,
     activeWave,
     v23Preferences,
@@ -73,6 +85,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     useState<PendingIncomeConfirmation | null>(null);
   const [routingBusy, setRoutingBusy] = useState(false);
   const [routingMessage, setRoutingMessage] = useState<string | null>(null);
+  const [step1Busy, setStep1Busy] = useState(false);
+  const [step1Feedback, setStep1Feedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [localDepositModalOpen, setLocalDepositModalOpen] = useState(false);
+  const [isWindfallOpen, setIsWindfallOpen] = useState(false);
   const [showQuickSimulator, setShowQuickSimulator] = useState(false);
   const [simAmount, setSimAmount] = useState('1200');
   const [simInstallments, setSimInstallments] = useState('6');
@@ -687,8 +703,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
             </div>
 
-            {/* Linha compacta de referência e conciliação bancária */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3.5 border-t border-[#383D47] text-xs">
+            {/* Linha compacta de referência, gordura resgatável e conciliação bancária */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 pt-3.5 border-t border-[#383D47] text-xs">
               <div>
                 <span className="text-[#9CA3AF] block">Base 3M (Parcelas)</span>
                 <span className="font-semibold text-[#F4F5F7] tabular-nums">
@@ -704,6 +720,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   {formatCurrency(liquidity.paidShiftsNetTotal)}
                 </span>
               </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('goals')}
+                data-testid="home-pain-free-fat-link"
+                className="text-left group cursor-pointer"
+              >
+                <span className="text-[#9CA3AF] block group-hover:text-[#F4F5F7] transition-colors">
+                  Gordura Resgatável Sem Dor
+                </span>
+                <span
+                  className="font-semibold tabular-nums inline-flex items-center gap-1"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
+                  {formatCurrency(
+                    shieldHealth?.fatAvailableForWithdrawal ?? shieldMetrics.usableFatAmount,
+                    true
+                  )}
+                  <ArrowUpRight className="w-3 h-3 shrink-0" />
+                </span>
+              </button>
               <div>
                 <span className="text-[#9CA3AF] block">Conciliação Bancária</span>
                 <span className="font-semibold text-[#F4F5F7] tabular-nums">
@@ -1058,26 +1094,170 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
 
               <p className="text-xs text-[#9CA3AF] tabular-nums">
-                Escudo: {shieldMetrics.currentCoverageMonths.toFixed(1)}m /{' '}
-                {shieldMetrics.shieldTargetMonths}m ({formatCurrency(shieldMetrics.currentShieldBalance)})
-                {shieldMetrics.isTankFull
+                Escudo: {(shieldHealth?.coverageMonths ?? shieldMetrics.currentCoverageMonths).toFixed(1)}m /{' '}
+                {shieldHealth?.shieldTargetMonths ?? shieldMetrics.shieldTargetMonths}m ({formatCurrency(shieldHealth?.shieldBalance ?? shieldMetrics.currentShieldBalance)})
+                {(shieldHealth?.isTankFull ?? shieldMetrics.isTankFull)
                   ? ' · Tanque cheio — aportes seguem para Sonhos & Patrimônio'
                   : ''}
               </p>
+
+              {/* Live Protocol X 3-Pot Breakdown */}
+              {(() => {
+                const amountToPreview =
+                  mandatoryGoalsRemaining > 0
+                    ? mandatoryGoalsRemaining
+                    : mandatoryGoalsTarget;
+                const liveSplit =
+                  shieldHealth && v23PillarGoals.length > 0 && amountToPreview > 0
+                    ? calculateSmartMonthlyRouting({
+                        investableAmount: amountToPreview,
+                        goals: v23PillarGoals,
+                        shieldHealth,
+                        policy: investmentPolicy,
+                        shieldRecoveryMode,
+                      })
+                    : smartMonthlyRouting;
+
+                if (!liveSplit || amountToPreview <= 0) return null;
+
+                const phaseLabel =
+                  liveSplit.appliedMode === 'emergency_recovery'
+                    ? `Recuperação (< ${shieldHealth?.shieldFloorMonths ?? 4}m)`
+                    : liveSplit.appliedMode === 'temporary_focus'
+                    ? 'Modo Foco Temporário'
+                    : liveSplit.phase === 'cost_expansion_rebalance'
+                    ? 'Reajuste Suave'
+                    : liveSplit.phase === 'shield_complete_wealth_focus' ||
+                      liveSplit.phase === 'phase_c_full_tank'
+                    ? `Tanque Cheio (>= ${shieldHealth?.shieldTargetMonths ?? 10}m)`
+                    : liveSplit.phase === 'shield_building' ||
+                      liveSplit.phase === 'phase_b_growing_to_tank'
+                    ? `Crescimento (${shieldHealth?.shieldFloorMonths ?? 4}m–${shieldHealth?.shieldTargetMonths ?? 10}m)`
+                    : `Pré-${shieldHealth?.shieldFloorMonths ?? 4}m (Chão Intocável)`;
+
+                return (
+                  <div
+                    data-testid="step1-protocol-x-breakdown"
+                    className="rounded-2xl bg-[#1E2024] border border-[#383D47] p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#F4F5F7]">
+                        Rateio Protocolo X · {phaseLabel}
+                      </span>
+                      <span className="text-[11px] text-[#9CA3AF] tabular-nums">
+                        Base: {formatCurrency(amountToPreview, true)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 tabular-nums">
+                      <div>
+                        <span className="text-[11px] text-[#9CA3AF] block">Escudo D+0</span>
+                        <strong className="text-[#56F09A]">
+                          {formatCurrency(liveSplit.byPillar.shield, true)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#9CA3AF] block">Sonhos</span>
+                        <strong className="text-[#7182E3]">
+                          {formatCurrency(liveSplit.byPillar.dreams, true)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#9CA3AF] block">Patrimônio</span>
+                        <strong className="text-[#F4F5F7]">
+                          {formatCurrency(liveSplit.byPillar.wealth, true)}
+                        </strong>
+                      </div>
+                    </div>
+                    {liveSplit.usedDreamsFallback && (
+                      <p className="text-[11px] text-[#9CA3AF]">
+                        Sem sonhos ativos na fila — fatia de Sonhos redirecionada automaticamente.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {step1Feedback && (
+                <p
+                  role={step1Feedback.type === 'error' ? 'alert' : 'status'}
+                  className={`text-xs font-semibold ${
+                    step1Feedback.type === 'error' ? 'text-rose-300' : 'text-[#56F09A]'
+                  }`}
+                >
+                  {step1Feedback.text}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#383D47]">
               <span className="text-xs text-[#9CA3AF] tabular-nums">
                 Meta do mês: {formatCurrency(mandatoryGoalsTarget)}
               </span>
-              <button
-                type="button"
-                onClick={() => onNavigate('goals')}
-                className="btn-accent min-h-[40px] px-4 text-xs whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Ir para Investimentos
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {mandatoryGoalsRemaining > 0 && executeSmartMonthlyRouting && (
+                  <button
+                    type="button"
+                    disabled={step1Busy}
+                    onClick={() => {
+                      if (mandatoryGoalsRemaining > freeCashInAccountNow + 0.01) {
+                        setStep1Feedback({
+                          type: 'error',
+                          text: `Saldo livre na conta agora (${formatCurrency(freeCashInAccountNow, true)}) insuficiente para executar o rateio de ${formatCurrency(mandatoryGoalsRemaining, true)}.`,
+                        });
+                        return;
+                      }
+                      setStep1Feedback(null);
+                      setStep1Busy(true);
+                      void executeSmartMonthlyRouting(
+                        mandatoryGoalsRemaining,
+                        'mandatory_10_percent'
+                      )
+                        .then(() => {
+                          setStep1Feedback({
+                            type: 'success',
+                            text: `Rateio de ${formatCurrency(mandatoryGoalsRemaining, true)} aplicado nos 3 Pilares e deduzido do Livre Agora.`,
+                          });
+                        })
+                        .catch((err: unknown) => {
+                          setStep1Feedback({
+                            type: 'error',
+                            text:
+                              err instanceof Error
+                                ? err.message
+                                : 'Não foi possível executar o rateio agora.',
+                          });
+                        })
+                        .finally(() => setStep1Busy(false));
+                    }}
+                    className="btn-accent min-h-[40px] px-3.5 text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{step1Busy ? 'Executando...' : 'Executar Rateio Agora'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenDepositModal) {
+                      onOpenDepositModal('__protocol_x_auto__');
+                    } else {
+                      setLocalDepositModalOpen(true);
+                    }
+                  }}
+                  className="btn-outline min-h-[40px] px-3.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ Aporte Manual</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('goals')}
+                  className="btn-ghost min-h-[40px] px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Investimentos
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </article>
 
@@ -1297,14 +1477,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <span className="text-xs text-[#9CA3AF] tabular-nums">
                 {formatMonthYear(state.currentMonth)}
               </span>
-              <button
-                type="button"
-                onClick={scrollToCycleClosing}
-                className="btn-outline min-h-[40px] px-4 text-xs whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Fechar / Destinar Sobra
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {closingLedgers.closingSurplus > 0 && getWindfallOptions && executeWindfallRouting && (
+                  <button
+                    type="button"
+                    onClick={() => setIsWindfallOpen(true)}
+                    className="btn-accent min-h-[40px] px-3.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Rotear Sobra (Bolada)</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={scrollToCycleClosing}
+                  className="btn-outline min-h-[40px] px-4 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Fechar / Destinar Sobra
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </article>
         </div>
@@ -1614,6 +1806,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <ActiveIncomeConfirmationModal
           confirmation={selectedConfirmation}
           onClose={() => setSelectedConfirmation(null)}
+        />
+      )}
+
+      {localDepositModalOpen && (
+        <DepositPiggyModal
+          isOpen={localDepositModalOpen}
+          onClose={() => setLocalDepositModalOpen(false)}
+          bank={null}
+        />
+      )}
+
+      {isWindfallOpen && getWindfallOptions && executeWindfallRouting && (
+        <WindfallRouterModal
+          isOpen={isWindfallOpen}
+          cycleClosingSurplus={closingLedgers.closingSurplus}
+          getOptions={getWindfallOptions}
+          onClose={() => setIsWindfallOpen(false)}
+          onExecute={async (option) => {
+            await executeWindfallRouting(option);
+            setRoutingMessage(`Sobra de ${formatCurrency(option.windfallAmount, true)} roteada nos 3 Pilares.`);
+          }}
         />
       )}
 

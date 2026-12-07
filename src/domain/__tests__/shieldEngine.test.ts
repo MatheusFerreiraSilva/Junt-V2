@@ -1222,4 +1222,97 @@ describe('shieldEngine Protocolo X (Etapa 9 — 3 Potes Reais, ETA, IOF, Windfal
       compass.assetClassDrift.find((a) => a.assetClass === 'Tesouro IPCA+')?.action
     ).toBe('hold');
   });
+
+  it('18. Etapa 12 — phaseRatios configuráveis alteram roteamento e ETA mantendo trava de emergência e preservação de política no auto-disable', () => {
+    const goals = ensureSystemPillarVaults([
+      {
+        id: SYSTEM_SHIELD_VAULT_ID,
+        title: 'Escudo D+0',
+        pillar: 'shield',
+        targetAmount: 100000,
+        currentAmount: 50000, // 5 meses (Fase B)
+        autoAllocateWeight: 50,
+      },
+      {
+        id: 'dream-auto-1',
+        title: 'Apartamento',
+        pillar: 'dreams',
+        targetAmount: 2000,
+        currentAmount: 1500, // Faltam 500
+        autoAllocateWeight: 25,
+        priorityOrder: 1,
+      },
+      {
+        id: SYSTEM_WEALTH_VAULT_ID,
+        title: 'Patrimônio',
+        pillar: 'wealth',
+        targetAmount: 1000000,
+        currentAmount: 10000,
+        autoAllocateWeight: 25,
+      },
+    ]);
+
+    const customRatios = {
+      phaseA: { shield: 0.8, dreams: 0.1, wealth: 0.1 },
+      phaseB: { shield: 0.4, dreams: 0.4, wealth: 0.2 },
+      phaseC: { shield: 0.1, dreams: 0.6, wealth: 0.3 },
+    };
+
+    const phaseBHealth = calculateShieldHealth(50000, 10000, 4, 10, false, {
+      phaseRatios: customRatios,
+    });
+    expect(phaseBHealth.pillarRatios).toEqual({ shield: 0.4, dreams: 0.4, wealth: 0.2 });
+
+    const routed = calculateSmartMonthlyRouting({
+      investableAmount: 1000,
+      goals,
+      shieldHealth: phaseBHealth,
+      policy: {
+        mode: 'auto_shield_phases',
+        dreamDistributionMode: 'sequential_priority',
+        phaseRatios: customRatios,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    expect(routed.byPillar).toEqual({ shield: 400, dreams: 400, wealth: 200 });
+
+    // Emergência com breach/recovery trava em 100% Escudo mesmo com phaseRatios customizado
+    const breachHealth = calculateShieldHealth(20000, 10000, 4, 10, true, {
+      hasUnresolvedFloorBreach: true,
+      phaseRatios: customRatios,
+    });
+    const emergencyRouted = calculateSmartMonthlyRouting({
+      investableAmount: 1000,
+      goals,
+      shieldHealth: breachHealth,
+      shieldRecoveryMode: true,
+      policy: {
+        mode: 'auto_shield_phases',
+        dreamDistributionMode: 'sequential_priority',
+        phaseRatios: customRatios,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    expect(emergencyRouted.appliedMode).toBe('emergency_recovery');
+    expect(emergencyRouted.byPillar).toEqual({ shield: 1000, dreams: 0, wealth: 0 });
+
+    // Auto-disable preserva phaseRatios na política sugerida
+    const focusCompleted = calculateSmartMonthlyRouting({
+      investableAmount: 1000,
+      goals,
+      shieldHealth: phaseBHealth,
+      policy: {
+        mode: 'temporary_focus',
+        temporaryFocusGoalId: 'dream-auto-1',
+        temporaryFocusRatio: 0.75,
+        autoDisableFocusOnCompletion: true,
+        dreamDistributionMode: 'sequential_priority',
+        phaseRatios: customRatios,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    expect(focusCompleted.temporaryFocusAutoCompleted).toBe(true);
+    expect(focusCompleted.suggestedNextPolicy?.phaseRatios).toEqual(customRatios);
+  });
 });
+

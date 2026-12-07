@@ -367,15 +367,29 @@ export type InvestmentPolicyMode =
   | 'temporary_focus'
   | 'emergency_recovery';
 
+export interface PillarRatioTriple {
+  shield: number;
+  dreams: number;
+  wealth: number;
+}
+
+export interface PhaseRatiosConfig {
+  phaseA: PillarRatioTriple;
+  phaseB: PillarRatioTriple;
+  phaseC: PillarRatioTriple;
+}
+
 export interface InvestmentAllocationPolicy {
   mode: InvestmentPolicyMode;
   temporaryFocusGoalId?: string | null;
   temporaryFocusRatio?: number | null;
   temporaryFocusReason?: string | null;
+  autoDisableFocusOnCompletion?: boolean | null;
   dreamDistributionMode: DreamDistributionMode;
   yieldRoutingStrategy?: YieldRoutingStrategy;
   potMode?: InvestmentPotMode;
   potInstitutionLabel?: string | null;
+  phaseRatios?: PhaseRatiosConfig | null;
   customRatios?: {
     shield: number;
     dreams: number;

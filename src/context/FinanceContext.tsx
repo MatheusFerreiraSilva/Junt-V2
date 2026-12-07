@@ -169,6 +169,8 @@ import {
   type WaterfallEvaluationResult,
 } from '../domain/waterfallEngine';
 import {
+  DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT,
+  DEFAULT_PHASE_RATIOS,
   SYSTEM_SHIELD_VAULT_ID,
   SYSTEM_WEALTH_VAULT_ID,
   calculateInvestmentTimelineETA,
@@ -1116,6 +1118,7 @@ export interface FinanceContextType {
     options?: { allowBelowShieldFloor?: boolean }
   ) => Promise<void>;
   // v2.4 (Etapa 7 & Etapa 8) — Motor Trifásico de Investimentos nos 3 Pilares & Pote Único
+  v23PillarGoals: Goal[];
   investmentPolicy: InvestmentAllocationPolicy;
   shieldRecoveryMode: boolean;
   shieldHealth: ShieldHealthResult;
@@ -5521,6 +5524,14 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
               householdConfig.investmentPolicy.yieldRoutingStrategy ?? 'accelerate_dreams',
             potMode:
               householdConfig.investmentPolicy.potMode ?? 'three_real_pots',
+            phaseRatios:
+              householdConfig.investmentPolicy.phaseRatios ?? DEFAULT_PHASE_RATIOS,
+            expectedAnnualNetYieldPct:
+              householdConfig.investmentPolicy.expectedAnnualNetYieldPct ?? {
+                ...DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT,
+              },
+            autoDisableFocusOnCompletion:
+              householdConfig.investmentPolicy.autoDisableFocusOnCompletion ?? true,
           }
         : {
             mode: 'auto_shield_phases',
@@ -5531,6 +5542,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
             temporaryFocusGoalId: null,
             temporaryFocusRatio: null,
             temporaryFocusReason: null,
+            autoDisableFocusOnCompletion: true,
+            phaseRatios: DEFAULT_PHASE_RATIOS,
+            expectedAnnualNetYieldPct: { ...DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT },
             updatedAt: new Date(0).toISOString(),
           },
     [householdConfig.investmentPolicy]
@@ -5721,6 +5735,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
           hasUnresolvedFloorBreach,
           previousEssentialMonthlyCost: previousRollingEssentialCost,
           costExpansionSplit: investmentPolicy.costExpansionSplit,
+          phaseRatios: investmentPolicy.phaseRatios,
         }
       ),
     [
@@ -5732,6 +5747,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       hasUnresolvedFloorBreach,
       previousRollingEssentialCost,
       investmentPolicy.costExpansionSplit,
+      investmentPolicy.phaseRatios,
     ]
   );
 
@@ -7790,11 +7806,13 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       patch: Partial<InvestmentAllocationPolicy>,
       options?: { shieldRecoveryMode?: boolean }
     ): Promise<void> => {
-      const nextPolicy: InvestmentAllocationPolicy = {
+      const mergedRaw: InvestmentAllocationPolicy = {
         ...investmentPolicy,
         ...patch,
         updatedAt: new Date().toISOString(),
       };
+      const nextPolicy: InvestmentAllocationPolicy =
+        normalizeInvestmentPolicy(mergedRaw) ?? mergedRaw;
       const nextRecovery =
         options?.shieldRecoveryMode !== undefined
           ? options.shieldRecoveryMode
@@ -7810,6 +7828,12 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       }));
 
       if (isV23CloudActive && coupleAccount?.id) {
+        const optimisticConfig: HouseholdConfig = {
+          ...householdConfig,
+          investmentPolicy: nextPolicy,
+          shieldRecoveryMode: nextRecovery,
+        };
+        setV23RemoteHousehold(optimisticConfig);
         const updatedConfig = await saveInvestmentAllocationPolicyRemote(
           db,
           coupleAccount.id,
@@ -11482,6 +11506,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         updateGoalContribution: updateV23GoalContribution,
         deleteGoalContribution: deleteV23GoalContribution,
         withdrawFromV23Goal,
+        v23PillarGoals,
         investmentPolicy,
         shieldRecoveryMode,
         shieldHealth,

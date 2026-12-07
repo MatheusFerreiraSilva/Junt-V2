@@ -115,6 +115,15 @@ export const InvestmentPhaseBanner: React.FC<InvestmentPhaseBannerProps> = ({
     ? goals.find((g) => g.id === investmentPolicy.temporaryFocusGoalId)
     : undefined;
 
+  const pct = (r: number) => `${Math.round(r * 100)}%`;
+  const phaseARatio = investmentPolicy.phaseRatios?.phaseA ?? { shield: 1, dreams: 0, wealth: 0 };
+  const phaseBRatio = investmentPolicy.phaseRatios?.phaseB ?? { shield: 0.5, dreams: 0.25, wealth: 0.25 };
+  const phaseCRatio = investmentPolicy.phaseRatios?.phaseC ?? { shield: 0, dreams: 0.75, wealth: 0.25 };
+  const bNoDreamShield = Math.round((phaseBRatio.shield + phaseBRatio.dreams) * 100);
+  const bNoDreamWealth = Math.round(phaseBRatio.wealth * 100);
+  const cNoDreamWealth = Math.round((phaseCRatio.wealth + phaseCRatio.dreams) * 100);
+  const cNoDreamShield = Math.round(phaseCRatio.shield * 100);
+
   const phaseMeta: Record<
     CanonicalUiPhase,
     {
@@ -127,30 +136,39 @@ export const InvestmentPhaseBanner: React.FC<InvestmentPhaseBannerProps> = ({
     }
   > = {
     phase_a_building_floor: {
-      title: 'Fase Pré-4 Meses — Foco Total no Chão Intocável (100% Escudo)',
+      title: `Fase Pré-${shieldHealth.shieldFloorMonths} Meses — Foco no Chão Intocável (${pct(phaseARatio.shield)} Escudo)`,
       subtitle:
-        'Todo aporte mensal protege primeiro a base essencial de 4 meses antes de liberar Sonhos e Patrimônio.',
-      badgeLabel: 'Chão Intocável · 100% Escudo',
+        phaseARatio.shield >= 0.999
+          ? 'Todo aporte mensal protege primeiro a base essencial de 4 meses antes de liberar Sonhos e Patrimônio.'
+          : `Regra personalizada ativa na Fase A: ${pct(phaseARatio.shield)} Escudo / ${pct(phaseARatio.dreams)} Sonhos / ${pct(phaseARatio.wealth)} Patrimônio.`,
+      badgeLabel:
+        phaseARatio.shield >= 0.999
+          ? 'Chão Intocável · 100% Escudo'
+          : `Chão Intocável · ${Math.round(phaseARatio.shield * 100)} / ${Math.round(phaseARatio.dreams * 100)} / ${Math.round(phaseARatio.wealth * 100)}`,
       borderClass: 'border-amber-400/40',
       accentClass: 'text-amber-300',
       Icon: ShieldAlert,
     },
     phase_b_growing_to_tank: {
-      title: 'Fase de Crescimento (4m–10m) — Reserva + Liquidez Sem Dor',
+      title: `Fase de Crescimento (${shieldHealth.shieldFloorMonths}m–${shieldHealth.shieldTargetMonths}m) — Reserva + Liquidez Sem Dor`,
       subtitle: smartRouting.usedDreamsFallback
-        ? 'Sem sonhos ativos na fila: roteamento automático ajustado para 75% Escudo e 25% Patrimônio.'
-        : 'Chão blindado! Aportes divididos em 50% Escudo, 25% Sonhos e 25% Patrimônio com rendimentos acelerando o Sonho #1.',
-      badgeLabel: smartRouting.usedDreamsFallback ? 'Fallback Ativo · 75 / 0 / 25' : 'Crescimento · 50 / 25 / 25',
+        ? `Sem sonhos ativos na fila: roteamento automático ajustado para ${bNoDreamShield}% Escudo e ${bNoDreamWealth}% Patrimônio.`
+        : `Chão blindado! Aportes divididos em ${pct(phaseBRatio.shield)} Escudo, ${pct(phaseBRatio.dreams)} Sonhos e ${pct(phaseBRatio.wealth)} Patrimônio com rendimentos acelerando o Sonho #1.`,
+      badgeLabel: smartRouting.usedDreamsFallback
+        ? `Fallback Ativo · ${bNoDreamShield} / 0 / ${bNoDreamWealth}`
+        : `Crescimento · ${Math.round(phaseBRatio.shield * 100)} / ${Math.round(phaseBRatio.dreams * 100)} / ${Math.round(phaseBRatio.wealth * 100)}`,
       borderClass: 'border-[#7182E3]/45',
       accentClass: 'text-[#7182E3]',
       Icon: TrendingUp,
     },
     phase_c_full_tank: {
-      title: 'Tanque Cheio (10m+) — Escudo Completo, Aportes 100% em Sonhos & Patrimônio',
+      title: `Tanque Cheio (${shieldHealth.shieldTargetMonths}m+) — Escudo Completo, Aportes em Sonhos & Patrimônio`,
       subtitle: smartRouting.usedDreamsFallback
-        ? 'Tanque de 10 meses completo e sem sonhos ativos: 100% dos aportes novos constroem o Patrimônio de 30–50 anos.'
-        : 'Escudo saturado (0% de aportes novos): 75% vão para Sonhos & Bens e 25% para Patrimônio & Liberdade.',
-      badgeLabel: smartRouting.usedDreamsFallback ? 'Tanque Cheio · 0 / 0 / 100' : 'Tanque Cheio · 0 / 75 / 25',
+        ? `Tanque de ${shieldHealth.shieldTargetMonths} meses completo e sem sonhos ativos: ${cNoDreamWealth}% dos aportes constroem o Patrimônio de 30–50 anos.`
+        : `Escudo saturado (${pct(phaseCRatio.shield)} de aportes novos): ${pct(phaseCRatio.dreams)} vão para Sonhos & Bens e ${pct(phaseCRatio.wealth)} para Patrimônio & Liberdade.`,
+      badgeLabel: smartRouting.usedDreamsFallback
+        ? `Tanque Cheio · ${cNoDreamShield} / 0 / ${cNoDreamWealth}`
+        : `Tanque Cheio · ${Math.round(phaseCRatio.shield * 100)} / ${Math.round(phaseCRatio.dreams * 100)} / ${Math.round(phaseCRatio.wealth * 100)}`,
       borderClass: 'border-[#56F09A]/50',
       accentClass: 'text-[#56F09A]',
       Icon: ShieldCheck,

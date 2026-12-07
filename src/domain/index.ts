@@ -18,6 +18,8 @@ export type {
   InvestmentPolicyMode,
   InvestmentPotMode,
   InvestmentTimelineETA,
+  PhaseRatiosConfig,
+  PillarRatioTriple,
   PotMetricsSummary,
   ShieldPhase,
   ThreePotsSummary,

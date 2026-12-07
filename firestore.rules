@@ -50,14 +50,24 @@ service cloud.firestore {
     // =========================================================================
     // VALIDATION BLUEPRINTS (v2.3 / v2.4)
     // =========================================================================
+    function isValidRatioTriple(triple) {
+      return triple is map
+        && triple.keys().hasAll(['shield', 'dreams', 'wealth'])
+        && triple.keys().hasOnly(['shield', 'dreams', 'wealth'])
+        && isRate(triple.shield)
+        && isRate(triple.dreams)
+        && isRate(triple.wealth);
+    }
+
     function isValidInvestmentPolicy(policy) {
       return policy is map
         && policy.keys().hasAll(['mode', 'dreamDistributionMode', 'updatedAt'])
         && policy.keys().hasOnly([
           'mode', 'temporaryFocusGoalId', 'temporaryFocusRatio',
-          'temporaryFocusReason', 'dreamDistributionMode',
-          'yieldRoutingStrategy', 'potMode', 'potInstitutionLabel',
-          'customRatios', 'costExpansionSplit', 'expectedAnnualNetYieldPct',
+          'temporaryFocusReason', 'autoDisableFocusOnCompletion',
+          'dreamDistributionMode', 'yieldRoutingStrategy', 'potMode',
+          'potInstitutionLabel', 'phaseRatios', 'customRatios',
+          'costExpansionSplit', 'expectedAnnualNetYieldPct',
           'wealthCpfSplitTarget', 'wealthAssetClasses', 'updatedAt'
         ])
         && policy.mode in ['auto_shield_phases', 'temporary_focus', 'emergency_recovery']
@@ -68,22 +78,17 @@ service cloud.firestore {
         && (!('temporaryFocusGoalId' in policy) || policy.temporaryFocusGoalId == null || isValidId(policy.temporaryFocusGoalId))
         && (!('temporaryFocusRatio' in policy) || policy.temporaryFocusRatio == null || isRate(policy.temporaryFocusRatio))
         && (!('temporaryFocusReason' in policy) || policy.temporaryFocusReason == null || (policy.temporaryFocusReason is string && policy.temporaryFocusReason.size() <= 300))
-        && (!('customRatios' in policy) || policy.customRatios == null || (
-          policy.customRatios is map
-          && policy.customRatios.keys().hasAll(['shield', 'dreams', 'wealth'])
-          && policy.customRatios.keys().hasOnly(['shield', 'dreams', 'wealth'])
-          && isRate(policy.customRatios.shield)
-          && isRate(policy.customRatios.dreams)
-          && isRate(policy.customRatios.wealth)
+        && (!('autoDisableFocusOnCompletion' in policy) || policy.autoDisableFocusOnCompletion == null || policy.autoDisableFocusOnCompletion is bool)
+        && (!('phaseRatios' in policy) || policy.phaseRatios == null || (
+          policy.phaseRatios is map
+          && policy.phaseRatios.keys().hasAll(['phaseA', 'phaseB', 'phaseC'])
+          && policy.phaseRatios.keys().hasOnly(['phaseA', 'phaseB', 'phaseC'])
+          && isValidRatioTriple(policy.phaseRatios.phaseA)
+          && isValidRatioTriple(policy.phaseRatios.phaseB)
+          && isValidRatioTriple(policy.phaseRatios.phaseC)
         ))
-        && (!('costExpansionSplit' in policy) || policy.costExpansionSplit == null || (
-          policy.costExpansionSplit is map
-          && policy.costExpansionSplit.keys().hasAll(['shield', 'dreams', 'wealth'])
-          && policy.costExpansionSplit.keys().hasOnly(['shield', 'dreams', 'wealth'])
-          && isRate(policy.costExpansionSplit.shield)
-          && isRate(policy.costExpansionSplit.dreams)
-          && isRate(policy.costExpansionSplit.wealth)
-        ))
+        && (!('customRatios' in policy) || policy.customRatios == null || isValidRatioTriple(policy.customRatios))
+        && (!('costExpansionSplit' in policy) || policy.costExpansionSplit == null || isValidRatioTriple(policy.costExpansionSplit))
         && (!('expectedAnnualNetYieldPct' in policy) || policy.expectedAnnualNetYieldPct == null || (
           policy.expectedAnnualNetYieldPct is map
           && policy.expectedAnnualNetYieldPct.keys().hasAll(['shield', 'dreams', 'wealth'])
