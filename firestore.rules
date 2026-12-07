@@ -315,6 +315,21 @@ service cloud.firestore {
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
     }
 
+    function isValidTaxGuidePayment(data) {
+      return hasNoSecrets(data)
+        && data.keys().hasAll(['guideType', 'competenceCycleId', 'amount', 'paidAt', 'paidByUid', 'createdAt'])
+        && data.keys().hasOnly([
+          'guideType', 'competenceCycleId', 'amount', 'paidAt', 'paidByUid', 'notes', 'createdAt'
+        ])
+        && data.guideType in ['das_pj', 'darf_irpf', 'inss_iss', 'outro']
+        && isCycleId(data.competenceCycleId)
+        && isPositiveMoney(data.amount)
+        && data.paidAt is string && data.paidAt.size() > 0 && data.paidAt.size() <= 64
+        && isValidId(data.paidByUid)
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300))
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
     function isValidGoal(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll(['title', 'pillar', 'targetAmount', 'currentAmount', 'autoAllocateWeight'])
@@ -682,6 +697,13 @@ service cloud.firestore {
         allow delete: if isValidId(proposalId) && resource != null && isHouseholdMember(hid)
           && request.auth.uid == resource.data.proposedByUid
           && resource.data.status == 'pending';
+      }
+
+      match /tax_guide_payments/{paymentId} {
+        allow get: if isValidId(paymentId) && isHouseholdMember(hid);
+        allow list: if isHouseholdMember(hid);
+        allow create, update: if isValidId(paymentId) && isHouseholdMember(hid) && isValidTaxGuidePayment(request.resource.data);
+        allow delete: if isValidId(paymentId) && isHouseholdMember(hid);
       }
     }
 

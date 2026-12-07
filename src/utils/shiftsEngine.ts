@@ -8,10 +8,15 @@ import {
   MedicalShiftPreset,
   MedicalShiftRecord,
   MedicalShiftStatusV2,
+  MemberTaxProfile,
   ShiftContractType,
   ShiftIncomeAllocation,
   ShiftPacingRecommendation,
   ShiftSector,
+  ShiftTaxBreakdown,
+  TaxGuidePaymentRecord,
+  TaxGuideType,
+  TaxReserveSummary,
 } from '../types/finance';
 import {
   addCyclesToCycleId,
@@ -20,6 +25,7 @@ import {
   resolveHouseholdConfig,
   roundMoney,
 } from '../domain/waterfallEngine';
+import { calculateShiftNetBreakdown } from '../domain/taxShiftEngine';
 import { formatMonthYear, getNextMonth } from './formatters';
 
 // =============================================================================
@@ -500,8 +506,297 @@ export interface HospitalReliabilityMetrics {
   defaultedCount: number;
   averageDelayDays: number;
   defaultRate: number;
+  punctualityRatePct: number;
+  glosaOrDefaultRatePct: number;
+  settledOrRiskSampleCount: number;
+  statusLabel: 'Confiável' | 'Atenção: Atraso' | 'Alto Risco';
   reliabilityLevel: 'high' | 'medium' | 'low';
   warningMessage: string | null;
+}
+
+/**
+ * Wrapper canônico conectando shiftsEngine diretamente ao motor tributário 2026 (`taxShiftEngine.ts`).
+ */
+export function calculateShiftBreakdownWithEngine(params: {
+  grossAmount: number;
+  taxProfile: MemberTaxProfile;
+  hospitalConfig?: HospitalConfig | null;
+  monthlyContext?: {
+    priorGrossInMonth?: number;
+    priorInssRetainedInMonth?: number;
+    priorTaxableBaseInMonth?: number;
+    priorIrrfRetainedInMonth?: number;
+  };
+}): ShiftTaxBreakdown {
+  return calculateShiftNetBreakdown(params);
+}
+
+/**
+ * Recalcula glosa parcial proporcionalmente mantendo tributos e Cofre da Receita consistentes.
+ */
+export function calculateProportionalGlosaBreakdown(params: {
+  shift: MedicalShiftRecord;
+  actualPaidGross: number;
+  taxProfile?: MemberTaxProfile;
+  hospitalConfig?: HospitalConfig | null;
+}): {
+  glosaGrossAmount: number;
+  actualBreakdown: ShiftTaxBreakdown;
+  actualNetPaid: number;
+  disputedNetAmount: number;
+} {
+  const originalGross = roundMoney(Math.max(0, params.shift.grossAmount || 0));
+  const safeActualGross = roundMoney(Math.max(0, Math.min(originalGross, params.actualPaidGross)));
+  const glosaGrossAmount = roundMoney(Math.max(0, originalGross - safeActualGross));
+  const expectedNet = roundMoney(
+    params.shift.netAmount > 0 ? params.shift.netAmount : originalGross
+  );
+
+  if (safeActualGross <= 0) {
+    return {
+      glosaGrossAmount,
+      actualBreakdown: {
+        grossAmount: 0,
+        inssAmount: 0,
+        irrfAmount: 0,
+        issAmount: 0,
+        simplesOrPresumidoAmount: 0,
+        adminFeeAmount: 0,
+        pjTaxesAmount: 0,
+        intermediaryFeeAmount: 0,
+        totalDeductions: 0,
+        netAmount: 0,
+        retainedAtSource: params.shift.taxBreakdown?.retainedAtSource ?? false,
+        taxVaultProvision: 0,
+        regimeApplied:
+          params.taxProfile?.regime || params.shift.taxBreakdown?.regimeApplied || 'pf_rpa',
+        regime: params.taxProfile?.regime || params.shift.taxBreakdown?.regimeApplied || 'pf_rpa',
+        effectiveTaxRate: 0,
+      },
+      actualNetPaid: 0,
+      disputedNetAmount: expectedNet,
+    };
+  }
+
+  const resolvedRegime =
+    params.taxProfile?.regime ||
+    params.shift.taxBreakdown?.regimeApplied ||
+    params.shift.taxBreakdown?.regime ||
+    'pf_rpa';
+
+  if (params.taxProfile) {
+    const actualBreakdown = calculateShiftNetBreakdown({
+      grossAmount: safeActualGross,
+      taxProfile: params.taxProfile,
+      hospitalConfig: params.hospitalConfig,
+    });
+    const actualNetPaid = roundMoney(actualBreakdown.netAmount);
+    const disputedNetAmount = roundMoney(Math.max(0, expectedNet - actualNetPaid));
+    return {
+      glosaGrossAmount,
+      actualBreakdown,
+      actualNetPaid,
+      disputedNetAmount,
+    };
+  }
+
+  // Fallback proporcional sobre o breakdown existente do plantão
+  const ratio = originalGross > 0 ? safeActualGross / originalGross : 0;
+  const base = params.shift.taxBreakdown;
+  if (base) {
+    const inssAmount = roundMoney((base.inssAmount || 0) * ratio);
+    const irrfAmount = roundMoney((base.irrfAmount || 0) * ratio);
+    const issAmount = roundMoney((base.issAmount || 0) * ratio);
+    const simplesOrPresumidoAmount = roundMoney((base.simplesOrPresumidoAmount || 0) * ratio);
+    const adminFeeAmount = roundMoney((base.adminFeeAmount || 0) * ratio);
+    const intermediaryFeeAmount = roundMoney((base.intermediaryFeeAmount || 0) * ratio);
+    const taxVaultProvision = roundMoney((base.taxVaultProvision || 0) * ratio);
+    const retainedAtSource = Boolean(base.retainedAtSource);
+    const actualNetPaid = roundMoney(
+      Math.max(
+        0,
+        safeActualGross -
+          inssAmount -
+          irrfAmount -
+          issAmount -
+          simplesOrPresumidoAmount -
+          adminFeeAmount -
+          intermediaryFeeAmount
+      )
+    );
+    const totalDeductions = roundMoney(Math.max(0, safeActualGross - actualNetPaid));
+    return {
+      glosaGrossAmount,
+      actualBreakdown: {
+        grossAmount: safeActualGross,
+        inssAmount,
+        irrfAmount,
+        issAmount,
+        simplesOrPresumidoAmount,
+        adminFeeAmount,
+        pjTaxesAmount: simplesOrPresumidoAmount,
+        intermediaryFeeAmount,
+        totalDeductions,
+        netAmount: actualNetPaid,
+        retainedAtSource,
+        taxVaultProvision,
+        regimeApplied: resolvedRegime,
+        regime: resolvedRegime,
+        effectiveTaxRate: safeActualGross > 0 ? roundMoney((totalDeductions / safeActualGross) * 100) / 100 : 0,
+      },
+      actualNetPaid,
+      disputedNetAmount: roundMoney(Math.max(0, expectedNet - actualNetPaid)),
+    };
+  }
+
+  const effectiveNetRatio = originalGross > 0 ? Math.min(1, expectedNet / originalGross) : 1;
+  const actualNetPaid = roundMoney(safeActualGross * effectiveNetRatio);
+  return {
+    glosaGrossAmount,
+    actualBreakdown: {
+      grossAmount: safeActualGross,
+      inssAmount: 0,
+      irrfAmount: 0,
+      issAmount: 0,
+      simplesOrPresumidoAmount: 0,
+      adminFeeAmount: 0,
+      pjTaxesAmount: 0,
+      intermediaryFeeAmount: 0,
+      totalDeductions: roundMoney(Math.max(0, safeActualGross - actualNetPaid)),
+      netAmount: actualNetPaid,
+      retainedAtSource: false,
+      taxVaultProvision: 0,
+      regimeApplied: resolvedRegime,
+      regime: resolvedRegime,
+      effectiveTaxRate: roundMoney(Math.max(0, 1 - effectiveNetRatio)),
+    },
+    actualNetPaid,
+    disputedNetAmount: roundMoney(Math.max(0, expectedNet - actualNetPaid)),
+  };
+}
+
+/**
+ * Consolida o Cofre da Receita (tributos não retidos na fonte sobre plantões recebidos)
+ * subtraindo as guias efetivamente quitadas (`TaxGuidePaymentRecord`), além de totalizar
+ * retenções informativas já descontadas na fonte (PF RPA / Cooperativa / CLT).
+ */
+export function buildTaxReserveSummary(
+  shifts: MedicalShiftRecord[],
+  taxGuidePayments: TaxGuidePaymentRecord[] = []
+): TaxReserveSummary {
+  const provisionedByType: Record<TaxGuideType, number> = {
+    das_pj: 0,
+    darf_irpf: 0,
+    inss_iss: 0,
+    outro: 0,
+  };
+  const settledByType: Record<TaxGuideType, number> = {
+    das_pj: 0,
+    darf_irpf: 0,
+    inss_iss: 0,
+    outro: 0,
+  };
+  const retainedAtSourceByType = {
+    inss: 0,
+    irrf: 0,
+    iss: 0,
+    adminFee: 0,
+  };
+
+  for (const s of shifts) {
+    if (!s || (s.status !== 'paid' && s.status !== 'disputed')) continue;
+    const tb = s.taxBreakdown;
+    if (!tb) continue;
+
+    const expectedNet = s.netAmount > 0 ? s.netAmount : s.grossAmount;
+    const paidRatio =
+      s.status === 'disputed'
+        ? expectedNet > 0
+          ? Math.min(1, Math.max(0, (s.paidAmount ?? 0) / expectedNet))
+          : 0
+        : 1;
+    if (paidRatio <= 0) continue;
+
+    if (tb.retainedAtSource === false && (tb.taxVaultProvision ?? 0) > 0) {
+      const provision = roundMoney((tb.taxVaultProvision ?? 0) * paidRatio);
+      const regime = tb.regimeApplied ?? tb.regime ?? 'pj_simples_anexo3';
+      if (
+        regime === 'pj_simples_anexo3' ||
+        regime === 'pj_simples_anexo_iii' ||
+        regime === 'pj_simples_anexo5' ||
+        regime === 'pj_simples_anexo_v' ||
+        regime === 'pj_lucro_presumido'
+      ) {
+        provisionedByType.das_pj = roundMoney(provisionedByType.das_pj + provision);
+      } else {
+        const irrfPart = roundMoney((tb.irrfAmount ?? 0) * paidRatio);
+        const inssIssPart = roundMoney(((tb.inssAmount ?? 0) + (tb.issAmount ?? 0)) * paidRatio);
+        const classified = irrfPart + inssIssPart;
+        if (classified > 0) {
+          provisionedByType.darf_irpf = roundMoney(provisionedByType.darf_irpf + irrfPart);
+          provisionedByType.inss_iss = roundMoney(provisionedByType.inss_iss + inssIssPart);
+          const remainder = roundMoney(Math.max(0, provision - classified));
+          if (remainder > 0) {
+            provisionedByType.outro = roundMoney(provisionedByType.outro + remainder);
+          }
+        } else {
+          provisionedByType.outro = roundMoney(provisionedByType.outro + provision);
+        }
+      }
+    } else if (tb.retainedAtSource === true) {
+      retainedAtSourceByType.inss = roundMoney(retainedAtSourceByType.inss + (tb.inssAmount || 0) * paidRatio);
+      retainedAtSourceByType.irrf = roundMoney(retainedAtSourceByType.irrf + (tb.irrfAmount || 0) * paidRatio);
+      retainedAtSourceByType.iss = roundMoney(retainedAtSourceByType.iss + (tb.issAmount || 0) * paidRatio);
+      retainedAtSourceByType.adminFee = roundMoney(
+        retainedAtSourceByType.adminFee + (tb.adminFeeAmount || 0) * paidRatio
+      );
+    }
+  }
+
+  for (const payment of taxGuidePayments) {
+    if (!payment || payment.amount <= 0) continue;
+    const guideType: TaxGuideType =
+      payment.guideType in settledByType ? payment.guideType : 'outro';
+    settledByType[guideType] = roundMoney(settledByType[guideType] + payment.amount);
+  }
+
+  const pendingByType: Record<TaxGuideType, number> = {
+    das_pj: roundMoney(Math.max(0, provisionedByType.das_pj - settledByType.das_pj)),
+    darf_irpf: roundMoney(Math.max(0, provisionedByType.darf_irpf - settledByType.darf_irpf)),
+    inss_iss: roundMoney(Math.max(0, provisionedByType.inss_iss - settledByType.inss_iss)),
+    outro: roundMoney(Math.max(0, provisionedByType.outro - settledByType.outro)),
+  };
+
+  const totalProvisioned = roundMoney(
+    provisionedByType.das_pj +
+      provisionedByType.darf_irpf +
+      provisionedByType.inss_iss +
+      provisionedByType.outro
+  );
+  const totalSettled = roundMoney(
+    settledByType.das_pj +
+      settledByType.darf_irpf +
+      settledByType.inss_iss +
+      settledByType.outro
+  );
+  const taxReserveBalance = roundMoney(Math.max(0, totalProvisioned - totalSettled));
+  const totalRetainedAtSource = roundMoney(
+    retainedAtSourceByType.inss +
+      retainedAtSourceByType.irrf +
+      retainedAtSourceByType.iss +
+      retainedAtSourceByType.adminFee
+  );
+
+  return {
+    taxReserveBalance,
+    totalProvisioned,
+    totalSettled,
+    provisionedByType,
+    settledByType,
+    pendingByType,
+    retainedAtSourceByType,
+    totalRetainedAtSource,
+  };
 }
 
 /**
@@ -513,7 +808,7 @@ export function calculateHospitalReliabilityMetrics(
 ): Record<string, HospitalReliabilityMetrics> {
   const grouped = new Map<
     string,
-    { hospitalId?: string; hospitalName: string; items: MedicalShiftRecord[] }
+    { hospitalId?: string; hospitalName: string; graceDays: number; items: MedicalShiftRecord[] }
   >();
 
   for (const shift of shifts) {
@@ -521,6 +816,7 @@ export function calculateHospitalReliabilityMetrics(
     const matchedHospital = matchHospitalConfig(shift, hospitals);
     const key = (shift.hospitalId || matchedHospital?.id || shift.institution || 'Hospital').trim();
     const displayName = matchedHospital?.name || shift.institution || key;
+    const graceDays = Math.max(0, Math.trunc(matchedHospital?.paymentGraceDays ?? 0));
     const existing = grouped.get(key);
     if (existing) {
       existing.items.push(shift);
@@ -528,6 +824,7 @@ export function calculateHospitalReliabilityMetrics(
       grouped.set(key, {
         hospitalId: shift.hospitalId || matchedHospital?.id,
         hospitalName: displayName,
+        graceDays,
         items: [shift],
       });
     }
@@ -539,6 +836,7 @@ export function calculateHospitalReliabilityMetrics(
     const items = bucket.items;
     const totalShifts = items.length;
     let paidShifts = 0;
+    let onTimePaidCount = 0;
     let overdueCount = 0;
     let disputedCount = 0;
     let defaultedCount = 0;
@@ -553,6 +851,11 @@ export function calculateHospitalReliabilityMetrics(
           const delay = Math.max(0, diffIsoDays(s.paidAt, expectedRef));
           delaySumDays += delay;
           delaySampleCount += 1;
+          if (delay <= bucket.graceDays) {
+            onTimePaidCount += 1;
+          }
+        } else {
+          onTimePaidCount += 1;
         }
       } else if (s.status === 'overdue') {
         overdueCount += 1;
@@ -570,6 +873,15 @@ export function calculateHospitalReliabilityMetrics(
     const averageDelayDays =
       delaySampleCount > 0 ? Number((delaySumDays / delaySampleCount).toFixed(1)) : 0;
     const defaultRate = totalShifts > 0 ? Number((defaultedCount / totalShifts).toFixed(4)) : 0;
+    const settledOrRiskSampleCount = paidShifts + overdueCount + disputedCount + defaultedCount;
+    const punctualityRatePct =
+      settledOrRiskSampleCount > 0
+        ? Math.round((onTimePaidCount / settledOrRiskSampleCount) * 100)
+        : 100;
+    const glosaOrDefaultRatePct =
+      settledOrRiskSampleCount > 0
+        ? Number((((disputedCount + defaultedCount) / settledOrRiskSampleCount) * 100).toFixed(1))
+        : 0;
 
     let reliabilityLevel: HospitalReliabilityMetrics['reliabilityLevel'] = 'high';
     if (defaultedCount > 0 || defaultRate >= 0.15 || overdueCount >= 2 || averageDelayDays > 15) {
@@ -577,6 +889,13 @@ export function calculateHospitalReliabilityMetrics(
     } else if (overdueCount > 0 || disputedCount > 0 || averageDelayDays > 5) {
       reliabilityLevel = 'medium';
     }
+
+    const statusLabel: HospitalReliabilityMetrics['statusLabel'] =
+      reliabilityLevel === 'high'
+        ? 'Confiável'
+        : reliabilityLevel === 'medium'
+          ? 'Atenção: Atraso'
+          : 'Alto Risco';
 
     let warningMessage: string | null = null;
     if (defaultedCount > 0) {
@@ -600,6 +919,10 @@ export function calculateHospitalReliabilityMetrics(
       defaultedCount,
       averageDelayDays,
       defaultRate,
+      punctualityRatePct,
+      glosaOrDefaultRatePct,
+      settledOrRiskSampleCount,
+      statusLabel,
       reliabilityLevel,
       warningMessage,
     };
@@ -1531,22 +1854,26 @@ export function mapLegacyShiftToRecord(
   doctorUid: string,
   defaultShiftTaxRate: number = 0
 ): MedicalShiftRecord {
-  const status: MedicalShiftStatusV2 =
-    shift.status === 'received'
+  const status: MedicalShiftStatusV2 = shift.v2Status
+    ? shift.v2Status
+    : shift.status === 'received'
       ? 'paid'
-      : shift.executionStatus === 'scheduled'
-        ? 'scheduled'
-        : 'pending_payment';
+      : shift.status === 'overdue'
+        ? 'overdue'
+        : shift.executionStatus === 'scheduled'
+          ? 'scheduled'
+          : 'pending_payment';
 
   const grossAmount = roundMoney(Math.max(0.01, shift.grossAmount || 0));
   const netAmount =
-    shift.netAmount !== undefined && Number.isFinite(shift.netAmount)
+    shift.netAmount !== undefined && Number.isFinite(shift.netAmount) && shift.netAmount > 0
       ? Math.min(grossAmount, Math.max(0.01, roundMoney(shift.netAmount)))
-      : calculateShiftNetAmount(grossAmount, defaultShiftTaxRate);
+      : Math.max(0.01, calculateShiftNetAmount(grossAmount, defaultShiftTaxRate));
 
   return {
     id: shift.id,
     doctorUid,
+    ...(shift.hospitalId !== undefined ? { hospitalId: shift.hospitalId } : {}),
     institution: shift.hospitalName || shift.title || 'Hospital',
     shiftDate: shift.dateWorked,
     hours: Math.max(1, shift.durationHours || 12),
@@ -1554,7 +1881,20 @@ export function mapLegacyShiftToRecord(
     netAmount,
     status,
     expectedPayDate: shift.estimatedPayDate || shift.dateWorked,
-    paidAt: status === 'paid' ? (shift.actualPayDate || shift.estimatedPayDate || shift.dateWorked) : null,
+    paidAt: status === 'paid' || status === 'disputed'
+      ? (shift.actualPayDate || shift.estimatedPayDate || shift.dateWorked)
+      : null,
+    ...(shift.taxBreakdown !== undefined ? { taxBreakdown: shift.taxBreakdown } : {}),
+    ...(shift.paidAmount !== undefined ? { paidAmount: shift.paidAmount } : {}),
+    ...(shift.disputedAmount !== undefined ? { disputedAmount: shift.disputedAmount } : {}),
+    ...(shift.disputeReason !== undefined ? { disputeReason: shift.disputeReason } : {}),
+    ...(shift.overdueDays !== undefined ? { overdueDays: shift.overdueDays } : {}),
+    ...(shift.defaultedAt !== undefined ? { defaultedAt: shift.defaultedAt } : {}),
+    ...(shift.anticipatedAt !== undefined ? { anticipatedAt: shift.anticipatedAt } : {}),
+    ...(shift.originalExpectedPayDate !== undefined
+      ? { originalExpectedPayDate: shift.originalExpectedPayDate }
+      : {}),
   };
 }
+
 

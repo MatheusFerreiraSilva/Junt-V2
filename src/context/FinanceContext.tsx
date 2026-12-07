@@ -154,6 +154,9 @@ import {
   PartnerCareerProfile,
   ShiftTaxBreakdown,
   MemberTaxProfile,
+  TaxGuidePaymentRecord,
+  TaxGuideType,
+  TaxReserveSummary,
   UnifiedInvestmentPotSummary,
   ThreePotsSummary,
   InvestmentTimelineETA,
@@ -228,6 +231,9 @@ import {
   sendAllowanceBoostRemote,
   sweepAllowanceToGoalsRemote,
   closeCycleAndRouteSurplusRemote,
+  upsertMedicalShiftRemote,
+  deleteMedicalShiftRemote,
+  persistTaxGuidePaymentRemote,
 } from '../lib/v23Firestore';
 import {
   DEFAULT_V23_PREFERENCES,
@@ -245,8 +251,16 @@ import type {
   TriageDestination,
 } from '../utils/statementImport';
 import {
+  anticipateShiftPayment,
+  buildTaxReserveSummary,
   calculateHospitalReliabilityMetrics,
+  calculateProportionalGlosaBreakdown,
+  evaluateShiftLifecycleStatuses,
+  getCycleIdFromDate,
   mapLegacyShiftToRecord,
+  markShiftDefaulted,
+  markShiftDisputed,
+  shiftCivilToday,
   type HospitalReliabilityMetrics,
 } from '../utils/shiftsEngine';
 import {
@@ -1060,16 +1074,48 @@ export interface FinanceContextType {
   // v2.4 (D.1 / D.5) — Tributação Médica 2026, Cofre da Receita & Confiabilidade Hospitalar
   partnerCareerProfiles: Record<string, PartnerCareerProfile>;
   taxVaultLockedTotal: number;
+  taxGuidePayments: TaxGuidePaymentRecord[];
+  taxReserveSummary: TaxReserveSummary;
   hospitalReliabilityMap: Record<string, HospitalReliabilityMetrics>;
   overdueShiftsCount: number;
+  resolvePartnerDefaultTaxProfile: (
+    doctorUid: string,
+    partnerRoleHint?: 'partner1' | 'partner2'
+  ) => MemberTaxProfile | undefined;
   previewShiftNetCalculation: (params: {
     grossAmount: number;
     doctorUid?: string;
+    partnerRole?: 'partner1' | 'partner2';
     hospitalId?: string;
     institution?: string;
     shiftDate?: string;
     taxProfileOverride?: MemberTaxProfile;
   }) => ShiftTaxBreakdown;
+  anticipateOrReconcileShift: (params: {
+    shiftId: string;
+    paidDate?: string;
+    actualPaidGross?: number;
+    actualNetReceived?: number;
+    disputeReason?: string;
+  }) => Promise<void>;
+  markShiftGlosa: (params: {
+    shiftId: string;
+    actualPaidGross: number;
+    paidDate?: string;
+    disputeReason: string;
+  }) => Promise<void>;
+  markShiftDefaultedAction: (params: {
+    shiftId: string;
+    reason?: string;
+    defaultedAt?: string;
+  }) => Promise<void>;
+  settleTaxGuide: (params: {
+    guideType: TaxGuideType;
+    amount: number;
+    competenceCycleId?: string;
+    paidAt?: string;
+    notes?: string;
+  }) => Promise<TaxGuidePaymentRecord>;
   saveHouseholdConfig: (
     patch: Partial<HouseholdConfig>,
     prefPatch?: Partial<V23WorkspacePreferences>
@@ -4892,11 +4938,22 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       ...prev,
       medicalShifts: [newShift, ...(prev.medicalShifts || [])],
     }));
+    if (isV23CloudActive && coupleAccount?.id) {
+      const targetUid =
+        newShift.partner === 'partner2'
+          ? coupleAccount.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+          : coupleAccount.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+      const rec = mapLegacyShiftToRecord(newShift, targetUid, householdConfig.defaultShiftTaxRate);
+      void upsertMedicalShiftRemote(db, coupleAccount.id, canonicalId, rec).catch((err) => {
+        console.warn('Falha ao persistir plantão no Firestore:', err);
+      });
+    }
     triggerCelebration();
     return newShift;
   };
 
   const updateMedicalShift = (id: string, updates: Partial<MedicalShift>) => {
+    let remoteSyncedRecord: MedicalShiftRecord | null = null;
     setState(prev => {
       const shift = prev.medicalShifts?.find(s => s.id === id);
       if (!shift) return prev;
@@ -4938,9 +4995,19 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       updatedShift.pendingAmount = pendingCents / 100;
       updatedShift.overallocatedAmount = overallocatedCents / 100;
 
-      if (allocatedCents > 0) {
+      if (allocatedCents > 0 && !updates.v2Status) {
         updatedShift.status = allocatedCents >= expectedCents ? 'received' : 'pending';
       }
+
+      const targetUid =
+        updatedShift.partner === 'partner2'
+          ? coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+          : coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+      remoteSyncedRecord = mapLegacyShiftToRecord(
+        updatedShift,
+        targetUid,
+        householdConfig.defaultShiftTaxRate
+      );
 
       let nextNotifications = prev.notifications;
       if (overallocatedCents > 0) {
@@ -4964,18 +5031,31 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         notifications: nextNotifications,
       };
     });
+    if (remoteSyncedRecord && isV23CloudActive && coupleAccount?.id) {
+      void upsertMedicalShiftRemote(db, coupleAccount.id, id, remoteSyncedRecord).catch((err) => {
+        console.warn('Falha ao atualizar plantão no Firestore:', err);
+      });
+    }
   };
 
   const deleteMedicalShift = (id: string) => {
+    let deleted = false;
     setState(prev => {
       const shift = prev.medicalShifts?.find(s => s.id === id);
       const linked = prev.shiftIncomeAllocations?.some(ledger => (ledger.allocations[id] || 0) > 0) || Boolean(shift?.linkedIncomeId);
       if (linked) return { ...prev, notifications: [{ id: 'shift-delete:' + id, title: 'Plantão com recebimento conciliado', message: 'Desfaça a conciliação antes de excluir este plantão. O depósito bancário será preservado.', timestamp: 'Agora', type: 'alert' as const, isRead: false }, ...prev.notifications.filter(n => n.id !== 'shift-delete:' + id)] };
+      deleted = true;
       return { ...prev, medicalShifts: (prev.medicalShifts || []).filter(s => s.id !== id) };
     });
+    if (deleted && isV23CloudActive && coupleAccount?.id) {
+      void deleteMedicalShiftRemote(db, coupleAccount.id, id).catch((err) => {
+        console.warn('Falha ao remover plantão do Firestore:', err);
+      });
+    }
   };
 
   const reconcileShiftWithIncome = (shiftId: string, incomeId: string, rememberHospitalRule?: boolean, amount?: number) => {
+    let updatedShiftForRemote: MedicalShift | null = null;
     setState(prev => {
       const targetIncome = prev.incomes.find(i => i.id === incomeId);
       const targetShift = (prev.medicalShifts || []).find(s => s.id === shiftId);
@@ -4983,7 +5063,15 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       if (!targetIncome) return prev;
       const allocation = applyShiftAllocation(prev.medicalShifts || [], prev.incomes, migrateLegacyShiftAllocations(prev.medicalShifts || [], prev.incomes, prev.shiftIncomeAllocations || []), shiftId, incomeId, amount);
-      const updatedShifts = allocation.shifts;
+      const updatedShifts = allocation.shifts.map((s) => {
+        if (s.id !== shiftId) return s;
+        const enriched: MedicalShift = {
+          ...s,
+          ...(s.status === 'received' ? { v2Status: 'paid' as const, paidAmount: s.reconciledAmount ?? s.netAmount ?? s.grossAmount } : {}),
+        };
+        updatedShiftForRemote = enriched;
+        return enriched;
+      });
       let updatedRules = prev.hospitalMappingRules || DEFAULT_HOSPITAL_MAPPING_RULES;
       if (rememberHospitalRule && targetIncome) {
         const cleanDesc = targetIncome.description.replace(/^(TED|DOC|PIX|TRANSF|CRED)\s+/i, '').trim();
@@ -5015,30 +5103,107 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         notifications: [notif, ...prev.notifications],
       };
     });
+    if (updatedShiftForRemote && isV23CloudActive && coupleAccount?.id) {
+      const s = updatedShiftForRemote as MedicalShift;
+      const targetUid =
+        s.partner === 'partner2'
+          ? coupleAccount.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+          : coupleAccount.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+      const rec = mapLegacyShiftToRecord(s, targetUid, householdConfig.defaultShiftTaxRate);
+      void upsertMedicalShiftRemote(db, coupleAccount.id, s.id, rec).catch((err) => {
+        console.warn('Falha ao atualizar conciliação de plantão no Firestore:', err);
+      });
+    }
     triggerCelebration();
   };
 
   const undoShiftReconciliation = (shiftId: string) => {
+    let revertedShiftForRemote: MedicalShift | null = null;
     setState(prev => {
       const result = undoShiftAllocations(prev.medicalShifts || [], migrateLegacyShiftAllocations(prev.medicalShifts || [], prev.incomes, prev.shiftIncomeAllocations || []), shiftId);
-      return { ...prev, medicalShifts: result.shifts, shiftIncomeAllocations: result.ledgers };
+      const cleanedShifts = result.shifts.map((s) => {
+        if (s.id !== shiftId) return s;
+        const next: MedicalShift = {
+          ...s,
+          v2Status: s.executionStatus === 'scheduled' ? 'scheduled' : 'pending_payment',
+          paidAmount: undefined,
+          disputedAmount: undefined,
+          disputeReason: undefined,
+          anticipatedAt: undefined,
+        };
+        revertedShiftForRemote = next;
+        return next;
+      });
+      return { ...prev, medicalShifts: cleanedShifts, shiftIncomeAllocations: result.ledgers };
     });
+    if (revertedShiftForRemote && isV23CloudActive && coupleAccount?.id) {
+      const s = revertedShiftForRemote as MedicalShift;
+      const targetUid =
+        s.partner === 'partner2'
+          ? coupleAccount.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+          : coupleAccount.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+      const rec = mapLegacyShiftToRecord(s, targetUid, householdConfig.defaultShiftTaxRate);
+      void upsertMedicalShiftRemote(db, coupleAccount.id, s.id, rec).catch((err) => {
+        console.warn('Falha ao estornar conciliação de plantão no Firestore:', err);
+      });
+    }
   };
 
   const markShiftAsReceivedDirectly = (shiftId: string, actualDate?: string, createIncomeRecord?: boolean) => {
+    let updatedShiftForRemote: MedicalShift | null = null;
     setState(prev => {
       const shift = prev.medicalShifts?.find(s => s.id === shiftId);
-      if (!shift || shift.status === 'received' || !createIncomeRecord) return prev;
-      const date = actualDate || [new Date().getFullYear(), String(new Date().getMonth() + 1).padStart(2, '0'), String(new Date().getDate()).padStart(2, '0')].join('-');
+      if (!shift || !createIncomeRecord) return prev;
+      const date = actualDate || shiftCivilToday();
       const ledgers = migrateLegacyShiftAllocations(prev.medicalShifts || [], prev.incomes, prev.shiftIncomeAllocations || []);
       const receivedCents = ledgers.reduce((sum, entry) => sum + (entry.allocations[shift.id] || 0), 0);
-      const remaining = Math.max(0, Math.round((shift.netAmount ?? shift.grossAmount) * 100) - receivedCents) / 100;
+      const expectedNet = shift.netAmount ?? shift.grossAmount;
+      const remaining = Math.max(0, Math.round(expectedNet * 100) - receivedCents) / 100;
       if (remaining <= 0) return prev;
-      const income: IncomeItem = { id: 'income-shift:' + shift.id, description: 'Plantão ' + shift.hospitalName, amount: remaining, date, recipient: shift.partner, type: 'extra' };
-      const incomes = prev.incomes.some(i => i.id === income.id) ? prev.incomes : [...prev.incomes, income];
+      const incomeId = 'income-shift:' + shift.id;
+      const income: IncomeItem = {
+        id: incomeId,
+        description: 'Plantão ' + shift.hospitalName,
+        amount: remaining,
+        date,
+        recipient: shift.partner,
+        type: 'extra',
+        linkedShiftId: shift.id,
+      };
+      const incomes = prev.incomes.some(i => i.id === income.id)
+        ? prev.incomes.map(i => (i.id === income.id ? { ...i, ...income } : i))
+        : [...prev.incomes, income];
       const result = applyShiftAllocation(prev.medicalShifts || [], incomes, ledgers, shiftId, income.id);
-      return { ...prev, incomes, medicalShifts: result.shifts, shiftIncomeAllocations: result.ledgers };
+      const isAnticipated = Boolean(shift.estimatedPayDate && date < shift.estimatedPayDate);
+      const enrichedShifts = result.shifts.map((s) => {
+        if (s.id !== shiftId) return s;
+        const next: MedicalShift = {
+          ...s,
+          status: 'received',
+          v2Status: 'paid',
+          actualPayDate: date,
+          paidAmount: expectedNet,
+          disputedAmount: 0,
+          overdueDays: 0,
+          originalExpectedPayDate: s.originalExpectedPayDate ?? s.estimatedPayDate,
+          ...(isAnticipated ? { anticipatedAt: date } : {}),
+        };
+        updatedShiftForRemote = next;
+        return next;
+      });
+      return { ...prev, incomes, medicalShifts: enrichedShifts, shiftIncomeAllocations: result.ledgers };
     });
+    if (updatedShiftForRemote && isV23CloudActive && coupleAccount?.id) {
+      const s = updatedShiftForRemote as MedicalShift;
+      const targetUid =
+        s.partner === 'partner2'
+          ? coupleAccount.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+          : coupleAccount.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+      const rec = mapLegacyShiftToRecord(s, targetUid, householdConfig.defaultShiftTaxRate);
+      void upsertMedicalShiftRemote(db, coupleAccount.id, s.id, rec).catch((err) => {
+        console.warn('Falha ao baixar recebimento de plantão no Firestore:', err);
+      });
+    }
   };
 
   const addShiftPreset = (preset: Omit<MedicalShiftPreset, 'id'>) => {
@@ -5094,6 +5259,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     goalContributions?: GoalContribution[];
     goalRedemptions?: GoalRedemption[];
     pillarTransfers?: InternalPillarTransfer[];
+    taxGuidePayments?: TaxGuidePaymentRecord[];
     myAllowanceWallets?: Record<string, AllowanceWallet>;
     myAllowanceExpenses?: AllowanceExpense[];
   }
@@ -5144,6 +5310,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [v23RemoteGoalContributions, setV23RemoteGoalContributions] = useState<GoalContribution[]>([]);
   const [v23RemoteGoalRedemptions, setV23RemoteGoalRedemptions] = useState<GoalRedemption[]>([]);
   const [v23RemotePillarTransfers, setV23RemotePillarTransfers] = useState<InternalPillarTransfer[]>([]);
+  const [v23RemoteTaxGuidePayments, setV23RemoteTaxGuidePayments] = useState<TaxGuidePaymentRecord[]>([]);
   const [v23RemoteWallets, setV23RemoteWallets] = useState<Record<string, AllowanceWallet>>({});
   const [v23RemoteMyExpenses, setV23RemoteMyExpenses] = useState<AllowanceExpense[]>([]);
 
@@ -5165,6 +5332,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       setV23RemoteGoalContributions([]);
       setV23RemoteGoalRedemptions([]);
       setV23RemotePillarTransfers([]);
+      setV23RemoteTaxGuidePayments([]);
       setV23RemoteWallets({});
       setV23RemoteMyExpenses([]);
       return;
@@ -5209,6 +5377,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         onGoalContributions: setV23RemoteGoalContributions,
         onGoalRedemptions: setV23RemoteGoalRedemptions,
         onPillarTransfers: setV23RemotePillarTransfers,
+        onTaxGuidePayments: setV23RemoteTaxGuidePayments,
         onMyAllowanceWallets: setV23RemoteWallets,
         onMyAllowanceExpenses: setV23RemoteMyExpenses,
         onError: (err) => {
@@ -5382,12 +5551,41 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   ]);
 
   const v23MedicalShifts = useMemo<MedicalShiftRecord[]>(() => {
-    if (isV23CloudActive && v23RemoteShifts.length > 0) return v23RemoteShifts;
-    const uid = currentUser?.uid || 'local-user';
-    return (state.medicalShifts || []).map(s =>
-      mapLegacyShiftToRecord(s, uid, householdConfig.defaultShiftTaxRate)
-    );
-  }, [isV23CloudActive, v23RemoteShifts, state.medicalShifts, currentUser?.uid, householdConfig.defaultShiftTaxRate]);
+    const p1Uid = coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+    const p2Uid = coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2';
+
+    const byId = new Map<string, MedicalShiftRecord>();
+    for (const s of state.medicalShifts || []) {
+      const doctorUid = s.partner === 'partner2' ? p2Uid : p1Uid;
+      const mapped = mapLegacyShiftToRecord(s, doctorUid, householdConfig.defaultShiftTaxRate);
+      if (mapped.id) {
+        byId.set(mapped.id, mapped);
+      }
+    }
+    if (isV23CloudActive) {
+      for (const remoteShift of v23RemoteShifts) {
+        if (!remoteShift.id) continue;
+        // Apenas mescla remotos já existentes no state ou originados por outro parceiro/CSV
+        byId.set(remoteShift.id, remoteShift);
+      }
+    }
+
+    return evaluateShiftLifecycleStatuses(
+      Array.from(byId.values()),
+      shiftCivilToday(),
+      householdConfig.hospitals
+    ).sort((a, b) => (b.shiftDate || '').localeCompare(a.shiftDate || ''));
+  }, [
+    isV23CloudActive,
+    v23RemoteShifts,
+    state.medicalShifts,
+    coupleAccount?.partner1Uid,
+    coupleAccount?.partner2Uid,
+    householdConfig.memberUids,
+    householdConfig.defaultShiftTaxRate,
+    householdConfig.hospitals,
+    currentUser?.uid,
+  ]);
 
   const v23Transactions = useMemo<HouseholdTransaction[]>(() => {
     const byId = new Map<string, HouseholdTransaction>();
@@ -5886,7 +6084,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         (s.shiftDate || s.expectedPayDate || '').slice(0, 7)
       );
       const inCycle =
-        s.status === 'paid'
+        s.status === 'paid' || s.status === 'disputed'
           ? (paidCycle || shiftCycle) === activeCycleId
           : shiftCycle === activeCycleId;
       if (!inCycle) return false;
@@ -5990,6 +6188,26 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     [householdConfig.partnerCareerProfiles]
   );
 
+  const taxGuidePayments = useMemo<TaxGuidePaymentRecord[]>(() => {
+    const byId = new Map<string, TaxGuidePaymentRecord>();
+    for (const item of v23LocalStore.taxGuidePayments || []) {
+      if (item.id) byId.set(item.id, item);
+    }
+    if (isV23CloudActive) {
+      for (const item of v23RemoteTaxGuidePayments) {
+        if (item.id) byId.set(item.id, item);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.paidAt || b.createdAt || '').localeCompare(a.paidAt || a.createdAt || '')
+    );
+  }, [isV23CloudActive, v23RemoteTaxGuidePayments, v23LocalStore.taxGuidePayments]);
+
+  const taxReserveSummary = useMemo<TaxReserveSummary>(
+    () => buildTaxReserveSummary(v23MedicalShifts, taxGuidePayments),
+    [v23MedicalShifts, taxGuidePayments]
+  );
+
   const hospitalReliabilityMap = useMemo<Record<string, HospitalReliabilityMetrics>>(
     () => calculateHospitalReliabilityMetrics(v23MedicalShifts, householdConfig.hospitals),
     [v23MedicalShifts, householdConfig.hospitals]
@@ -6002,16 +6220,76 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const taxVaultLockedTotal = activeWorkspaceEval.waterfall.liquidity.taxVaultLockedTotal;
 
+  const resolvePartnerDefaultTaxProfile = useCallback(
+    (doctorUid: string, partnerRoleHint?: 'partner1' | 'partner2'): MemberTaxProfile | undefined => {
+      const direct = partnerCareerProfiles[doctorUid]?.taxProfile;
+      if (direct) return direct;
+
+      const p1Uid = coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+      const p2Uid = coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2';
+      const role: 'partner1' | 'partner2' =
+        partnerRoleHint || (doctorUid === p2Uid ? 'partner2' : 'partner1');
+
+      const roleAlias = partnerCareerProfiles[role]?.taxProfile;
+      if (roleAlias) return roleAlias;
+
+      const fiscal = role === 'partner2' ? state.profile.partner2Fiscal : state.profile.partner1Fiscal;
+      const career = role === 'partner2' ? state.profile.partner2Career : state.profile.partner1Career;
+
+      if (career?.stage === 'residencia' && !fiscal?.regime) {
+        return { regime: 'scholarship_exempt' };
+      }
+
+      if (fiscal?.regime) {
+        const mappedRegime: MemberTaxProfile['regime'] =
+          fiscal.regime === 'pj_simples'
+            ? (fiscal.cnpjTaxRate ?? 6) >= 15
+              ? 'pj_simples_anexo5'
+              : 'pj_simples_anexo3'
+            : fiscal.regime === 'pf_autonomo'
+              ? 'pf_rpa'
+              : fiscal.regime === 'clt'
+                ? 'pf_clt'
+                : fiscal.regime === 'cooperativa'
+                  ? 'cooperative'
+                  : 'pj_lucro_presumido';
+        return {
+          regime: mappedRegime,
+          dependentsCount: fiscal.dependents ?? 0,
+          otherMonthlyCltGross: fiscal.cltGrossSalary ?? 0,
+        };
+      }
+
+      return undefined;
+    },
+    [
+      partnerCareerProfiles,
+      coupleAccount?.partner1Uid,
+      coupleAccount?.partner2Uid,
+      householdConfig.memberUids,
+      currentUser?.uid,
+      state.profile.partner1Fiscal,
+      state.profile.partner2Fiscal,
+      state.profile.partner1Career,
+      state.profile.partner2Career,
+    ]
+  );
+
   const previewShiftNetCalculation = useCallback(
     (params: {
       grossAmount: number;
       doctorUid?: string;
+      partnerRole?: 'partner1' | 'partner2';
       hospitalId?: string;
       institution?: string;
       shiftDate?: string;
       taxProfileOverride?: MemberTaxProfile;
     }): ShiftTaxBreakdown => {
-      const doctorUid = params.doctorUid || myUidForLens;
+      const p1Uid = coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
+      const p2Uid = coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2';
+      const doctorUid =
+        params.doctorUid ||
+        (params.partnerRole === 'partner2' ? p2Uid : params.partnerRole === 'partner1' ? p1Uid : myUidForLens);
       const monthKey = (params.shiftDate || state.currentMonth || '').slice(0, 7);
       const hospitals = householdConfig.hospitals || [];
       const matchedHospital =
@@ -6024,7 +6302,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const resolvedProfile: MemberTaxProfile =
         params.taxProfileOverride ||
-        partnerCareerProfiles[doctorUid]?.taxProfile || {
+        resolvePartnerDefaultTaxProfile(doctorUid, params.partnerRole) || {
           regime: matchedHospital?.defaultTaxRegime || 'pf_rpa',
         };
 
@@ -6070,11 +6348,345 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       });
     },
     [
+      coupleAccount?.partner1Uid,
+      coupleAccount?.partner2Uid,
+      householdConfig.memberUids,
+      currentUser?.uid,
       myUidForLens,
       state.currentMonth,
       householdConfig.hospitals,
-      partnerCareerProfiles,
+      resolvePartnerDefaultTaxProfile,
       v23MedicalShifts,
+    ]
+  );
+
+  const anticipateOrReconcileShift = useCallback(
+    async (params: {
+      shiftId: string;
+      paidDate?: string;
+      actualPaidGross?: number;
+      actualNetReceived?: number;
+      disputeReason?: string;
+    }): Promise<void> => {
+      const paidDate = (params.paidDate || shiftCivilToday()).trim().slice(0, 10);
+      const legacyShift = (stateRef.current.medicalShifts || []).find((s) => s.id === params.shiftId);
+      const v23Shift = v23MedicalShifts.find((s) => s.id === params.shiftId);
+      const baseRecord: MedicalShiftRecord | undefined =
+        v23Shift ||
+        (legacyShift
+          ? mapLegacyShiftToRecord(
+              legacyShift,
+              legacyShift.partner === 'partner2'
+                ? coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+                : coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user',
+              householdConfig.defaultShiftTaxRate
+            )
+          : undefined);
+      if (!baseRecord) return;
+
+      // Se houve glosa bruta menor que o valor bruto combinado, delega ao fluxo proporcional de glosa
+      if (
+        params.actualPaidGross !== undefined &&
+        Number.isFinite(params.actualPaidGross) &&
+        params.actualPaidGross < baseRecord.grossAmount - 0.01
+      ) {
+        const taxProfile =
+          legacyShift?.taxProfileOverride ||
+          resolvePartnerDefaultTaxProfile(baseRecord.doctorUid, legacyShift?.partner) || {
+            regime:
+              baseRecord.taxBreakdown?.regimeApplied ||
+              baseRecord.taxBreakdown?.regime ||
+              'pf_rpa',
+          };
+        const hosp = (householdConfig.hospitals || []).find(
+          (h) =>
+            (baseRecord.hospitalId && h.id === baseRecord.hospitalId) ||
+            h.name.trim().toLowerCase() === baseRecord.institution.trim().toLowerCase()
+        );
+        const glosa = calculateProportionalGlosaBreakdown({
+          shift: baseRecord,
+          actualPaidGross: params.actualPaidGross,
+          taxProfile,
+          hospitalConfig: hosp,
+        });
+        const disputedRecord = markShiftDisputed(
+          {
+            ...baseRecord,
+            netAmount: glosa.actualNetPaid > 0 ? glosa.actualNetPaid : baseRecord.netAmount,
+            paidAt: paidDate,
+            anticipatedAt: paidDate < baseRecord.expectedPayDate ? paidDate : undefined,
+            originalExpectedPayDate: baseRecord.originalExpectedPayDate ?? baseRecord.expectedPayDate,
+            taxBreakdown: glosa.actualBreakdown,
+          },
+          glosa.actualNetPaid,
+          glosa.disputedNetAmount,
+          params.disputeReason || `Glosa: recebido bruto R$ ${params.actualPaidGross.toFixed(2)}`
+        );
+
+        setState((prev) => {
+          const incomeId = `income-shift:${params.shiftId}`;
+          const recipient = legacyShift?.partner || 'partner1';
+          const nextIncomes =
+            glosa.actualNetPaid > 0
+              ? [
+                  ...prev.incomes.filter((i) => i.id !== incomeId),
+                  {
+                    id: incomeId,
+                    description: `Plantão ${baseRecord.institution} (Parcial/Glosa)`,
+                    amount: glosa.actualNetPaid,
+                    date: paidDate,
+                    recipient,
+                    type: 'extra' as const,
+                    linkedShiftId: params.shiftId,
+                  },
+                ]
+              : prev.incomes;
+          const nextShifts = (prev.medicalShifts || []).map((s) =>
+            s.id === params.shiftId
+              ? {
+                  ...s,
+                  status: 'pending' as const,
+                  v2Status: 'disputed' as const,
+                  actualPayDate: paidDate,
+                  paidAmount: glosa.actualNetPaid,
+                  disputedAmount: glosa.disputedNetAmount,
+                  disputeReason: disputedRecord.disputeReason ?? undefined,
+                  taxBreakdown: glosa.actualBreakdown,
+                  netAmount: glosa.actualNetPaid > 0 ? glosa.actualNetPaid : s.netAmount,
+                  originalExpectedPayDate:
+                    disputedRecord.originalExpectedPayDate ?? s.estimatedPayDate,
+                  ...(disputedRecord.anticipatedAt
+                    ? { anticipatedAt: disputedRecord.anticipatedAt }
+                    : {}),
+                }
+              : s
+          );
+          return { ...prev, incomes: nextIncomes, medicalShifts: nextShifts };
+        });
+        if (isV23CloudActive && coupleAccount?.id) {
+          await upsertMedicalShiftRemote(db, coupleAccount.id, params.shiftId, disputedRecord);
+        }
+        return;
+      }
+
+      // Garante taxBreakdown atualizado se não existir
+      const ensuredBreakdown =
+        baseRecord.taxBreakdown ||
+        previewShiftNetCalculation({
+          grossAmount: baseRecord.grossAmount,
+          doctorUid: baseRecord.doctorUid,
+          partnerRole: legacyShift?.partner,
+          hospitalId: baseRecord.hospitalId ?? undefined,
+          institution: baseRecord.institution,
+          shiftDate: baseRecord.shiftDate,
+          taxProfileOverride: legacyShift?.taxProfileOverride,
+        });
+
+      const anticipated = anticipateShiftPayment(
+        {
+          ...baseRecord,
+          netAmount: Math.min(baseRecord.grossAmount, Math.max(0.01, ensuredBreakdown.netAmount || baseRecord.netAmount)),
+          taxBreakdown: ensuredBreakdown,
+        },
+        paidDate,
+        params.actualNetReceived
+      );
+
+      setState((prev) => {
+        const target = prev.medicalShifts?.find((s) => s.id === params.shiftId);
+        const netRealized = roundMoney(anticipated.paidAmount ?? anticipated.netAmount);
+        const incomeId = `income-shift:${params.shiftId}`;
+        const incomeItem: IncomeItem = {
+          id: incomeId,
+          description: `Plantão ${anticipated.institution}`,
+          amount: netRealized,
+          date: paidDate,
+          recipient: target?.partner || 'partner1',
+          type: 'extra',
+          linkedShiftId: params.shiftId,
+        };
+        const nextIncomes =
+          anticipated.status === 'paid' && netRealized > 0
+            ? [...prev.incomes.filter((i) => i.id !== incomeId), incomeItem]
+            : prev.incomes;
+
+        const nextShifts = (prev.medicalShifts || []).map((s) =>
+          s.id === params.shiftId
+            ? {
+                ...s,
+                status: (anticipated.status === 'paid' ? 'received' : 'pending') as MedicalShift['status'],
+                v2Status: anticipated.status,
+                actualPayDate: paidDate,
+                linkedIncomeId: anticipated.status === 'paid' ? incomeId : s.linkedIncomeId,
+                reconciledAmount: netRealized,
+                pendingAmount: anticipated.disputedAmount ?? 0,
+                paidAmount: anticipated.paidAmount ?? netRealized,
+                disputedAmount: anticipated.disputedAmount ?? 0,
+                disputeReason: anticipated.disputeReason ?? undefined,
+                overdueDays: 0,
+                anticipatedAt: anticipated.anticipatedAt ?? undefined,
+                originalExpectedPayDate:
+                  anticipated.originalExpectedPayDate ?? s.estimatedPayDate,
+                taxBreakdown: ensuredBreakdown,
+                netAmount: anticipated.netAmount,
+              }
+            : s
+        );
+
+        return {
+          ...prev,
+          incomes: nextIncomes,
+          medicalShifts: nextShifts,
+        };
+      });
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        await upsertMedicalShiftRemote(db, coupleAccount.id, params.shiftId, anticipated);
+      }
+      triggerCelebration();
+    },
+    [
+      v23MedicalShifts,
+      coupleAccount?.id,
+      coupleAccount?.partner1Uid,
+      coupleAccount?.partner2Uid,
+      householdConfig.memberUids,
+      householdConfig.defaultShiftTaxRate,
+      householdConfig.hospitals,
+      currentUser?.uid,
+      resolvePartnerDefaultTaxProfile,
+      previewShiftNetCalculation,
+      isV23CloudActive,
+    ]
+  );
+
+  const markShiftGlosa = useCallback(
+    async (params: {
+      shiftId: string;
+      actualPaidGross: number;
+      paidDate?: string;
+      disputeReason: string;
+    }): Promise<void> => {
+      await anticipateOrReconcileShift({
+        shiftId: params.shiftId,
+        paidDate: params.paidDate,
+        actualPaidGross: params.actualPaidGross,
+        disputeReason: params.disputeReason,
+      });
+    },
+    [anticipateOrReconcileShift]
+  );
+
+  const markShiftDefaultedAction = useCallback(
+    async (params: {
+      shiftId: string;
+      reason?: string;
+      defaultedAt?: string;
+    }): Promise<void> => {
+      const defaultedAt = (params.defaultedAt || shiftCivilToday()).trim().slice(0, 10);
+      const legacyShift = (stateRef.current.medicalShifts || []).find((s) => s.id === params.shiftId);
+      const v23Shift = v23MedicalShifts.find((s) => s.id === params.shiftId);
+      const baseRecord: MedicalShiftRecord | undefined =
+        v23Shift ||
+        (legacyShift
+          ? mapLegacyShiftToRecord(
+              legacyShift,
+              legacyShift.partner === 'partner2'
+                ? coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+                : coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user',
+              householdConfig.defaultShiftTaxRate
+            )
+          : undefined);
+      if (!baseRecord) return;
+
+      const defaultedRecord = markShiftDefaulted(
+        baseRecord,
+        params.reason || 'Calote confirmado pelo médico',
+        defaultedAt
+      );
+
+      setState((prev) => {
+        const incomeId = `income-shift:${params.shiftId}`;
+        return {
+          ...prev,
+          incomes: prev.incomes.filter((i) => i.id !== incomeId && i.linkedShiftId !== params.shiftId),
+          medicalShifts: (prev.medicalShifts || []).map((s) =>
+            s.id === params.shiftId
+              ? {
+                  ...s,
+                  status: 'overdue',
+                  v2Status: 'defaulted',
+                  paidAmount: 0,
+                  disputedAmount: 0,
+                  disputeReason: defaultedRecord.disputeReason ?? undefined,
+                  defaultedAt,
+                  actualPayDate: undefined,
+                }
+              : s
+          ),
+        };
+      });
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        await upsertMedicalShiftRemote(db, coupleAccount.id, params.shiftId, defaultedRecord);
+      }
+    },
+    [
+      v23MedicalShifts,
+      coupleAccount?.id,
+      coupleAccount?.partner1Uid,
+      coupleAccount?.partner2Uid,
+      householdConfig.memberUids,
+      householdConfig.defaultShiftTaxRate,
+      currentUser?.uid,
+      isV23CloudActive,
+    ]
+  );
+
+  const settleTaxGuide = useCallback(
+    async (params: {
+      guideType: TaxGuideType;
+      amount: number;
+      competenceCycleId?: string;
+      paidAt?: string;
+      notes?: string;
+    }): Promise<TaxGuidePaymentRecord> => {
+      const amount = roundMoney(Math.max(0, params.amount));
+      if (amount <= 0) {
+        throw new Error('Informe um valor válido maior que zero para quitar a guia.');
+      }
+      const paidAt = (params.paidAt || shiftCivilToday()).trim().slice(0, 10);
+      const competenceCycleId =
+        params.competenceCycleId || getCycleIdFromDate(paidAt, householdConfig.cycleStartDay);
+      const id = `taxguide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const record: TaxGuidePaymentRecord = {
+        id,
+        guideType: params.guideType,
+        competenceCycleId,
+        amount,
+        paidAt,
+        paidByUid: currentUser?.uid || 'local-user',
+        ...(params.notes?.trim() ? { notes: params.notes.trim().slice(0, 300) } : {}),
+        createdAt: new Date().toISOString(),
+      };
+
+      setV23LocalStore((prev) => ({
+        ...prev,
+        taxGuidePayments: [record, ...(prev.taxGuidePayments || [])],
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        await persistTaxGuidePaymentRemote(db, coupleAccount.id, record, id);
+      }
+
+      triggerCelebration();
+      return record;
+    },
+    [
+      householdConfig.cycleStartDay,
+      currentUser?.uid,
+      isV23CloudActive,
+      coupleAccount?.id,
     ]
   );
 
@@ -10528,6 +11140,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       goalContributions: [],
       goalRedemptions: [],
       pillarTransfers: [],
+      taxGuidePayments: [],
       myAllowanceWallets: {},
       myAllowanceExpenses: [],
     };
@@ -10548,6 +11161,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     setV23RemoteGoalContributions([]);
     setV23RemoteGoalRedemptions([]);
     setV23RemotePillarTransfers([]);
+    setV23RemoteTaxGuidePayments([]);
     setV23RemoteWallets({});
     setV23RemoteMyExpenses([]);
     setV23RemoteHousehold((cur) =>
@@ -11485,9 +12099,16 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         dualLedgerHistory6M,
         partnerCareerProfiles,
         taxVaultLockedTotal,
+        taxGuidePayments,
+        taxReserveSummary,
         hospitalReliabilityMap,
         overdueShiftsCount,
+        resolvePartnerDefaultTaxProfile,
         previewShiftNetCalculation,
+        anticipateOrReconcileShift,
+        markShiftGlosa,
+        markShiftDefaultedAction,
+        settleTaxGuide,
         saveHouseholdConfig,
         updateV23Preferences,
         simulateInstallment,

@@ -38,6 +38,8 @@ import type {
   SharedAllowanceExpense,
   SharedRuleProposal,
   SharedRuleProposalStatus,
+  TaxGuidePaymentRecord,
+  TaxGuideType,
   TransactionBucket,
   WealthAssetClassTarget,
   YieldRoutingStrategy,
@@ -532,6 +534,13 @@ const VALID_PROPOSAL_STATUSES = new Set<SharedRuleProposalStatus>([
   'rejected',
 ]);
 
+const VALID_TAX_GUIDE_TYPES = new Set<TaxGuideType>([
+  'das_pj',
+  'darf_irpf',
+  'inss_iss',
+  'outro',
+]);
+
 function normalizeTaxProfile(raw: unknown): MemberTaxProfile | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Record<string, unknown>;
@@ -853,6 +862,45 @@ export function normalizeMedicalShiftV24(raw: unknown, id?: string): MedicalShif
             typeof r.originalExpectedPayDate === 'string' ? r.originalExpectedPayDate : null,
         }
       : {}),
+  };
+}
+
+export function normalizeTaxGuidePaymentV24(
+  raw: unknown,
+  id?: string
+): TaxGuidePaymentRecord {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const guideType: TaxGuideType = VALID_TAX_GUIDE_TYPES.has(r.guideType as TaxGuideType)
+    ? (r.guideType as TaxGuideType)
+    : 'outro';
+  const amount = roundMoney(Math.max(0.01, Number(r.amount) || 0.01));
+  const paidAt =
+    typeof r.paidAt === 'string' && r.paidAt.trim()
+      ? r.paidAt.trim().slice(0, 64)
+      : new Date().toISOString().slice(0, 10);
+  const rawCycle = typeof r.competenceCycleId === 'string' ? r.competenceCycleId.trim() : '';
+  const competenceCycleId = /^\d{4}_\d{2}$/.test(rawCycle)
+    ? rawCycle
+    : `${paidAt.slice(0, 4)}_${paidAt.slice(5, 7)}`;
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    guideType,
+    competenceCycleId,
+    amount,
+    paidAt,
+    paidByUid: typeof r.paidByUid === 'string' ? r.paidByUid.trim().slice(0, 128) : '',
+    ...(r.notes !== undefined
+      ? {
+          notes:
+            typeof r.notes === 'string' && r.notes.trim() ? r.notes.trim().slice(0, 300) : null,
+        }
+      : {}),
+    createdAt:
+      typeof r.createdAt === 'string' && r.createdAt.trim()
+        ? r.createdAt.trim().slice(0, 64)
+        : new Date().toISOString(),
   };
 }
 

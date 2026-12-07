@@ -345,7 +345,9 @@ export function computeCycleInputsFromWorkspace(params: {
     if (inc.classification === 'internal_transfer' || inc.classification === 'forecast') {
       return false;
     }
-    if (inc.linkedShiftId) return false;
+    if (inc.linkedShiftId || (typeof inc.id === 'string' && inc.id.startsWith('income-shift:'))) {
+      return false;
+    }
     return true;
   });
 
@@ -354,11 +356,11 @@ export function computeCycleInputsFromWorkspace(params: {
     0
   );
 
-  // Only count shifts belonging to this cycle (or paid in this cycle)
+  // Only count shifts belonging to this cycle (or paid/partially paid in this cycle)
   const shiftsInCycle = params.shifts.filter((s) => {
     const paidCycle = s.paidAt ? monthKeyToCycleId(s.paidAt.slice(0, 7)) : null;
     const shiftCycle = monthKeyToCycleId((s.shiftDate || s.expectedPayDate || '').slice(0, 7));
-    if (s.status === 'paid') {
+    if (s.status === 'paid' || s.status === 'disputed') {
       return (paidCycle || shiftCycle) === params.cycleId;
     }
     return shiftCycle === params.cycleId;

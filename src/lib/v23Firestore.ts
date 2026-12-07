@@ -32,6 +32,7 @@ import type {
   SharedAllowanceExpense,
   SharedRuleProposal,
   SurplusRouting,
+  TaxGuidePaymentRecord,
   TransactionBucket,
 } from '../types/finance';
 import { resolveHouseholdConfig, roundMoney } from '../domain/waterfallEngine';
@@ -46,6 +47,7 @@ import {
   normalizeInvestmentPolicy,
   normalizeMedicalShiftV24,
   normalizeRuleProposal,
+  normalizeTaxGuidePaymentV24,
 } from './v23Persistence';
 
 export enum OperationType {
@@ -234,6 +236,7 @@ export interface HouseholdWorkspaceSnapshotCallbacks {
   onPillarTransfers?: (transfers: InternalPillarTransfer[]) => void;
   onCareerCosts?: (costs: MedicalCareerCostItem[]) => void;
   onRuleProposals?: (proposals: SharedRuleProposal[]) => void;
+  onTaxGuidePayments?: (payments: TaxGuidePaymentRecord[]) => void;
   onMyAllowanceWallets?: (wallets: Record<string, AllowanceWallet>) => void;
   onMyAllowanceExpenses?: (expenses: AllowanceExpense[]) => void;
   onError?: (error: Error) => void;
@@ -446,6 +449,25 @@ export function subscribeHouseholdWorkspace(
             callbacks.onRuleProposals?.(items);
           },
           (err) => reportError(err, OperationType.LIST, proposalsPath)
+        )
+      );
+    }
+
+    if (callbacks.onTaxGuidePayments) {
+      const taxGuidesPath = `households/${householdId}/tax_guide_payments`;
+      unsubscribers.push(
+        onSnapshot(
+          collection(firestore, taxGuidesPath),
+          (snap) => {
+            const items: TaxGuidePaymentRecord[] = snap.docs.map((d) =>
+              normalizeTaxGuidePaymentV24(d.data(), d.id)
+            );
+            items.sort((a, b) =>
+              (b.paidAt || b.createdAt || '').localeCompare(a.paidAt || a.createdAt || '')
+            );
+            callbacks.onTaxGuidePayments?.(items);
+          },
+          (err) => reportError(err, OperationType.LIST, taxGuidesPath)
         )
       );
     }
@@ -1006,6 +1028,7 @@ export async function clearHouseholdFinancialDataRemote(
     `households/${householdId}/pillar_transfers`,
     `households/${householdId}/career_costs`,
     `households/${householdId}/rule_proposals`,
+    `households/${householdId}/tax_guide_payments`,
   ];
 
   if (uid) {
@@ -1740,4 +1763,103 @@ export async function executeSmartMonthlyRoutingRemote(
 
   return createdIds;
 }
+
+export function serializeMedicalShiftPayload(
+  shift: MedicalShiftRecord
+): Record<string, unknown> {
+  const gross = roundMoney(Math.max(0.01, shift.grossAmount || 0.01));
+  const net = roundMoney(Math.min(gross, Math.max(0.01, shift.netAmount || gross)));
+  return {
+    doctorUid: (shift.doctorUid || 'local-user').trim().slice(0, 128),
+    ...(shift.hospitalId !== undefined ? { hospitalId: shift.hospitalId } : {}),
+    institution: (shift.institution || 'Hospital').trim().slice(0, 160),
+    shiftDate: shift.shiftDate,
+    hours: Math.min(72, Math.max(0.5, Number(shift.hours) || 12)),
+    grossAmount: gross,
+    netAmount: net,
+    status: shift.status,
+    expectedPayDate: shift.expectedPayDate || shift.shiftDate,
+    paidAt: shift.paidAt ?? null,
+    ...(shift.taxBreakdown !== undefined ? { taxBreakdown: shift.taxBreakdown } : {}),
+    ...(shift.paidAmount !== undefined
+      ? { paidAmount: shift.paidAmount === null ? null : roundMoney(Math.max(0, shift.paidAmount)) }
+      : {}),
+    ...(shift.disputedAmount !== undefined
+      ? {
+          disputedAmount:
+            shift.disputedAmount === null ? null : roundMoney(Math.max(0, shift.disputedAmount)),
+        }
+      : {}),
+    ...(shift.disputeReason !== undefined
+      ? {
+          disputeReason:
+            shift.disputeReason === null ? null : shift.disputeReason.slice(0, 300),
+        }
+      : {}),
+    ...(shift.overdueDays !== undefined
+      ? {
+          overdueDays:
+            shift.overdueDays === null ? null : Math.min(3650, Math.max(0, Math.trunc(shift.overdueDays))),
+        }
+      : {}),
+    ...(shift.defaultedAt !== undefined ? { defaultedAt: shift.defaultedAt } : {}),
+    ...(shift.anticipatedAt !== undefined ? { anticipatedAt: shift.anticipatedAt } : {}),
+    ...(shift.originalExpectedPayDate !== undefined
+      ? { originalExpectedPayDate: shift.originalExpectedPayDate }
+      : {}),
+  };
+}
+
+export async function upsertMedicalShiftRemote(
+  firestore: Firestore,
+  householdId: string,
+  shiftId: string,
+  shift: MedicalShiftRecord
+): Promise<void> {
+  const path = `households/${householdId}/shifts/${shiftId}`;
+  try {
+    await setDoc(doc(firestore, path), serializeMedicalShiftPayload(shift));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteMedicalShiftRemote(
+  firestore: Firestore,
+  householdId: string,
+  shiftId: string
+): Promise<void> {
+  const path = `households/${householdId}/shifts/${shiftId}`;
+  try {
+    await deleteDoc(doc(firestore, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function persistTaxGuidePaymentRemote(
+  firestore: Firestore,
+  householdId: string,
+  payment: Omit<TaxGuidePaymentRecord, 'id'>,
+  paymentId?: string
+): Promise<string> {
+  const id = paymentId || safeDocId('taxguide');
+  const path = `households/${householdId}/tax_guide_payments/${id}`;
+  const normalized = normalizeTaxGuidePaymentV24(payment, id);
+  try {
+    await setDoc(doc(firestore, path), {
+      guideType: normalized.guideType,
+      competenceCycleId: normalized.competenceCycleId,
+      amount: roundMoney(normalized.amount),
+      paidAt: normalized.paidAt,
+      paidByUid: normalized.paidByUid,
+      ...(normalized.notes !== undefined ? { notes: normalized.notes } : {}),
+      createdAt: normalized.createdAt,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+  return id;
+}
+
 

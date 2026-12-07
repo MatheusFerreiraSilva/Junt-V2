@@ -481,6 +481,21 @@
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["proposedByUid", "targetRuleKey", "summary", "proposedValue", "status", "createdAt"]
+    },
+    "TaxGuidePayment": {
+      "title": "TaxGuidePayment",
+      "description": "Settlement record of a tax guide (DAS PJ, DARF/IRPF, INSS/ISS) debited from Cofre da Receita (D.1)",
+      "type": "object",
+      "properties": {
+        "guideType": { "type": "string", "enum": ["das_pj", "darf_irpf", "inss_iss", "outro"] },
+        "competenceCycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
+        "amount": { "type": "number" },
+        "paidAt": { "type": "string", "maxLength": 64 },
+        "paidByUid": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["guideType", "competenceCycleId", "amount", "paidAt", "paidByUid", "createdAt"]
     }
   },
   "firestore": {
@@ -531,6 +546,10 @@
     "/households/{householdId}/rule_proposals/{proposalId}": {
       "schema": "SharedRuleProposal",
       "description": "Co-signed shared rule proposals requiring the non-proposing partner to approve or reject (D.5)"
+    },
+    "/households/{householdId}/tax_guide_payments/{paymentId}": {
+      "schema": "TaxGuidePayment",
+      "description": "Settled tax guide payments debited cleanly from Cofre da Receita without altering household expense categories (D.1)"
     },
     "/users/{uid}": {
       "schema": "UserProfile",

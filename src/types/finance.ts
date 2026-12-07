@@ -64,6 +64,35 @@ export interface HospitalConfig {
   defaultDelayDays?: number;
 }
 
+export type TaxGuideType = 'das_pj' | 'darf_irpf' | 'inss_iss' | 'outro';
+
+export interface TaxGuidePaymentRecord {
+  id?: string;
+  guideType: TaxGuideType;
+  competenceCycleId: string; // YYYY_MM
+  amount: number;
+  paidAt: string; // YYYY-MM-DD
+  paidByUid: string;
+  notes?: string | null;
+  createdAt: string;
+}
+
+export interface TaxReserveSummary {
+  taxReserveBalance: number;
+  totalProvisioned: number;
+  totalSettled: number;
+  provisionedByType: Record<TaxGuideType, number>;
+  settledByType: Record<TaxGuideType, number>;
+  pendingByType: Record<TaxGuideType, number>;
+  retainedAtSourceByType: {
+    inss: number;
+    irrf: number;
+    iss: number;
+    adminFee: number;
+  };
+  totalRetainedAtSource: number;
+}
+
 // D.2 — Cartões & Competência de Fatura
 export interface CreditCardConfig {
   id: string;
@@ -958,6 +987,9 @@ export interface FiscalProfile {
   crmNumber?: string;
   crmState?: string; // e.g. "SP", "RJ", "MG"
   workType?: 'cpf' | 'cnpj' | 'misto';
+  regime?: 'pj_simples' | 'pj_presumido' | 'pf_autonomo' | 'clt' | 'cooperativa';
+  dependents?: number;
+  cltGrossSalary?: number;
   cpfTaxNumber?: string;
   cnpjNumber?: string;
   cnpjCompanyName?: string;
@@ -1853,6 +1885,10 @@ export interface MedicalShift {
   pendingAmount?: number;
   overallocatedAmount?: number;
   // v2.4 (D.1): Detalhamento fiscal e ciclo de recebíveis
+  v2Status?: MedicalShiftStatusV2;
+  hospitalId?: string | null;
+  taxRegime?: MedicalTaxRegime;
+  taxProfileOverride?: MemberTaxProfile;
   taxBreakdown?: ShiftTaxBreakdown;
   paidAmount?: number;
   disputedAmount?: number;
