@@ -120,7 +120,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerUid', 'activeInviteCode', 'memberUids', 'memberTaxIds', 'cycleStartDay', 'mandatoryGoalRate',
-          'housingCapRate', 'structureCapRate', 'installmentCapMin', 'installmentCapMax',
+          'housingCapRate', 'otherFixedCapRate', 'installmentFixedCapRate', 'routineCapRate', 'allowancesCapRate',
+          'structureCapRate', 'installmentCapMin', 'installmentCapMax',
           'installmentCapTarget', 'allowanceFloor', 'allowanceCap', 'shieldFloorMonths',
           'shieldTargetMonths', 'monthlyNetYieldRate', 'defaultShiftTaxRate', 'goalAllocationRules',
           'creditCards', 'hospitals', 'partnerCareerProfiles', 'equalizationTransfers',
@@ -136,6 +137,10 @@ service cloud.firestore {
         && data.cycleStartDay is int && data.cycleStartDay >= 1 && data.cycleStartDay <= 28
         && isRate(data.mandatoryGoalRate)
         && isRate(data.housingCapRate)
+        && (!('otherFixedCapRate' in data) || isRate(data.otherFixedCapRate))
+        && (!('installmentFixedCapRate' in data) || isRate(data.installmentFixedCapRate))
+        && (!('routineCapRate' in data) || isRate(data.routineCapRate))
+        && (!('allowancesCapRate' in data) || isRate(data.allowancesCapRate))
         && isRate(data.structureCapRate)
         && isRate(data.installmentCapMin)
         && isRate(data.installmentCapMax)
@@ -189,12 +194,34 @@ service cloud.firestore {
         && data.surplusRouting in ['carry_over', 'goals'];
     }
 
+    function isValidExpenseArchetype(val) {
+      return val in [
+        'ephemeral_routine',
+        'dated_event',
+        'durable_turnover',
+        'durable_structural',
+        'furniture_permanent',
+        'furniture_temporary',
+        'medical_career_annual',
+        'urgent_emergency'
+      ];
+    }
+
+    function isValidSplitRatio(sr) {
+      return sr is map
+        && sr.keys().hasAll(['partner1Pct', 'partner2Pct'])
+        && sr.keys().hasOnly(['partner1Pct', 'partner2Pct'])
+        && sr.partner1Pct is number && sr.partner1Pct >= 0 && sr.partner1Pct <= 100
+        && sr.partner2Pct is number && sr.partner2Pct >= 0 && sr.partner2Pct <= 100;
+    }
+
     function isValidHouseholdTransaction(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll(['title', 'bucket', 'amount', 'date', 'paidByUid', 'cycleId'])
         && data.keys().hasOnly([
           'title', 'bucket', 'amount', 'date', 'paidByUid', 'cycleId', 'importHash',
-          'cardId', 'purchaseDate', 'billingCycleId', 'dueDate'
+          'cardId', 'purchaseDate', 'billingCycleId', 'dueDate',
+          'archetype', 'isRecurringSubscription', 'billReserveId', 'splitRatio'
         ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 200
         && data.bucket in ['housing', 'fixed_essential', 'fixed_cancelable', 'groceries', 'routine', 'buffer']
@@ -206,7 +233,11 @@ service cloud.firestore {
         && (!('cardId' in data) || data.cardId == null || (data.cardId is string && data.cardId.size() <= 128))
         && (!('purchaseDate' in data) || data.purchaseDate == null || (data.purchaseDate is string && data.purchaseDate.size() <= 64))
         && (!('billingCycleId' in data) || data.billingCycleId == null || isCycleId(data.billingCycleId))
-        && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64));
+        && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64))
+        && (!('archetype' in data) || data.archetype == null || isValidExpenseArchetype(data.archetype))
+        && (!('isRecurringSubscription' in data) || data.isRecurringSubscription is bool)
+        && (!('billReserveId' in data) || data.billReserveId == null || (data.billReserveId is string && data.billReserveId.size() <= 128))
+        && (!('splitRatio' in data) || data.splitRatio == null || isValidSplitRatio(data.splitRatio));
     }
 
     function isValidSharedAllowanceExpense(data) {
@@ -231,7 +262,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'title', 'installmentAmount', 'currentInstallment', 'totalInstallments',
           'startCycleId', 'endCycleId', 'importHash',
-          'cardId', 'purchaseDate', 'billingCycleId', 'dueDate'
+          'cardId', 'purchaseDate', 'billingCycleId', 'dueDate',
+          'archetype', 'eventDate', 'isInternationalEvent', 'cashPriceForArbitrage',
+          'isRecurringSubscription', 'splitRatio'
         ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 200
         && isPositiveMoney(data.installmentAmount)
@@ -243,7 +276,53 @@ service cloud.firestore {
         && (!('cardId' in data) || data.cardId == null || (data.cardId is string && data.cardId.size() <= 128))
         && (!('purchaseDate' in data) || data.purchaseDate == null || (data.purchaseDate is string && data.purchaseDate.size() <= 64))
         && (!('billingCycleId' in data) || data.billingCycleId == null || isCycleId(data.billingCycleId))
-        && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64));
+        && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64))
+        && (!('archetype' in data) || data.archetype == null || isValidExpenseArchetype(data.archetype))
+        && (!('eventDate' in data) || data.eventDate == null || (data.eventDate is string && data.eventDate.size() <= 64))
+        && (!('isInternationalEvent' in data) || data.isInternationalEvent is bool)
+        && (!('cashPriceForArbitrage' in data) || data.cashPriceForArbitrage == null || isNonNegativeMoney(data.cashPriceForArbitrage))
+        && (!('isRecurringSubscription' in data) || data.isRecurringSubscription is bool)
+        && (!('splitRatio' in data) || data.splitRatio == null || isValidSplitRatio(data.splitRatio));
+    }
+
+    function isValidBillReserveVaultEntry(data) {
+      return hasNoSecrets(data)
+        && data.keys().hasAll(['cardId', 'title', 'amount', 'purchaseDate', 'closingMonth', 'dueDate', 'status'])
+        && data.keys().hasOnly([
+          'cardId', 'expenseId', 'title', 'amount', 'purchaseDate',
+          'closingMonth', 'dueDate', 'status', 'settledAt', 'paidByUid', 'createdAt'
+        ])
+        && data.cardId is string && data.cardId.size() > 0 && data.cardId.size() <= 128
+        && (!('expenseId' in data) || data.expenseId == null || (data.expenseId is string && data.expenseId.size() <= 128))
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && isPositiveMoney(data.amount)
+        && data.purchaseDate is string && data.purchaseDate.size() > 0 && data.purchaseDate.size() <= 64
+        && data.closingMonth is string && data.closingMonth.size() > 0 && data.closingMonth.size() <= 16
+        && data.dueDate is string && data.dueDate.size() > 0 && data.dueDate.size() <= 64
+        && data.status in ['reserved', 'settled']
+        && (!('settledAt' in data) || data.settledAt == null || (data.settledAt is string && data.settledAt.size() <= 64))
+        && (!('paidByUid' in data) || data.paidByUid == null || (data.paidByUid is string && data.paidByUid.size() <= 128))
+        && (!('createdAt' in data) || data.createdAt == null || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidProgrammedPurchaseEnvelope(data) {
+      return hasNoSecrets(data)
+        && data.keys().hasAll(['title', 'targetAmount', 'currentAmount', 'monthlyRequiredContribution', 'category', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'title', 'targetAmount', 'currentAmount', 'targetDate', 'targetMonths',
+          'monthlyRequiredContribution', 'cashDiscountPct', 'category', 'status', 'goalId', 'createdAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && isPositiveMoney(data.targetAmount)
+        && isNonNegativeMoney(data.currentAmount)
+        && (!('targetDate' in data) || data.targetDate == null || (data.targetDate is string && data.targetDate.size() <= 64))
+        && (!('targetMonths' in data) || data.targetMonths == null || (data.targetMonths is int && data.targetMonths >= 1 && data.targetMonths <= 120))
+        && isNonNegativeMoney(data.monthlyRequiredContribution)
+        && (!('cashDiscountPct' in data) || data.cashDiscountPct == null || (data.cashDiscountPct is number && data.cashDiscountPct >= 0 && data.cashDiscountPct <= 100))
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 80
+        && data.status in ['saving', 'ready', 'purchased', 'cancelled']
+        && (!('goalId' in data) || data.goalId == null || (data.goalId is string && data.goalId.size() <= 128))
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
     }
 
     function isValidShift(data) {
@@ -704,6 +783,20 @@ service cloud.firestore {
         allow list: if isHouseholdMember(hid);
         allow create, update: if isValidId(paymentId) && isHouseholdMember(hid) && isValidTaxGuidePayment(request.resource.data);
         allow delete: if isValidId(paymentId) && isHouseholdMember(hid);
+      }
+
+      match /bill_reserve_vault/{entryId} {
+        allow get: if isValidId(entryId) && isHouseholdMember(hid);
+        allow list: if isHouseholdMember(hid);
+        allow create, update: if isValidId(entryId) && isHouseholdMember(hid) && isValidBillReserveVaultEntry(request.resource.data);
+        allow delete: if isValidId(entryId) && isHouseholdMember(hid);
+      }
+
+      match /programmed_purchases/{envelopeId} {
+        allow get: if isValidId(envelopeId) && isHouseholdMember(hid);
+        allow list: if isHouseholdMember(hid);
+        allow create, update: if isValidId(envelopeId) && isHouseholdMember(hid) && isValidProgrammedPurchaseEnvelope(request.resource.data);
+        allow delete: if isValidId(envelopeId) && isHouseholdMember(hid);
       }
     }
 

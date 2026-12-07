@@ -231,7 +231,11 @@ export interface HouseholdConfig {
   cycleStartDay: number;
   mandatoryGoalRate: number;
   housingCapRate: number;
-  structureCapRate: number;
+  otherFixedCapRate?: number; // Camada 2 (10% — Demais Fixos Recorrentes + Carreira 1/12 + Assinaturas)
+  installmentFixedCapRate?: number; // Camada 3 (20% FIXO — Parcelas Dedicadas do Cartão)
+  routineCapRate?: number; // Camada 4 (15% — Compra do Mês, Rotina & Crédito 1x via Cofre de Fatura)
+  allowancesCapRate?: number; // Camada 5 (15% — Mesadas Livres do Casal)
+  structureCapRate: number; // Soma operacional das Camadas 1–4 (75% na Cascata de 6 Camadas; 60% legado)
   installmentCapMin: number;
   installmentCapMax: number;
   installmentCapTarget: number;
@@ -287,6 +291,11 @@ export type TransactionBucket =
   | 'routine'
   | 'buffer';
 
+export interface PartnerSplitRatio {
+  partner1Pct: number;
+  partner2Pct: number;
+}
+
 export interface HouseholdTransaction {
   id?: string;
   title: string;
@@ -300,6 +309,10 @@ export interface HouseholdTransaction {
   purchaseDate?: string | null;
   billingCycleId?: string | null;
   dueDate?: string | null;
+  archetype?: ExpenseArchetype;
+  isRecurringSubscription?: boolean;
+  billReserveId?: string | null;
+  splitRatio?: PartnerSplitRatio | null;
 }
 
 export interface SharedAllowanceExpense {
@@ -327,6 +340,12 @@ export interface InstallmentPlan {
   purchaseDate?: string | null;
   billingCycleId?: string | null;
   dueDate?: string | null;
+  archetype?: ExpenseArchetype;
+  eventDate?: string | null;
+  isInternationalEvent?: boolean;
+  cashPriceForArbitrage?: number | null;
+  isRecurringSubscription?: boolean;
+  splitRatio?: PartnerSplitRatio | null;
 }
 
 export type MedicalShiftStatusV2 =
@@ -808,6 +827,14 @@ export interface ExpenseItem {
   purchaseDate?: string;
   billingCycleId?: string;
   dueDate?: string;
+  // v2.5 (Protocolo Y v4): Arquétipo, Cofre de Fatura e rateio
+  archetype?: ExpenseArchetype;
+  eventDate?: string;
+  isInternationalEvent?: boolean;
+  cashPriceForArbitrage?: number;
+  isRecurringSubscription?: boolean;
+  billReserveId?: string;
+  splitRatio?: PartnerSplitRatio;
 }
 
 export type FundingSourceType =
@@ -928,6 +955,13 @@ export interface InstallmentPurchase {
   fundingSource?: FundingSourceType;
   fundingGoalId?: string;
   isExcludedFromMonthlyBudget?: boolean;
+  // v2.5 (Protocolo Y v4): Arquétipo, evento datado, arbitragem e rateio
+  archetype?: ExpenseArchetype;
+  eventDate?: string;
+  isInternationalEvent?: boolean;
+  cashPriceForArbitrage?: number;
+  isRecurringSubscription?: boolean;
+  splitRatio?: PartnerSplitRatio;
 }
 
 export interface AdvanceInstallmentFundingSource {
@@ -1668,6 +1702,9 @@ export interface AppState {
   hospitals?: HospitalConfig[];
   partnerCareerProfiles?: Record<string, PartnerCareerProfile>;
   equalizationTransfers?: EqualizationTransfer[];
+  // v2.5 (Protocolo Y v4): Cofre de Fatura (Crédito 1x) e Envelopes de Compra Programada (Pote 2A)
+  billReserveVault?: BillReserveVaultEntry[];
+  programmedPurchases?: ProgrammedPurchaseEnvelope[];
 }
 
 export type FinancialOperationType =
@@ -2221,5 +2258,299 @@ export interface CoupleFIREMetrics {
   fireProgressPct: number;
   estimatedYearsToFIRE: number;
   monthlyInvestmentPace: number; // Aporte mensal atual do casal
+}
+
+// =============================================================================
+// SCHEMA v2.5 — PROTOCOLO Y v4 (CRÉDITO, DÉBITO, COFRE DE FATURA & 6 CAMADAS)
+// =============================================================================
+
+export type ExpenseArchetype =
+  | 'ephemeral_routine'
+  | 'dated_event'
+  | 'durable_turnover'
+  | 'durable_structural'
+  | 'furniture_permanent'
+  | 'furniture_temporary'
+  | 'medical_career_annual'
+  | 'urgent_emergency';
+
+export type CreditDebitScope = 'couple' | 'individual';
+
+export type CascadeLayerKey =
+  | 'housing'
+  | 'other_fixed'
+  | 'installments'
+  | 'routine'
+  | 'allowances'
+  | 'protocol_x';
+
+export interface CascadeLayerItem {
+  layerNumber: 1 | 2 | 3 | 4 | 5 | 6;
+  key: CascadeLayerKey;
+  label: string;
+  targetRate: number;
+  capAmount: number;
+  actualAmount: number;
+  actualRate: number;
+  remainingMargin: number;
+  utilizationPct: number;
+  isFixedCeiling?: boolean;
+  status: 'ok' | 'warning' | 'exceeded';
+}
+
+export interface SixLayerCascadeSummary {
+  baseIncome: number;
+  layers: Record<CascadeLayerKey, CascadeLayerItem>;
+  orderedLayers: CascadeLayerItem[];
+  operationalTotalRate: number; // 0.75 (Camadas 1–4)
+  operationalActualTotal: number;
+  operationalCapAmount: number;
+  totalAllocatedRate: number; // 1.00 (100% da Cascata de 6 Camadas)
+}
+
+export type BillReserveVaultStatus = 'reserved' | 'settled';
+
+export interface BillReserveVaultEntry {
+  id?: string;
+  cardId: string;
+  expenseId?: string | null;
+  title: string;
+  amount: number;
+  purchaseDate: string; // YYYY-MM-DD
+  closingMonth: string; // YYYY-MM ou YYYY_MM
+  dueDate: string; // YYYY-MM-DD
+  status: BillReserveVaultStatus;
+  settledAt?: string | null;
+  paidByUid?: string | null;
+  createdAt?: string;
+}
+
+export type ProgrammedPurchaseStatus = 'saving' | 'ready' | 'purchased' | 'cancelled';
+
+export interface ProgrammedPurchaseEnvelope {
+  id?: string;
+  title: string;
+  targetAmount: number;
+  currentAmount: number;
+  targetDate?: string | null; // YYYY-MM ou YYYY-MM-DD
+  targetMonths?: number;
+  monthlyRequiredContribution: number;
+  cashDiscountPct?: number;
+  category: CategoryKey | string;
+  status: ProgrammedPurchaseStatus;
+  goalId?: string | null;
+  createdAt: string;
+}
+
+export interface ExpenseArchetypeSpec {
+  archetype: ExpenseArchetype;
+  title: string;
+  shortRule: string;
+  recommendedLayer: CascadeLayerKey;
+  recommendedPaymentMode: 'pix_or_cash_vault' | 'credit_installments_20pct' | 'programmed_envelope_pote2a' | 'shield_emergency';
+  allowLongInstallments: boolean;
+  maxRecommendedInstallments: number;
+  clinicalAndDailyExamples: string[];
+}
+
+export interface ConservativeBaseIncomeResult {
+  scope: CreditDebitScope;
+  partnerId?: string;
+  fixedSalaryAndStipendMonthly: number;
+  recurringShiftNetAverage: number;
+  excludedOneOffBonusOrExtra: number;
+  excludedDefaultedShifts: number;
+  conservativeBaseMonthly: number;
+  monthsSampled: number;
+}
+
+export type TicketToTermTier = 'micro_1x' | 'short_4x' | 'medium_10x' | 'large_12x';
+
+export interface TicketToTermLadderResult {
+  purchaseAmount: number;
+  conservativeBaseMonthly: number;
+  incomeTicketRatio: number;
+  tier: TicketToTermTier;
+  maxAllowedInstallments: number;
+  requestedInstallments: number;
+  withinLadder: boolean;
+  rationale: string;
+}
+
+export type InstallmentTrafficLight = 'green' | 'yellow' | 'orange' | 'red';
+
+export interface CardPhysicalLimitAlert {
+  cardId: string;
+  cardName: string;
+  limitAmount: number;
+  committedAmount: number;
+  utilizationPct: number;
+  exceeds75Pct: boolean;
+}
+
+export interface InstallmentCommitmentResult {
+  scope: CreditDebitScope;
+  partnerId?: string;
+  conservativeBaseMonthly: number;
+  fixedCapRate: number; // Sempre 0.20 (20% fixo da Renda Base Conservadora)
+  capAmountMonthly: number;
+  currentCommittedMonthly: number;
+  additionalMonthly: number;
+  projectedCommittedMonthly: number;
+  currentRatio: number;
+  projectedRatio: number;
+  capUtilizationPct: number; // projectedRatio / 0.20 * 100
+  remainingCapacityMonthly: number;
+  overflowMonthly: number;
+  trafficLight: InstallmentTrafficLight;
+  approved: boolean;
+  billShieldFrozen: boolean;
+  billShieldReason: string | null;
+  activePlansCount: number;
+  microInstallmentsMonthlyTotal: number;
+  microInstallmentsShareOfCap: number;
+  fragmentationAlert: boolean;
+  fragmentationReasons: string[];
+  cardPhysicalLimitAlert: boolean;
+  cardPhysicalLimitDetails: CardPhysicalLimitAlert[];
+}
+
+export interface ThreeExitsSolution {
+  requestedAmount: number;
+  installmentsCount: number;
+  availableMonthlyMargin: number;
+  deficitMonthly: number;
+  isExceeded: boolean;
+  hybridOption: {
+    feasible: boolean;
+    downPaymentRequired: number;
+    financedRemainder: number;
+    resultingMonthlyInstallment: number;
+    rationale: string;
+  };
+  programmedEnvelopeOption: {
+    targetMonths: number;
+    cashDiscountPct: number;
+    discountedCashPrice: number;
+    monthlyContributionRequired: number;
+    estimatedSavings: number;
+    envelopeDraft: Omit<ProgrammedPurchaseEnvelope, 'id'>;
+    rationale: string;
+  };
+  releaseStepOption: {
+    found: boolean;
+    releaseMonthKey: string | null;
+    monthsToWait: number | null;
+    freedMonthlyAmountAtRelease: number;
+    projectedMarginAtRelease: number;
+    rationale: string;
+  };
+}
+
+export interface PixVsInstallmentsArbitrageResult {
+  cashPrice: number;
+  installmentTotal: number;
+  installmentValue: number;
+  installmentsCount: number;
+  nominalDiscountAmount: number;
+  nominalDiscountPct: number;
+  impliedMonthlyIrr: number;
+  impliedAnnualIrrPct: number;
+  netMonthlyCdi: number;
+  presentValueOfInstallments: number;
+  netFinancialAdvantageCash: number;
+  shieldFloorProtected: boolean;
+  shieldMonthsCurrent: number;
+  shieldFloorMonths: number;
+  recommendedOption: 'pix_cash' | 'installments_and_invest' | 'programmed_envelope_pote2a';
+  rationale: string;
+}
+
+export interface DatedEventGuardResult {
+  purchaseDate: string;
+  eventDate: string;
+  firstBillingMonth: string;
+  eventBillingMonth: string;
+  monthsUntilEvent: number;
+  maxAllowedInstallments: number;
+  requestedInstallments: number;
+  isBlocked: boolean;
+  isInternationalEvent: boolean;
+  suggestCurrencyDCA: boolean;
+  recommendedMonthlyEnvelopeAmount: number;
+  rationale: string;
+}
+
+export interface InstallmentPrepaymentResult {
+  remainingInstallments: number;
+  installmentAmount: number;
+  nominalRemainingTotal: number;
+  prepaymentOfferAmount: number;
+  discountAmount: number;
+  discountPct: number;
+  impliedMonthlyIrr: number;
+  netMonthlyCdi: number;
+  presentValueAtCdi: number;
+  netGainVsInvesting: number;
+  freedMonthlyCapAmount: number;
+  shieldFloorProtected: boolean;
+  recommended: boolean;
+  rationale: string;
+}
+
+export interface InvoiceCardTripartiteBreakdown {
+  cardId: string;
+  cardName: string;
+  layer2RecurringSubscriptionsTotal: number;
+  layer4OneTimeCashVaultTotal: number;
+  layer3InstallmentsTotal: number;
+  totalInvoice: number;
+  physicalLimitAmount?: number;
+  physicalLimitUtilizationPct?: number;
+}
+
+export interface InvoiceTripartiteSummary {
+  cycleId: string;
+  layer2RecurringTotal: number;
+  layer4OneTimeCashVaultTotal: number;
+  layer3InstallmentsTotal: number;
+  totalInvoice: number;
+  byCard: InvoiceCardTripartiteBreakdown[];
+}
+
+export type CashForecastClimate = 'vaca_gorda' | 'equilibrado' | 'vaca_magra';
+
+export interface TwelveMonthCashForecastMonth {
+  monthKey: string; // YYYY-MM
+  cycleId: string; // YYYY_MM
+  label: string;
+  conservativeBaseIncome: number;
+  shiftReceivablesAdjusted: number;
+  totalProjectedInflow: number;
+  fixedCommitments: number;
+  installmentsProjected: number;
+  variableAverage: number;
+  totalProjectedOutflow: number;
+  netCashDelta: number;
+  cumulativeFreeCash: number;
+  hasReleaseStep: boolean;
+  releaseStepAmount: number;
+  endingInstallmentsCount: number;
+  climate: CashForecastClimate;
+}
+
+export type SmartSpendingGrade = 'A' | 'B' | 'C' | 'D';
+
+export interface SmartSpendingScoreResult {
+  score: number; // 0..100
+  grade: SmartSpendingGrade;
+  economyVaultTotal: number;
+  breakdown: {
+    installmentCapDisciplineScore: number; // max 30
+    fragmentationControlScore: number; // max 20
+    cashArbitrageScore: number; // max 20
+    billReserveComplianceScore: number; // max 30
+  };
+  insights: string[];
 }
 

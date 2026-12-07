@@ -18,11 +18,15 @@
         },
         "cycleStartDay": { "type": "number", "description": "Day of month when budget cycle starts (default 1)" },
         "mandatoryGoalRate": { "type": "number", "description": "Mandatory top-of-cascade contribution rate (default 0.10)" },
-        "housingCapRate": { "type": "number", "description": "Cap rate for Moradia Completa (default 0.30)" },
-        "structureCapRate": { "type": "number", "description": "Global cap rate for Estrutura de Vida (default 0.60)" },
-        "installmentCapMin": { "type": "number", "description": "Minimum installment cap rate (0.10)" },
-        "installmentCapMax": { "type": "number", "description": "Maximum installment cap rate (0.20)" },
-        "installmentCapTarget": { "type": "number", "description": "Target installment cap rate (0.15)" },
+        "housingCapRate": { "type": "number", "description": "Cap rate for Camada 1 Moradia Completa (default 0.30)" },
+        "otherFixedCapRate": { "type": "number", "description": "Cap rate for Camada 2 Demais Fixos Recorrentes + Carreira 1/12 (default 0.10)" },
+        "installmentFixedCapRate": { "type": "number", "description": "Fixed cap rate for Camada 3 Parcelas Dedicadas (0.20 fixed)" },
+        "routineCapRate": { "type": "number", "description": "Cap rate for Camada 4 Compra do Mes & Rotina + Credito 1x (default 0.15)" },
+        "allowancesCapRate": { "type": "number", "description": "Cap rate for Camada 5 Mesadas Livres do Casal (default 0.15)" },
+        "structureCapRate": { "type": "number", "description": "Operational sum of Layers 1-4 (0.75 in 6-Layer Cascade; 0.60 legacy)" },
+        "installmentCapMin": { "type": "number", "description": "Legacy installment min rate" },
+        "installmentCapMax": { "type": "number", "description": "Maximum installment cap rate (0.20 fixed in Protocolo Y v4)" },
+        "installmentCapTarget": { "type": "number", "description": "Consolidated installment cap rate (0.20 in Protocolo Y v4)" },
         "allowanceFloor": { "type": "number", "description": "Guaranteed minimum individual allowance floor" },
         "allowanceCap": { "type": "number", "description": "Maximum individual allowance cap" },
         "shieldFloorMonths": { "type": "number", "description": "Untouchable emergency reserve floor in months (default 4)" },
@@ -140,7 +144,11 @@
         "cardId": { "type": "string", "maxLength": 128, "description": "Optional credit card ID (D.2)" },
         "purchaseDate": { "type": "string", "maxLength": 64, "description": "Original card purchase date (D.2)" },
         "billingCycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$", "description": "Invoice billing competence cycle (D.2)" },
-        "dueDate": { "type": "string", "maxLength": 64, "description": "Card invoice due date (D.2)" }
+        "dueDate": { "type": "string", "maxLength": 64, "description": "Card invoice due date (D.2)" },
+        "archetype": { "type": "string", "maxLength": 48, "description": "Protocolo Y v4 expense archetype" },
+        "isRecurringSubscription": { "type": "boolean", "description": "Layer 2 recurring card subscription flag" },
+        "billReserveId": { "type": "string", "maxLength": 128, "description": "Linked Cofre de Fatura entry ID for 1x credit" },
+        "splitRatio": { "type": "object", "description": "Optional partner split ratio { partner1Pct, partner2Pct }" }
       },
       "required": ["title", "bucket", "amount", "date", "paidByUid", "cycleId"]
     },
@@ -175,7 +183,13 @@
         "cardId": { "type": "string", "maxLength": 128 },
         "purchaseDate": { "type": "string", "maxLength": 64 },
         "billingCycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
-        "dueDate": { "type": "string", "maxLength": 64 }
+        "dueDate": { "type": "string", "maxLength": 64 },
+        "archetype": { "type": "string", "maxLength": 48 },
+        "eventDate": { "type": "string", "maxLength": 64 },
+        "isInternationalEvent": { "type": "boolean" },
+        "cashPriceForArbitrage": { "type": "number" },
+        "isRecurringSubscription": { "type": "boolean" },
+        "splitRatio": { "type": "object" }
       },
       "required": [
         "title",
@@ -496,6 +510,44 @@
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["guideType", "competenceCycleId", "amount", "paidAt", "paidByUid", "createdAt"]
+    },
+    "BillReserveVaultEntry": {
+      "title": "BillReserveVaultEntry",
+      "description": "Cofre de Fatura immediate cash lock for 1x credit card purchases preventing double-counting on settlement (v2.5)",
+      "type": "object",
+      "properties": {
+        "cardId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "expenseId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "purchaseDate": { "type": "string", "maxLength": 64 },
+        "closingMonth": { "type": "string", "maxLength": 16 },
+        "dueDate": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["reserved", "settled"] },
+        "settledAt": { "type": "string", "maxLength": 64 },
+        "paidByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["cardId", "title", "amount", "purchaseDate", "closingMonth", "dueDate", "status"]
+    },
+    "ProgrammedPurchaseEnvelope": {
+      "title": "ProgrammedPurchaseEnvelope",
+      "description": "Pote 2A programmed purchase cash accumulation envelope for interest avoidance and cash discounts (v2.5)",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "targetAmount": { "type": "number" },
+        "currentAmount": { "type": "number" },
+        "targetDate": { "type": "string", "maxLength": 64 },
+        "targetMonths": { "type": "integer" },
+        "monthlyRequiredContribution": { "type": "number" },
+        "cashDiscountPct": { "type": "number" },
+        "category": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["saving", "ready", "purchased", "cancelled"] },
+        "goalId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["title", "targetAmount", "currentAmount", "monthlyRequiredContribution", "category", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -550,6 +602,14 @@
     "/households/{householdId}/tax_guide_payments/{paymentId}": {
       "schema": "TaxGuidePayment",
       "description": "Settled tax guide payments debited cleanly from Cofre da Receita without altering household expense categories (D.1)"
+    },
+    "/households/{householdId}/bill_reserve_vault/{entryId}": {
+      "schema": "BillReserveVaultEntry",
+      "description": "Cofre de Fatura entries locking cash immediately for 1x credit card purchases until invoice settlement (Protocolo Y v4)"
+    },
+    "/households/{householdId}/programmed_purchases/{envelopeId}": {
+      "schema": "ProgrammedPurchaseEnvelope",
+      "description": "Programmed purchase cash accumulation envelopes inside Pot 2A (Protocolo Y v4)"
     },
     "/users/{uid}": {
       "schema": "UserProfile",

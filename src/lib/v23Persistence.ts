@@ -4,6 +4,8 @@ import type {
   AllowanceExpense,
   AllowanceInstallmentInfo,
   AllowanceWallet,
+  BillReserveVaultEntry,
+  BillReserveVaultStatus,
   BudgetCycle,
   CareerCostCadence,
   CareerCostCategory,
@@ -11,6 +13,7 @@ import type {
   DreamDistributionMode,
   DreamLiquidityLayer,
   EqualizationTransfer,
+  ExpenseArchetype,
   Goal,
   GoalContribution,
   GoalPillar,
@@ -31,8 +34,11 @@ import type {
   MedicalTaxRegime,
   MemberTaxProfile,
   PartnerCareerProfile,
+  PartnerSplitRatio,
   PhaseRatiosConfig,
   PillarRatioTriple,
+  ProgrammedPurchaseEnvelope,
+  ProgrammedPurchaseStatus,
   ScholarshipGrant,
   ScholarshipType,
   SharedAllowanceExpense,
@@ -904,6 +910,40 @@ export function normalizeTaxGuidePaymentV24(
   };
 }
 
+const VALID_EXPENSE_ARCHETYPES = new Set<ExpenseArchetype>([
+  'ephemeral_routine',
+  'dated_event',
+  'durable_turnover',
+  'durable_structural',
+  'furniture_permanent',
+  'furniture_temporary',
+  'medical_career_annual',
+  'urgent_emergency',
+]);
+
+export function normalizeExpenseArchetype(raw: unknown): ExpenseArchetype | undefined {
+  if (typeof raw !== 'string') return undefined;
+  return VALID_EXPENSE_ARCHETYPES.has(raw as ExpenseArchetype)
+    ? (raw as ExpenseArchetype)
+    : undefined;
+}
+
+export function normalizeSplitRatio(raw: unknown): PartnerSplitRatio | null | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const aRaw = Number(r.partner1Pct);
+  const bRaw = Number(r.partner2Pct);
+  if (!Number.isFinite(aRaw) && !Number.isFinite(bRaw)) return undefined;
+  const partner1Pct = Number.isFinite(aRaw)
+    ? Math.max(0, Math.min(100, Number(aRaw.toFixed(2))))
+    : Number((100 - Math.max(0, Math.min(100, bRaw))).toFixed(2));
+  const partner2Pct = Number.isFinite(bRaw)
+    ? Math.max(0, Math.min(100, Number(bRaw.toFixed(2))))
+    : Number((100 - partner1Pct).toFixed(2));
+  return { partner1Pct, partner2Pct };
+}
+
 export function normalizeHouseholdTransactionV24(
   raw: unknown,
   id?: string
@@ -913,6 +953,8 @@ export function normalizeHouseholdTransactionV24(
   const bucket = VALID_BUCKETS.has(r.bucket as TransactionBucket)
     ? (r.bucket as TransactionBucket)
     : 'routine';
+  const archetype = normalizeExpenseArchetype(r.archetype);
+  const splitRatio = normalizeSplitRatio(r.splitRatio);
 
   return {
     ...(resolvedId ? { id: resolvedId } : {}),
@@ -933,6 +975,19 @@ export function normalizeHouseholdTransactionV24(
       ? { billingCycleId: typeof r.billingCycleId === 'string' ? r.billingCycleId : null }
       : {}),
     ...(r.dueDate !== undefined ? { dueDate: typeof r.dueDate === 'string' ? r.dueDate : null } : {}),
+    ...(archetype ? { archetype } : {}),
+    ...(typeof r.isRecurringSubscription === 'boolean'
+      ? { isRecurringSubscription: r.isRecurringSubscription }
+      : {}),
+    ...(r.billReserveId !== undefined
+      ? {
+          billReserveId:
+            typeof r.billReserveId === 'string' && r.billReserveId.trim()
+              ? r.billReserveId.trim().slice(0, 128)
+              : null,
+        }
+      : {}),
+    ...(splitRatio !== undefined ? { splitRatio } : {}),
   };
 }
 
@@ -944,6 +999,8 @@ export function normalizeInstallmentPlanV24(raw: unknown, id?: string): Installm
     currentInstallment,
     Math.trunc(Number(r.totalInstallments) || currentInstallment)
   );
+  const archetype = normalizeExpenseArchetype(r.archetype);
+  const splitRatio = normalizeSplitRatio(r.splitRatio);
 
   return {
     ...(resolvedId ? { id: resolvedId } : {}),
@@ -964,6 +1021,159 @@ export function normalizeInstallmentPlanV24(raw: unknown, id?: string): Installm
       ? { billingCycleId: typeof r.billingCycleId === 'string' ? r.billingCycleId : null }
       : {}),
     ...(r.dueDate !== undefined ? { dueDate: typeof r.dueDate === 'string' ? r.dueDate : null } : {}),
+    ...(archetype ? { archetype } : {}),
+    ...(r.eventDate !== undefined
+      ? { eventDate: typeof r.eventDate === 'string' && r.eventDate.trim() ? r.eventDate.trim().slice(0, 64) : null }
+      : {}),
+    ...(typeof r.isInternationalEvent === 'boolean'
+      ? { isInternationalEvent: r.isInternationalEvent }
+      : {}),
+    ...(r.cashPriceForArbitrage !== undefined
+      ? {
+          cashPriceForArbitrage:
+            typeof r.cashPriceForArbitrage === 'number' &&
+            Number.isFinite(r.cashPriceForArbitrage) &&
+            r.cashPriceForArbitrage >= 0
+              ? roundMoney(r.cashPriceForArbitrage)
+              : null,
+        }
+      : {}),
+    ...(typeof r.isRecurringSubscription === 'boolean'
+      ? { isRecurringSubscription: r.isRecurringSubscription }
+      : {}),
+    ...(splitRatio !== undefined ? { splitRatio } : {}),
+  };
+}
+
+const VALID_BILL_RESERVE_STATUSES = new Set<BillReserveVaultStatus>(['reserved', 'settled']);
+const VALID_PROGRAMMED_PURCHASE_STATUSES = new Set<ProgrammedPurchaseStatus>([
+  'saving',
+  'ready',
+  'purchased',
+  'cancelled',
+]);
+
+export function normalizeBillReserveVaultEntryV25(
+  raw: unknown,
+  id?: string
+): BillReserveVaultEntry {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const status: BillReserveVaultStatus = VALID_BILL_RESERVE_STATUSES.has(
+    r.status as BillReserveVaultStatus
+  )
+    ? (r.status as BillReserveVaultStatus)
+    : 'reserved';
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    cardId:
+      typeof r.cardId === 'string' && r.cardId.trim()
+        ? r.cardId.trim().slice(0, 128)
+        : 'default_card',
+    ...(r.expenseId !== undefined
+      ? {
+          expenseId:
+            typeof r.expenseId === 'string' && r.expenseId.trim()
+              ? r.expenseId.trim().slice(0, 128)
+              : null,
+        }
+      : {}),
+    title:
+      typeof r.title === 'string' && r.title.trim()
+        ? r.title.trim().slice(0, 200)
+        : 'Reserva de Fatura 1x',
+    amount: Math.max(0, roundMoney(Number(r.amount) || 0)),
+    purchaseDate:
+      typeof r.purchaseDate === 'string' && r.purchaseDate.trim()
+        ? r.purchaseDate.trim().slice(0, 64)
+        : new Date().toISOString().slice(0, 10),
+    closingMonth:
+      typeof r.closingMonth === 'string' && r.closingMonth.trim()
+        ? r.closingMonth.trim().slice(0, 16)
+        : new Date().toISOString().slice(0, 7),
+    dueDate:
+      typeof r.dueDate === 'string' && r.dueDate.trim()
+        ? r.dueDate.trim().slice(0, 64)
+        : new Date().toISOString().slice(0, 10),
+    status,
+    ...(r.settledAt !== undefined
+      ? {
+          settledAt:
+            typeof r.settledAt === 'string' && r.settledAt.trim()
+              ? r.settledAt.trim().slice(0, 64)
+              : null,
+        }
+      : {}),
+    ...(r.paidByUid !== undefined
+      ? {
+          paidByUid:
+            typeof r.paidByUid === 'string' && r.paidByUid.trim()
+              ? r.paidByUid.trim().slice(0, 128)
+              : null,
+        }
+      : {}),
+    ...(typeof r.createdAt === 'string' && r.createdAt.trim()
+      ? { createdAt: r.createdAt.trim().slice(0, 64) }
+      : {}),
+  };
+}
+
+export function normalizeProgrammedPurchaseEnvelopeV25(
+  raw: unknown,
+  id?: string
+): ProgrammedPurchaseEnvelope {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
+  const status: ProgrammedPurchaseStatus = VALID_PROGRAMMED_PURCHASE_STATUSES.has(
+    r.status as ProgrammedPurchaseStatus
+  )
+    ? (r.status as ProgrammedPurchaseStatus)
+    : 'saving';
+
+  return {
+    ...(resolvedId ? { id: resolvedId } : {}),
+    title:
+      typeof r.title === 'string' && r.title.trim()
+        ? r.title.trim().slice(0, 200)
+        : 'Compra Programada',
+    targetAmount: Math.max(0.01, roundMoney(Number(r.targetAmount) || 0.01)),
+    currentAmount: Math.max(0, roundMoney(Number(r.currentAmount) || 0)),
+    ...(r.targetDate !== undefined
+      ? {
+          targetDate:
+            typeof r.targetDate === 'string' && r.targetDate.trim()
+              ? r.targetDate.trim().slice(0, 64)
+              : null,
+        }
+      : {}),
+    ...(typeof r.targetMonths === 'number' && Number.isFinite(r.targetMonths) && r.targetMonths >= 1
+      ? { targetMonths: Math.min(120, Math.trunc(r.targetMonths)) }
+      : {}),
+    monthlyRequiredContribution: Math.max(
+      0,
+      roundMoney(Number(r.monthlyRequiredContribution) || 0)
+    ),
+    ...(typeof r.cashDiscountPct === 'number' && Number.isFinite(r.cashDiscountPct)
+      ? { cashDiscountPct: Math.max(0, Math.min(100, Number(r.cashDiscountPct.toFixed(2)))) }
+      : {}),
+    category:
+      typeof r.category === 'string' && r.category.trim()
+        ? r.category.trim().slice(0, 80)
+        : 'outro',
+    status,
+    ...(r.goalId !== undefined
+      ? {
+          goalId:
+            typeof r.goalId === 'string' && r.goalId.trim()
+              ? r.goalId.trim().slice(0, 128)
+              : null,
+        }
+      : {}),
+    createdAt:
+      typeof r.createdAt === 'string' && r.createdAt.trim()
+        ? r.createdAt.trim().slice(0, 64)
+        : new Date().toISOString(),
   };
 }
 

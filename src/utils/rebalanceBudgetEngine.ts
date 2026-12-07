@@ -176,17 +176,28 @@ const NEUTRAL_POLICY_FALLBACK_WEIGHTS: Record<DestinationKey, number> = {
 };
 
 /**
+ * Protocolo Y v4 — Cascata de 6 Camadas (30% + 10% + 20% fixo + 15% + 15% + 10% = 100%)
+ * Camadas 1–4 Operacionais = 75%; Camada 5 Mesadas = 15%; Camada 6 Protocolo X = 10%.
+ */
+export const PROTOCOL_Y_FIXED_INSTALLMENT_CAP_RATE = 0.2;
+
+export const SIX_LAYER_CASCADE_GROUP_RATIOS = {
+  fixedPct: Math.round(DEFAULT_HOUSEHOLD_CONFIG.structureCapRate * 100), // 75% (Camadas 1-4)
+  varPct: Math.round((DEFAULT_HOUSEHOLD_CONFIG.allowancesCapRate ?? 0.15) * 100), // 15% (Camada 5)
+  investPct: Math.round(DEFAULT_HOUSEHOLD_CONFIG.mandatoryGoalRate * 100), // 10% (Camada 6)
+  installmentsFixedPct: Math.round(PROTOCOL_Y_FIXED_INSTALLMENT_CAP_RATE * 100), // 20% Fixo
+};
+
+/**
  * Generates an explicit personalized group ratio proposal when user selects a custom investment target (e.g. 15% -> 60/25/15),
  * never imposing 30% or hiding the policy change.
  */
 export function proposeCustomInvestmentRatio(
   targetInvestPct: number,
   currentGroupRatios: { fixedPct: number; varPct: number; investPct: number } = {
-    fixedPct: Math.round(DEFAULT_HOUSEHOLD_CONFIG.structureCapRate * 100),
-    varPct: Math.round(
-      (1 - DEFAULT_HOUSEHOLD_CONFIG.structureCapRate - DEFAULT_HOUSEHOLD_CONFIG.mandatoryGoalRate) * 100
-    ),
-    investPct: Math.round(DEFAULT_HOUSEHOLD_CONFIG.mandatoryGoalRate * 100),
+    fixedPct: SIX_LAYER_CASCADE_GROUP_RATIOS.fixedPct,
+    varPct: SIX_LAYER_CASCADE_GROUP_RATIOS.varPct,
+    investPct: SIX_LAYER_CASCADE_GROUP_RATIOS.investPct,
   }
 ): {
   isCustomPolicy: boolean;

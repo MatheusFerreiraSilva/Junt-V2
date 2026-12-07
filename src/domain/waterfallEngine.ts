@@ -1,6 +1,9 @@
 import type {
   AllowanceWallet,
+  BillReserveVaultEntry,
   BoostTransfer,
+  CascadeLayerItem,
+  CascadeLayerKey,
   CreditCardConfig,
   EqualizationTransfer,
   Goal,
@@ -9,6 +12,8 @@ import type {
   HouseholdConfig,
   MedicalShiftRecord,
   PartnerCareerProfile,
+  ProgrammedPurchaseEnvelope,
+  SixLayerCascadeSummary,
   SurplusRouting,
 } from '../types/finance';
 
@@ -23,10 +28,14 @@ export const DEFAULT_HOUSEHOLD_CONFIG: HouseholdConfig = {
   cycleStartDay: 1,
   mandatoryGoalRate: 0.1,
   housingCapRate: 0.3,
-  structureCapRate: 0.6,
+  otherFixedCapRate: 0.1,
+  installmentFixedCapRate: 0.2,
+  routineCapRate: 0.15,
+  allowancesCapRate: 0.15,
+  structureCapRate: 0.75,
   installmentCapMin: 0.1,
   installmentCapMax: 0.2,
-  installmentCapTarget: 0.15,
+  installmentCapTarget: 0.2,
   allowanceFloor: 600,
   allowanceCap: 3200,
   shieldFloorMonths: 4,
@@ -60,16 +69,21 @@ export function resolveHouseholdConfig(
   const installmentCapMin = clampRate(
     partial?.installmentCapMin ?? DEFAULT_HOUSEHOLD_CONFIG.installmentCapMin
   );
-  const installmentCapMax = Math.max(
-    installmentCapMin,
-    clampRate(
-      partial?.installmentCapMax ?? DEFAULT_HOUSEHOLD_CONFIG.installmentCapMax
-    )
+  // Protocolo Y v4: Teto único de parcelas consolidado em 20% fixo (remove trava legada de 15%)
+  const installmentCapMax = 0.2;
+  const installmentCapTarget = 0.2;
+  const installmentFixedCapRate = 0.2;
+  const housingCapRate = clampRate(
+    partial?.housingCapRate ?? DEFAULT_HOUSEHOLD_CONFIG.housingCapRate
   );
-  const installmentCapTarget = clampRate(
-    partial?.installmentCapTarget ?? DEFAULT_HOUSEHOLD_CONFIG.installmentCapTarget,
-    installmentCapMin,
-    installmentCapMax
+  const otherFixedCapRate = clampRate(
+    partial?.otherFixedCapRate ?? DEFAULT_HOUSEHOLD_CONFIG.otherFixedCapRate ?? 0.1
+  );
+  const routineCapRate = clampRate(
+    partial?.routineCapRate ?? DEFAULT_HOUSEHOLD_CONFIG.routineCapRate ?? 0.15
+  );
+  const allowancesCapRate = clampRate(
+    partial?.allowancesCapRate ?? DEFAULT_HOUSEHOLD_CONFIG.allowancesCapRate ?? 0.15
   );
   const shieldFloorMonths = Math.max(
     0,
@@ -94,9 +108,11 @@ export function resolveHouseholdConfig(
     mandatoryGoalRate: clampRate(
       partial?.mandatoryGoalRate ?? DEFAULT_HOUSEHOLD_CONFIG.mandatoryGoalRate
     ),
-    housingCapRate: clampRate(
-      partial?.housingCapRate ?? DEFAULT_HOUSEHOLD_CONFIG.housingCapRate
-    ),
+    housingCapRate,
+    otherFixedCapRate,
+    installmentFixedCapRate,
+    routineCapRate,
+    allowancesCapRate,
     structureCapRate: clampRate(
       partial?.structureCapRate ?? DEFAULT_HOUSEHOLD_CONFIG.structureCapRate
     ),
@@ -594,23 +610,17 @@ export function evaluateInstallmentGuard(params: {
   const minRate = clampRate(
     params.installmentCapMin ?? DEFAULT_HOUSEHOLD_CONFIG.installmentCapMin
   );
-  const maxRate = Math.max(
-    minRate,
-    clampRate(
-      params.installmentCapMax ?? DEFAULT_HOUSEHOLD_CONFIG.installmentCapMax
-    )
-  );
-  const targetRate = clampRate(
-    params.installmentCapTarget ?? DEFAULT_HOUSEHOLD_CONFIG.installmentCapTarget,
-    minRate,
-    maxRate
-  );
+  // Protocolo Y v4: Teto único fixo de 20% (sem trava legada de 15%)
+  const maxRate = 0.2;
+  const targetRate = 0.2;
+  const warningThresholdRate = roundMoney(maxRate * 0.85); // 17% (85% do teto de 20%)
 
   const total = Math.max(0, roundMoney(params.installmentsTotal));
   const ref = Math.max(0, roundMoney(params.referenceIncome3M));
   const minAmount = roundMoney(ref * minRate);
   const targetAmount = roundMoney(ref * targetRate);
   const max20Amount = roundMoney(ref * maxRate);
+  const warningAmount = roundMoney(ref * warningThresholdRate);
   const ratio = ref > 0 ? total / ref : total > 0 ? Infinity : 0;
   const marginToTarget = roundMoney(targetAmount - total);
   const marginToMax = roundMoney(max20Amount - total);
@@ -618,7 +628,7 @@ export function evaluateInstallmentGuard(params: {
   let status: InstallmentGuardStatus = 'ok';
   if (total > max20Amount + 0.005 || (ref <= 0 && total > 0)) {
     status = 'blocked';
-  } else if (total > targetAmount + 0.005) {
+  } else if (total > warningAmount + 0.005) {
     status = 'warning';
   }
 
@@ -1002,6 +1012,14 @@ export interface WaterfallEvaluationInput {
   partnerA?: PartnerWalletInput;
   partnerB?: PartnerWalletInput;
   surplusRouting?: SurplusRouting;
+  /** Protocolo Y v4: Saldo ativo travado no Cofre de Fatura (apenas status === 'reserved') */
+  billReserveVaultBalance?: number;
+  /** Protocolo Y v4: Lista de reservas do Cofre de Fatura (somente status === 'reserved' deduz o caixa) */
+  billReserveVault?: BillReserveVaultEntry[];
+  /** Protocolo Y v4: Saldo reservado em Envelopes de Compra Programada (Pote 2A, status 'saving' | 'ready') */
+  programmedPurchaseLockedBalance?: number;
+  /** Protocolo Y v4: Envelopes de Compra Programada */
+  programmedPurchases?: ProgrammedPurchaseEnvelope[];
 }
 
 export interface WaterfallEvaluationResult {
@@ -1013,6 +1031,7 @@ export interface WaterfallEvaluationResult {
     installments: InstallmentGuardResult;
     structure: StructureGuardResult;
   };
+  cascadeLayers: SixLayerCascadeSummary;
   allowance: AllowanceWaveResult;
   closingLedgers: ClosingLedgersResult;
   totalMonthPool: number;
@@ -1021,6 +1040,8 @@ export interface WaterfallEvaluationResult {
   mandatoryGoalsRemaining: number;
   mandatoryGoalsStatus: MandatoryGoalsStatus;
   allowancesAllocatedTotal: number;
+  billReserveVaultBalance: number;
+  programmedPurchaseLockedBalance: number;
   totalAllocatedOrSpent: number;
   freeCashInAccountNow: number;
   cashOvercommittedAmount: number;
@@ -1101,6 +1122,32 @@ export function evaluateWaterfall(
     surplusRouting: input.surplusRouting,
   });
 
+  const billReserveVaultBalance = roundMoney(
+    input.billReserveVaultBalance !== undefined
+      ? Math.max(0, input.billReserveVaultBalance)
+      : (input.billReserveVault ?? []).reduce(
+          (sum, entry) =>
+            entry && entry.status === 'reserved' && Number.isFinite(entry.amount) && entry.amount > 0
+              ? sum + entry.amount
+              : sum,
+          0
+        )
+  );
+  const programmedPurchaseLockedBalance = roundMoney(
+    input.programmedPurchaseLockedBalance !== undefined
+      ? Math.max(0, input.programmedPurchaseLockedBalance)
+      : (input.programmedPurchases ?? []).reduce(
+          (sum, env) =>
+            env &&
+            (env.status === 'saving' || env.status === 'ready') &&
+            Number.isFinite(env.currentAmount) &&
+            env.currentAmount > 0
+              ? sum + env.currentAmount
+              : sum,
+          0
+        )
+  );
+
   const totalMonthPool = roundMoney(
     liquidity.newNetIncome + liquidity.previousMonthCarryOver
   );
@@ -1129,7 +1176,9 @@ export function evaluateWaterfall(
     mandatoryGoalsAllocated +
       structure.actualStructureTotal +
       allowancesAllocatedTotal +
-      liquidity.taxVaultLockedTotal
+      liquidity.taxVaultLockedTotal +
+      billReserveVaultBalance +
+      programmedPurchaseLockedBalance
   );
   const freeCashInAccountNow = roundMoney(
     Math.max(0, totalMonthPool - totalAllocatedOrSpent)
@@ -1137,6 +1186,123 @@ export function evaluateWaterfall(
   const cashOvercommittedAmount = roundMoney(
     Math.max(0, totalAllocatedOrSpent - totalMonthPool)
   );
+
+  const baseForCascade = Math.max(0, liquidity.newNetIncome);
+  const buildCascadeLayer = (
+    layerNumber: 1 | 2 | 3 | 4 | 5 | 6,
+    key: CascadeLayerKey,
+    label: string,
+    targetRate: number,
+    actualAmount: number,
+    isFixedCeiling = false
+  ): CascadeLayerItem => {
+    const safeActual = Math.max(0, roundMoney(actualAmount));
+    const capAmount = roundMoney(baseForCascade * targetRate);
+    const actualRate = baseForCascade > 0 ? safeActual / baseForCascade : safeActual > 0 ? Infinity : 0;
+    const remainingMargin = roundMoney(capAmount - safeActual);
+    const utilizationPct =
+      capAmount > 0 ? roundMoney((safeActual / capAmount) * 100) : safeActual > 0 ? 100 : 0;
+    let status: 'ok' | 'warning' | 'exceeded' = 'ok';
+    if (safeActual > capAmount + 0.005 || (baseForCascade <= 0 && safeActual > 0)) {
+      status = 'exceeded';
+    } else if (capAmount > 0 && utilizationPct >= 85) {
+      status = 'warning';
+    }
+    return {
+      layerNumber,
+      key,
+      label,
+      targetRate,
+      capAmount,
+      actualAmount: safeActual,
+      actualRate: Number.isFinite(actualRate) ? Number(actualRate.toFixed(6)) : Infinity,
+      remainingMargin,
+      utilizationPct,
+      ...(isFixedCeiling ? { isFixedCeiling: true } : {}),
+      status,
+    };
+  };
+
+  const layerRates = {
+    housing: config.housingCapRate,
+    other_fixed: config.otherFixedCapRate ?? 0.1,
+    installments: 0.2,
+    routine: config.routineCapRate ?? 0.15,
+    allowances: config.allowancesCapRate ?? 0.15,
+    protocol_x: config.mandatoryGoalRate,
+  };
+
+  const layersMap: Record<CascadeLayerKey, CascadeLayerItem> = {
+    housing: buildCascadeLayer(
+      1,
+      'housing',
+      'Camada 1 — Moradia Completa',
+      layerRates.housing,
+      structure.housingTotal
+    ),
+    other_fixed: buildCascadeLayer(
+      2,
+      'other_fixed',
+      'Camada 2 — Demais Fixos & Carreira 1/12',
+      layerRates.other_fixed,
+      structure.essentialFixedTotal + structure.cancelableFixedTotal
+    ),
+    installments: buildCascadeLayer(
+      3,
+      'installments',
+      'Camada 3 — Parcelas Dedicadas (20% Fixo)',
+      layerRates.installments,
+      structure.installmentsTotal,
+      true
+    ),
+    routine: buildCascadeLayer(
+      4,
+      'routine',
+      'Camada 4 — Compra do Mês, Rotina & Crédito 1x',
+      layerRates.routine,
+      structure.groceriesAmount + structure.routineAmount + structure.bufferAmount + billReserveVaultBalance
+    ),
+    allowances: buildCascadeLayer(
+      5,
+      'allowances',
+      'Camada 5 — Mesadas Livres do Casal',
+      layerRates.allowances,
+      allowancesAllocatedTotal
+    ),
+    protocol_x: buildCascadeLayer(
+      6,
+      'protocol_x',
+      'Camada 6 — Protocolo X (Investimentos)',
+      layerRates.protocol_x,
+      mandatoryGoalsAllocated
+    ),
+  };
+
+  const orderedLayers = [
+    layersMap.housing,
+    layersMap.other_fixed,
+    layersMap.installments,
+    layersMap.routine,
+    layersMap.allowances,
+    layersMap.protocol_x,
+  ];
+  const operationalTotalRate = roundMoney(
+    layerRates.housing + layerRates.other_fixed + layerRates.installments + layerRates.routine
+  );
+  const cascadeLayers: SixLayerCascadeSummary = {
+    baseIncome: baseForCascade,
+    layers: layersMap,
+    orderedLayers,
+    operationalTotalRate,
+    operationalActualTotal: roundMoney(
+      layersMap.housing.actualAmount +
+        layersMap.other_fixed.actualAmount +
+        layersMap.installments.actualAmount +
+        layersMap.routine.actualAmount
+    ),
+    operationalCapAmount: roundMoney(baseForCascade * operationalTotalRate),
+    totalAllocatedRate: roundMoney(orderedLayers.reduce((acc, l) => acc + l.targetRate, 0)),
+  };
 
   return {
     config,
@@ -1147,6 +1313,7 @@ export function evaluateWaterfall(
       installments,
       structure,
     },
+    cascadeLayers,
     allowance,
     closingLedgers,
     totalMonthPool,
@@ -1155,6 +1322,8 @@ export function evaluateWaterfall(
     mandatoryGoalsRemaining,
     mandatoryGoalsStatus,
     allowancesAllocatedTotal,
+    billReserveVaultBalance,
+    programmedPurchaseLockedBalance,
     totalAllocatedOrSpent,
     freeCashInAccountNow,
     cashOvercommittedAmount,
@@ -1213,18 +1382,27 @@ export function simulateInstallmentPurchase(
       ? Infinity
       : 0;
 
+  const fixedCapRate = 0.2;
+  const warningThresholdRate = roundMoney(fixedCapRate * 0.85); // 17% (85% do teto fixo de 20%)
+
   let verdict: InstallmentSimulationVerdict = 'approved';
-  let reason = `Parcela cabe dentro da meta de ${(config.installmentCapTarget * 100).toFixed(0)}% da renda de referência 3M.`;
+  let reason = `Parcela cabe dentro do teto único fixo de ${(fixedCapRate * 100).toFixed(
+    0
+  )}% da Renda Base Conservadora.`;
 
   if (
-    projectedInstallmentRatio > config.installmentCapMax + 1e-6 ||
+    projectedInstallmentRatio > fixedCapRate + 1e-6 ||
     (ref <= 0 && projectedInstallmentsTotal > 0)
   ) {
     verdict = 'blocked';
-    reason = `Comprometimento de parcelas atingiria ${(projectedInstallmentRatio * 100).toFixed(1)}%, acima do limite máximo de ${(config.installmentCapMax * 100).toFixed(0)}%.`;
-  } else if (projectedInstallmentRatio > config.installmentCapTarget + 1e-6) {
+    reason = `Comprometimento de parcelas atingiria ${(projectedInstallmentRatio * 100).toFixed(
+      1
+    )}%, acima do teto fixo de ${(fixedCapRate * 100).toFixed(0)}%.`;
+  } else if (projectedInstallmentRatio > warningThresholdRate + 1e-6) {
     verdict = 'caution';
-    reason = `Comprometimento entrará na faixa de atenção (${(projectedInstallmentRatio * 100).toFixed(1)}%, entre ${(config.installmentCapTarget * 100).toFixed(0)}% e ${(config.installmentCapMax * 100).toFixed(0)}%).`;
+    reason = `Comprometimento entrará na faixa de atenção pré-teto (${(
+      projectedInstallmentRatio * 100
+    ).toFixed(1)}%, acima de 85% do teto fixo de 20%).`;
   }
 
   let allowanceReductionPerPartner = roundMoney(monthlyInstallment / 2);

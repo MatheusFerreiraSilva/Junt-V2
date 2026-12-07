@@ -200,6 +200,12 @@ function buildHouseholdWritePayload(
     cycleStartDay: Math.max(1, Math.min(28, Math.trunc(resolved.cycleStartDay))),
     mandatoryGoalRate: resolved.mandatoryGoalRate,
     housingCapRate: resolved.housingCapRate,
+    ...(resolved.otherFixedCapRate !== undefined ? { otherFixedCapRate: resolved.otherFixedCapRate } : {}),
+    ...(resolved.installmentFixedCapRate !== undefined
+      ? { installmentFixedCapRate: resolved.installmentFixedCapRate }
+      : {}),
+    ...(resolved.routineCapRate !== undefined ? { routineCapRate: resolved.routineCapRate } : {}),
+    ...(resolved.allowancesCapRate !== undefined ? { allowancesCapRate: resolved.allowancesCapRate } : {}),
     structureCapRate: resolved.structureCapRate,
     installmentCapMin: resolved.installmentCapMin,
     installmentCapMax: resolved.installmentCapMax,

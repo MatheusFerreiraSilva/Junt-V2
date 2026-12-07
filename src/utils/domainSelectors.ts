@@ -1219,6 +1219,48 @@ export function allocateIncomeByPolicy(
   };
 }
 
+export const SIX_LAYER_CASCADE_POLICY = {
+  housingPct: 30,
+  otherFixedPct: 10,
+  installmentsFixedPct: 20, // Teto único fixo (sem trava legada de 15%)
+  routinePct: 15,
+  allowancesPct: 15,
+  protocolXPct: 10,
+};
+
+export function allocateSixLayerCascadeByIncome(conservativeOrNetIncome: number) {
+  const safeIncome = Math.max(0, conservativeOrNetIncome);
+  const totalCents = Math.round(safeIncome * 100);
+  if (totalCents <= 0) {
+    return {
+      totalCents: 0,
+      housingR$: 0,
+      otherFixedR$: 0,
+      installmentsCapR$: 0,
+      routineR$: 0,
+      allowancesR$: 0,
+      protocolXR$: 0,
+    };
+  }
+  const housingCents = Math.round(totalCents * 0.3);
+  const otherFixedCents = Math.round(totalCents * 0.1);
+  const installmentsCents = Math.round(totalCents * 0.2);
+  const routineCents = Math.round(totalCents * 0.15);
+  const allowancesCents = Math.round(totalCents * 0.15);
+  const protocolXCents =
+    totalCents - housingCents - otherFixedCents - installmentsCents - routineCents - allowancesCents;
+
+  return {
+    totalCents,
+    housingR$: housingCents / 100,
+    otherFixedR$: otherFixedCents / 100,
+    installmentsCapR$: installmentsCents / 100,
+    routineR$: routineCents / 100,
+    allowancesR$: allowancesCents / 100,
+    protocolXR$: protocolXCents / 100,
+  };
+}
+
 /**
  * Upgrades historical or partial BudgetPlanContract to full Contract v2.0 without losing approvals or locks.
  */

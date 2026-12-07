@@ -567,20 +567,20 @@ export function simulateBigPurchase(
     });
   }
 
-  if (projectedInstallmentRatio > config.installmentCapMax + 1e-6) {
+  if (projectedInstallmentRatio > 0.2 + 1e-6) {
     violations.push({
       code: 'INSTALLMENT_CAP_EXCEEDED',
       severity: 'blocking',
-      message: `Parcelas projetadas (${(projectedInstallmentRatio * 100).toFixed(1)}%) ultrapassam o limite máximo de ${(config.installmentCapMax * 100).toFixed(0)}%.`,
-      limit: config.installmentCapMax,
+      message: `Parcelas projetadas (${(projectedInstallmentRatio * 100).toFixed(1)}%) ultrapassam o teto fixo de 20%.`,
+      limit: 0.2,
       projected: projectedInstallmentRatio,
     });
-  } else if (projectedInstallmentRatio > config.installmentCapTarget + 1e-6) {
+  } else if (projectedInstallmentRatio > 0.17 + 1e-6) {
     violations.push({
       code: 'INSTALLMENT_CAUTION_BAND',
       severity: 'warning',
-      message: `Parcelas projetadas (${(projectedInstallmentRatio * 100).toFixed(1)}%) ficam acima do alvo de ${(config.installmentCapTarget * 100).toFixed(0)}%.`,
-      limit: config.installmentCapTarget,
+      message: `Parcelas projetadas (${(projectedInstallmentRatio * 100).toFixed(1)}%) estão acima de 85% do teto fixo de 20%.`,
+      limit: 0.2,
       projected: projectedInstallmentRatio,
     });
   }

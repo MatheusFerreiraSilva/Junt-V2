@@ -17,6 +17,7 @@ import { auth, db } from './firebase';
 import type {
   AllowanceExpense,
   AllowanceWallet,
+  BillReserveVaultEntry,
   BoostTransfer,
   BudgetCycle,
   Goal,
@@ -29,6 +30,7 @@ import type {
   InvestmentAllocationPolicy,
   MedicalCareerCostItem,
   MedicalShiftRecord,
+  ProgrammedPurchaseEnvelope,
   SharedAllowanceExpense,
   SharedRuleProposal,
   SurplusRouting,
@@ -37,7 +39,9 @@ import type {
 } from '../types/finance';
 import { resolveHouseholdConfig, roundMoney } from '../domain/waterfallEngine';
 import {
+  normalizeBillReserveVaultEntryV25,
   normalizeCareerCostItem,
+  normalizeExpenseArchetype,
   normalizeGoalRedemption,
   normalizeGoalV24,
   normalizeHouseholdConfigV24,
@@ -46,7 +50,9 @@ import {
   normalizeInternalPillarTransfer,
   normalizeInvestmentPolicy,
   normalizeMedicalShiftV24,
+  normalizeProgrammedPurchaseEnvelopeV25,
   normalizeRuleProposal,
+  normalizeSplitRatio,
   normalizeTaxGuidePaymentV24,
 } from './v23Persistence';
 
@@ -139,6 +145,12 @@ function serializeHouseholdPayload(
     cycleStartDay: Math.max(1, Math.min(28, Math.trunc(resolved.cycleStartDay))),
     mandatoryGoalRate: resolved.mandatoryGoalRate,
     housingCapRate: resolved.housingCapRate,
+    ...(resolved.otherFixedCapRate !== undefined ? { otherFixedCapRate: resolved.otherFixedCapRate } : {}),
+    ...(resolved.installmentFixedCapRate !== undefined
+      ? { installmentFixedCapRate: resolved.installmentFixedCapRate }
+      : {}),
+    ...(resolved.routineCapRate !== undefined ? { routineCapRate: resolved.routineCapRate } : {}),
+    ...(resolved.allowancesCapRate !== undefined ? { allowancesCapRate: resolved.allowancesCapRate } : {}),
     structureCapRate: resolved.structureCapRate,
     installmentCapMin: resolved.installmentCapMin,
     installmentCapMax: resolved.installmentCapMax,
@@ -237,6 +249,8 @@ export interface HouseholdWorkspaceSnapshotCallbacks {
   onCareerCosts?: (costs: MedicalCareerCostItem[]) => void;
   onRuleProposals?: (proposals: SharedRuleProposal[]) => void;
   onTaxGuidePayments?: (payments: TaxGuidePaymentRecord[]) => void;
+  onBillReserveVault?: (entries: BillReserveVaultEntry[]) => void;
+  onProgrammedPurchases?: (envelopes: ProgrammedPurchaseEnvelope[]) => void;
   onMyAllowanceWallets?: (wallets: Record<string, AllowanceWallet>) => void;
   onMyAllowanceExpenses?: (expenses: AllowanceExpense[]) => void;
   onError?: (error: Error) => void;
@@ -471,6 +485,42 @@ export function subscribeHouseholdWorkspace(
         )
       );
     }
+
+    if (callbacks.onBillReserveVault) {
+      const vaultPath = `households/${householdId}/bill_reserve_vault`;
+      unsubscribers.push(
+        onSnapshot(
+          collection(firestore, vaultPath),
+          (snap) => {
+            const items: BillReserveVaultEntry[] = snap.docs.map((d) =>
+              normalizeBillReserveVaultEntryV25(d.data(), d.id)
+            );
+            items.sort((a, b) =>
+              (b.purchaseDate || b.createdAt || '').localeCompare(a.purchaseDate || a.createdAt || '')
+            );
+            callbacks.onBillReserveVault?.(items);
+          },
+          (err) => reportError(err, OperationType.LIST, vaultPath)
+        )
+      );
+    }
+
+    if (callbacks.onProgrammedPurchases) {
+      const envelopesPath = `households/${householdId}/programmed_purchases`;
+      unsubscribers.push(
+        onSnapshot(
+          collection(firestore, envelopesPath),
+          (snap) => {
+            const items: ProgrammedPurchaseEnvelope[] = snap.docs.map((d) =>
+              normalizeProgrammedPurchaseEnvelopeV25(d.data(), d.id)
+            );
+            items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            callbacks.onProgrammedPurchases?.(items);
+          },
+          (err) => reportError(err, OperationType.LIST, envelopesPath)
+        )
+      );
+    }
   }
 
   // PRIVACIDADE BLINDADA: nunca ler ou assinar /users/{partnerUid}/allowance_*
@@ -631,6 +681,8 @@ export async function persistHouseholdTransactionRemote(
 ): Promise<string> {
   const id = txId || safeDocId('tx', tx.importHash);
   const path = `households/${householdId}/transactions/${id}`;
+  const archetype = normalizeExpenseArchetype(tx.archetype);
+  const splitRatio = normalizeSplitRatio(tx.splitRatio);
   try {
     await setDoc(doc(firestore, path), {
       title: tx.title.slice(0, 200),
@@ -644,6 +696,12 @@ export async function persistHouseholdTransactionRemote(
       ...(tx.purchaseDate !== undefined ? { purchaseDate: tx.purchaseDate } : {}),
       ...(tx.billingCycleId !== undefined ? { billingCycleId: tx.billingCycleId } : {}),
       ...(tx.dueDate !== undefined ? { dueDate: tx.dueDate } : {}),
+      ...(archetype ? { archetype } : {}),
+      ...(typeof tx.isRecurringSubscription === 'boolean'
+        ? { isRecurringSubscription: tx.isRecurringSubscription }
+        : {}),
+      ...(tx.billReserveId !== undefined ? { billReserveId: tx.billReserveId } : {}),
+      ...(splitRatio !== undefined ? { splitRatio } : {}),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -699,6 +757,8 @@ export async function persistInstallmentPlanRemote(
 ): Promise<string> {
   const id = docId || safeDocId('plan', plan.importHash);
   const path = `households/${householdId}/installment_plans/${id}`;
+  const archetype = normalizeExpenseArchetype(plan.archetype);
+  const splitRatio = normalizeSplitRatio(plan.splitRatio);
   try {
     await setDoc(doc(firestore, path), {
       title: plan.title.slice(0, 200),
@@ -712,6 +772,21 @@ export async function persistInstallmentPlanRemote(
       ...(plan.purchaseDate !== undefined ? { purchaseDate: plan.purchaseDate } : {}),
       ...(plan.billingCycleId !== undefined ? { billingCycleId: plan.billingCycleId } : {}),
       ...(plan.dueDate !== undefined ? { dueDate: plan.dueDate } : {}),
+      ...(archetype ? { archetype } : {}),
+      ...(plan.eventDate !== undefined ? { eventDate: plan.eventDate } : {}),
+      ...(typeof plan.isInternationalEvent === 'boolean'
+        ? { isInternationalEvent: plan.isInternationalEvent }
+        : {}),
+      ...(plan.cashPriceForArbitrage !== undefined
+        ? {
+            cashPriceForArbitrage:
+              plan.cashPriceForArbitrage === null ? null : roundMoney(plan.cashPriceForArbitrage),
+          }
+        : {}),
+      ...(typeof plan.isRecurringSubscription === 'boolean'
+        ? { isRecurringSubscription: plan.isRecurringSubscription }
+        : {}),
+      ...(splitRatio !== undefined ? { splitRatio } : {}),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -1029,6 +1104,8 @@ export async function clearHouseholdFinancialDataRemote(
     `households/${householdId}/career_costs`,
     `households/${householdId}/rule_proposals`,
     `households/${householdId}/tax_guide_payments`,
+    `households/${householdId}/bill_reserve_vault`,
+    `households/${householdId}/programmed_purchases`,
   ];
 
   if (uid) {
@@ -1321,6 +1398,8 @@ export async function persistHouseholdTriageBatch(
   for (const tx of params.transactions ?? []) {
     const id = safeDocId('tx', tx.importHash);
     const path = `households/${householdId}/transactions/${id}`;
+    const archetype = normalizeExpenseArchetype(tx.archetype);
+    const splitRatio = normalizeSplitRatio(tx.splitRatio);
     batch.set(doc(firestore, path), {
       title: tx.title.slice(0, 200),
       bucket: tx.bucket,
@@ -1333,6 +1412,12 @@ export async function persistHouseholdTriageBatch(
       ...(tx.purchaseDate !== undefined ? { purchaseDate: tx.purchaseDate } : {}),
       ...(tx.billingCycleId !== undefined ? { billingCycleId: tx.billingCycleId } : {}),
       ...(tx.dueDate !== undefined ? { dueDate: tx.dueDate } : {}),
+      ...(archetype ? { archetype } : {}),
+      ...(typeof tx.isRecurringSubscription === 'boolean'
+        ? { isRecurringSubscription: tx.isRecurringSubscription }
+        : {}),
+      ...(tx.billReserveId !== undefined ? { billReserveId: tx.billReserveId } : {}),
+      ...(splitRatio !== undefined ? { splitRatio } : {}),
     });
     paths.push(path);
   }
@@ -1340,6 +1425,8 @@ export async function persistHouseholdTriageBatch(
   for (const plan of params.installmentPlans ?? []) {
     const id = safeDocId('plan', plan.importHash);
     const path = `households/${householdId}/installment_plans/${id}`;
+    const archetype = normalizeExpenseArchetype(plan.archetype);
+    const splitRatio = normalizeSplitRatio(plan.splitRatio);
     batch.set(doc(firestore, path), {
       title: plan.title.slice(0, 200),
       installmentAmount: roundMoney(plan.installmentAmount),
@@ -1352,6 +1439,21 @@ export async function persistHouseholdTriageBatch(
       ...(plan.purchaseDate !== undefined ? { purchaseDate: plan.purchaseDate } : {}),
       ...(plan.billingCycleId !== undefined ? { billingCycleId: plan.billingCycleId } : {}),
       ...(plan.dueDate !== undefined ? { dueDate: plan.dueDate } : {}),
+      ...(archetype ? { archetype } : {}),
+      ...(plan.eventDate !== undefined ? { eventDate: plan.eventDate } : {}),
+      ...(typeof plan.isInternationalEvent === 'boolean'
+        ? { isInternationalEvent: plan.isInternationalEvent }
+        : {}),
+      ...(plan.cashPriceForArbitrage !== undefined
+        ? {
+            cashPriceForArbitrage:
+              plan.cashPriceForArbitrage === null ? null : roundMoney(plan.cashPriceForArbitrage),
+          }
+        : {}),
+      ...(typeof plan.isRecurringSubscription === 'boolean'
+        ? { isRecurringSubscription: plan.isRecurringSubscription }
+        : {}),
+      ...(splitRatio !== undefined ? { splitRatio } : {}),
     });
     paths.push(path);
   }
@@ -1862,4 +1964,121 @@ export async function persistTaxGuidePaymentRemote(
   return id;
 }
 
+// =============================================================================
+// CRUD v2.5 (PROTOCOLO Y v4): COFRE DE FATURA & ENVELOPES DE COMPRA PROGRAMADA
+// =============================================================================
 
+export function serializeBillReserveVaultPayload(
+  entry: Omit<BillReserveVaultEntry, 'id'>
+): Record<string, unknown> {
+  const normalized = normalizeBillReserveVaultEntryV25(entry);
+  return {
+    cardId: normalized.cardId,
+    ...(normalized.expenseId !== undefined ? { expenseId: normalized.expenseId } : {}),
+    title: normalized.title,
+    amount: roundMoney(Math.max(0.01, normalized.amount || 0.01)),
+    purchaseDate: normalized.purchaseDate,
+    closingMonth: normalized.closingMonth,
+    dueDate: normalized.dueDate,
+    status: normalized.status,
+    ...(normalized.settledAt !== undefined ? { settledAt: normalized.settledAt } : {}),
+    ...(normalized.paidByUid !== undefined ? { paidByUid: normalized.paidByUid } : {}),
+    ...(normalized.createdAt !== undefined ? { createdAt: normalized.createdAt } : {}),
+  };
+}
+
+export async function persistBillReserveVaultEntryRemote(
+  firestore: Firestore,
+  householdId: string,
+  entry: Omit<BillReserveVaultEntry, 'id'>,
+  entryId?: string
+): Promise<string> {
+  const id = entryId || safeDocId('billres');
+  const path = `households/${householdId}/bill_reserve_vault/${id}`;
+  try {
+    await setDoc(doc(firestore, path), serializeBillReserveVaultPayload(entry));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+  return id;
+}
+
+export async function settleBillReserveVaultEntryRemote(
+  firestore: Firestore,
+  householdId: string,
+  entryId: string,
+  settledAt: string = new Date().toISOString()
+): Promise<void> {
+  const path = `households/${householdId}/bill_reserve_vault/${entryId}`;
+  try {
+    await updateDoc(doc(firestore, path), {
+      status: 'settled',
+      settledAt: settledAt.slice(0, 64),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteBillReserveVaultEntryRemote(
+  firestore: Firestore,
+  householdId: string,
+  entryId: string
+): Promise<void> {
+  const path = `households/${householdId}/bill_reserve_vault/${entryId}`;
+  try {
+    await deleteDoc(doc(firestore, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function serializeProgrammedPurchasePayload(
+  envelope: Omit<ProgrammedPurchaseEnvelope, 'id'>
+): Record<string, unknown> {
+  const normalized = normalizeProgrammedPurchaseEnvelopeV25(envelope);
+  return {
+    title: normalized.title,
+    targetAmount: roundMoney(Math.max(0.01, normalized.targetAmount)),
+    currentAmount: roundMoney(Math.max(0, normalized.currentAmount)),
+    ...(normalized.targetDate !== undefined ? { targetDate: normalized.targetDate } : {}),
+    ...(normalized.targetMonths !== undefined ? { targetMonths: normalized.targetMonths } : {}),
+    monthlyRequiredContribution: roundMoney(Math.max(0, normalized.monthlyRequiredContribution)),
+    ...(normalized.cashDiscountPct !== undefined
+      ? { cashDiscountPct: normalized.cashDiscountPct }
+      : {}),
+    category: normalized.category,
+    status: normalized.status,
+    ...(normalized.goalId !== undefined ? { goalId: normalized.goalId } : {}),
+    createdAt: normalized.createdAt,
+  };
+}
+
+export async function persistProgrammedPurchaseEnvelopeRemote(
+  firestore: Firestore,
+  householdId: string,
+  envelope: Omit<ProgrammedPurchaseEnvelope, 'id'>,
+  envelopeId?: string
+): Promise<string> {
+  const id = envelopeId || safeDocId('progenv');
+  const path = `households/${householdId}/programmed_purchases/${id}`;
+  try {
+    await setDoc(doc(firestore, path), serializeProgrammedPurchasePayload(envelope));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+  return id;
+}
+
+export async function deleteProgrammedPurchaseEnvelopeRemote(
+  firestore: Firestore,
+  householdId: string,
+  envelopeId: string
+): Promise<void> {
+  const path = `households/${householdId}/programmed_purchases/${envelopeId}`;
+  try {
+    await deleteDoc(doc(firestore, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

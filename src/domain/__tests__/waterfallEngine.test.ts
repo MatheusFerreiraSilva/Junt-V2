@@ -312,20 +312,20 @@ describe('waterfallEngine (Protocolos B.1 a B.4)', () => {
     expect(res.mandatoryGoalBreakdown[1].amount).toBe(450);
   });
 
-  it('Simulador "Posso Parcelar?": aprovação (<= 15%), cautela (15%-20%) e bloqueio (> 20%)', () => {
+  it('Simulador "Posso Parcelar?" (Protocolo Y v4): teto único fixo de 20% (aprovado <= 17%, cautela > 17%–20%, bloqueado > 20%)', () => {
     const approved = simulateInstallmentPurchase({
-      purchaseAmount: 3000,
-      installmentsCount: 6, // R$ 500/mês
-      currentInstallmentsTotal: 2000, // total 2500 / 20000 = 12,5%
+      purchaseAmount: 4800,
+      installmentsCount: 6, // R$ 800/mês
+      currentInstallmentsTotal: 2400, // total 3200 / 20000 = 16% (antes era cautela na trava 15%, agora aprovado no teto 20%)
       referenceIncome3M: 20000,
       startCycleId: '2026_11',
       currentNewNetIncome: 20000,
-      currentActualStructureTotal: 11000, // pool=7000 -> 3500 > teto 3200 (amortecido pelo excesso)
+      currentActualStructureTotal: 10000,
       householdConfig: { allowanceFloor: 600, allowanceCap: 3200 },
     });
 
-    expect(approved.monthlyInstallment).toBe(500);
-    expect(approved.projectedInstallmentRatio).toBeCloseTo(0.125, 4);
+    expect(approved.monthlyInstallment).toBe(800);
+    expect(approved.projectedInstallmentRatio).toBeCloseTo(0.16, 4);
     expect(approved.verdict).toBe('approved');
     expect(approved.payoffCycleId).toBe('2027_04');
     expect(approved.allowanceReductionPerPartner).toBe(0);
@@ -347,7 +347,7 @@ describe('waterfallEngine (Protocolos B.1 a B.4)', () => {
 
     const caution = simulateInstallmentPurchase({
       purchaseAmount: 6000,
-      installmentsCount: 4, // R$ 1.500/mês -> total 3500 / 20000 = 17,5%
+      installmentsCount: 4, // R$ 1.500/mês -> total 3500 / 20000 = 17,5% (> 85% de 20%)
       currentInstallmentsTotal: 2000,
       referenceIncome3M: 20000,
       startCycleId: '2026_11',
@@ -358,7 +358,7 @@ describe('waterfallEngine (Protocolos B.1 a B.4)', () => {
 
     const blocked = simulateInstallmentPurchase({
       purchaseAmount: 12000,
-      installmentsCount: 4, // R$ 3.000/mês -> total 5000 / 20000 = 25%
+      installmentsCount: 4, // R$ 3.000/mês -> total 5000 / 20000 = 25% (> 20%)
       currentInstallmentsTotal: 2000,
       referenceIncome3M: 20000,
       startCycleId: '2026_11',
@@ -558,4 +558,69 @@ describe('waterfallEngine (Protocolos B.1 a B.4)', () => {
     expect(zeroCash.guards.installments.status).toBe('ok');
     expect(zeroCash.guards.structure.status).toBe('ok');
   });
+
+  it('Etapa 14 (Protocolo Y v4) — Cascata de 6 Camadas (30/10/20/15/15/10), Cofre de Fatura e Envelopes Pote 2A', () => {
+    const res = evaluateWaterfall({
+      householdConfig: { allowanceFloor: 600, allowanceCap: 1500, mandatoryGoalRate: 0.1 },
+      liquidity: { settledIncomesTotal: 10000, previousMonthCarryOver: 0 },
+      housingTotal: 2500,
+      essentialFixedTotal: 700,
+      cancelableFixedTotal: 200,
+      installmentsTotal: 1600, // 16% -> approved dentro do teto único de 20%
+      groceriesAmount: 600,
+      routineAmount: 300,
+      bufferAmount: 100,
+      executedGoalContributionsTotal: 1000,
+      wave: 2,
+      billReserveVault: [
+        {
+          id: 'res-open',
+          cardId: 'card-1',
+          title: 'Compra 1x Ativa',
+          amount: 150,
+          purchaseDate: '2026-12-07',
+          closingMonth: '2026-12',
+          dueDate: '2027-01-05',
+          status: 'reserved',
+        },
+        {
+          id: 'res-done',
+          cardId: 'card-1',
+          title: 'Compra 1x Liquidada',
+          amount: 400,
+          purchaseDate: '2026-11-10',
+          closingMonth: '2026-11',
+          dueDate: '2026-12-05',
+          status: 'settled',
+        },
+      ],
+      programmedPurchases: [
+        {
+          id: 'env-1',
+          title: 'Geladeira Inox',
+          targetAmount: 3600,
+          currentAmount: 300,
+          monthlyRequiredContribution: 900,
+          category: 'casa',
+          status: 'saving',
+          createdAt: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(res.cascadeLayers.operationalTotalRate).toBe(0.75);
+    expect(res.cascadeLayers.totalAllocatedRate).toBe(1);
+    expect(res.cascadeLayers.orderedLayers).toHaveLength(6);
+    expect(res.cascadeLayers.layers.installments.isFixedCeiling).toBe(true);
+    expect(res.cascadeLayers.layers.installments.targetRate).toBe(0.2);
+    expect(res.guards.installments.status).toBe('ok');
+
+    // Apenas 'reserved' (150) + 'saving' (300) reduzem freeCashInAccountNow; 'settled' (400) = 0
+    expect(res.billReserveVaultBalance).toBe(150);
+    expect(res.programmedPurchaseLockedBalance).toBe(300);
+    // Metas 1000 + Estrutura 6000 + Mesadas 3000 + Cofre Fatura 150 + Envelopes 300 = 10450 -> sobrecomprometido 450
+    expect(res.totalAllocatedOrSpent).toBe(10450);
+    expect(res.cashOvercommittedAmount).toBe(450);
+  });
 });
+

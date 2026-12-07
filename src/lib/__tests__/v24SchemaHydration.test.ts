@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../firebase', () => ({ db: {}, auth: {} }));
 
 import {
+  normalizeBillReserveVaultEntryV25,
   normalizeCareerCostItem,
   normalizeCreditCardConfig,
   normalizeHouseholdConfigV24,
@@ -10,6 +11,7 @@ import {
   normalizeInstallmentPlanV24,
   normalizeMedicalShiftV24,
   normalizePartnerCareerProfile,
+  normalizeProgrammedPurchaseEnvelopeV25,
   normalizeRuleProposal,
 } from '../v23Persistence';
 import { ENTITY_FIELDS } from '../entitySync';
@@ -42,6 +44,10 @@ describe('Schema v2.4 backward-compatible hydration & defaults (D.1–D.6)', () 
     expect(hydrated.hospitals).toBeUndefined();
     expect(hydrated.partnerCareerProfiles).toBeUndefined();
     expect(hydrated.equalizationTransfers).toBeUndefined();
+    // Protocolo Y v4 consolida o teto fixo de parcelas em 20% (mesmo para documentos com 0.15 legado)
+    expect(hydrated.installmentFixedCapRate).toBe(0.2);
+    expect(hydrated.installmentCapTarget).toBe(0.2);
+    expect(hydrated.installmentCapMax).toBe(0.2);
   });
 
   it('hydrates full v2.4 HouseholdConfig normalizing creditCards, hospitals, career profiles, and equalizationTransfers', () => {
@@ -166,11 +172,17 @@ describe('Schema v2.4 backward-compatible hydration & defaults (D.1–D.6)', () 
         purchaseDate: '2026-11-04',
         billingCycleId: '2026_12',
         dueDate: '2026-12-10',
+        archetype: 'ephemeral_routine',
+        billReserveId: 'res-1',
+        splitRatio: { partner1Pct: 60, partner2Pct: 40 },
       },
       'tx-1'
     );
     expect(tx.cardId).toBe('card-1');
     expect(tx.billingCycleId).toBe('2026_12');
+    expect(tx.archetype).toBe('ephemeral_routine');
+    expect(tx.billReserveId).toBe('res-1');
+    expect(tx.splitRatio).toEqual({ partner1Pct: 60, partner2Pct: 40 });
 
     const plan = normalizeInstallmentPlanV24(
       {
@@ -181,10 +193,18 @@ describe('Schema v2.4 backward-compatible hydration & defaults (D.1–D.6)', () 
         startCycleId: '2026_12',
         endCycleId: '2027_09',
         cardId: 'card-1',
+        archetype: 'dated_event',
+        eventDate: '2027-04-15',
+        isInternationalEvent: true,
+        cashPriceForArbitrage: 4400,
       },
       'plan-1'
     );
     expect(plan.cardId).toBe('card-1');
+    expect(plan.archetype).toBe('dated_event');
+    expect(plan.eventDate).toBe('2027-04-15');
+    expect(plan.isInternationalEvent).toBe(true);
+    expect(plan.cashPriceForArbitrage).toBe(4400);
 
     const annualCost = normalizeCareerCostItem(
       {
@@ -219,6 +239,43 @@ describe('Schema v2.4 backward-compatible hydration & defaults (D.1–D.6)', () 
     const career = normalizePartnerCareerProfile('uid-b', { stage: 'invalid_stage' });
     expect(career.uid).toBe('uid-b');
     expect(career.stage).toBe('graduacao');
+  });
+
+  it('normalizes Schema v2.5 BillReserveVaultEntry and ProgrammedPurchaseEnvelope safely', () => {
+    const reserve = normalizeBillReserveVaultEntryV25(
+      {
+        cardId: 'card-1',
+        title: 'Supermercado 1x',
+        amount: 150,
+        purchaseDate: '2026-12-07',
+        closingMonth: '2026-12',
+        dueDate: '2027-01-05',
+        status: 'reserved',
+      },
+      'res-1'
+    );
+    expect(reserve.id).toBe('res-1');
+    expect(reserve.amount).toBe(150);
+    expect(reserve.status).toBe('reserved');
+
+    const envelope = normalizeProgrammedPurchaseEnvelopeV25(
+      {
+        title: 'Notebook Pro',
+        targetAmount: 6000,
+        currentAmount: 1500,
+        targetMonths: 4,
+        monthlyRequiredContribution: 1500,
+        cashDiscountPct: 0.1,
+        category: 'carreira_medica',
+        status: 'saving',
+        createdAt: '2026-12-07T10:00:00.000Z',
+      },
+      'env-1'
+    );
+    expect(envelope.id).toBe('env-1');
+    expect(envelope.targetAmount).toBe(6000);
+    expect(envelope.currentAmount).toBe(1500);
+    expect(envelope.status).toBe('saving');
   });
 
   it('registers v2.4 sync entities and header keys without exposing private appearance keys', () => {
