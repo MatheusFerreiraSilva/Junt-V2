@@ -609,7 +609,8 @@ export interface Goal {
 export type GoalContributionSource =
   | 'mandatory_10_percent'
   | 'cycle_surplus'
-  | 'partner_allowance_sweep';
+  | 'partner_allowance_sweep'
+  | 'programmed_purchase_free_cash';
 
 export interface GoalContribution {
   id?: string;
@@ -617,6 +618,7 @@ export interface GoalContribution {
   amount: number;
   source: GoalContributionSource;
   contributorUid?: string | null;
+  programmedPurchaseId?: string | null;
   date: string;
   cycleId: string;
   note?: string | null;

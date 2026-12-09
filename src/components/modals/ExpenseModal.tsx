@@ -84,8 +84,11 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   const [sharedCategory, setSharedCategory] = useState('lazer_casal');
   const [isInstallment, setIsInstallment] = useState(false);
   const [installmentsCount, setInstallmentsCount] = useState(3);
+  const [paymentMethod, setPaymentMethod] = useState<'pix' | 'credit'>('pix');
+  const [selectedCardId, setSelectedCardId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const creditCards = householdConfig.creditCards || [];
 
   // Hydrate draft or expenseToEdit when opened
   useEffect(() => {
@@ -141,6 +144,12 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               ? parsed.installmentsCount
               : 3
           );
+          setPaymentMethod(parsed.paymentMethod === 'credit' ? 'credit' : 'pix');
+          setSelectedCardId(
+            typeof parsed.selectedCardId === 'string' && parsed.selectedCardId
+              ? parsed.selectedCardId
+              : householdConfig.creditCards?.[0]?.id || ''
+          );
           return;
         }
       }
@@ -155,7 +164,9 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
     setBucket(initialBucket);
     setIsInstallment(false);
     setInstallmentsCount(3);
-  }, [isOpen, expenseToEdit, draftKey, defaultToday, defaultDivided, initialBucket]);
+    setPaymentMethod('pix');
+    setSelectedCardId(householdConfig.creditCards?.[0]?.id || '');
+  }, [isOpen, expenseToEdit, draftKey, defaultToday, defaultDivided, initialBucket, householdConfig.creditCards]);
 
   // Persist draft live for new entries
   useEffect(() => {
@@ -171,6 +182,8 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
           bucket,
           isInstallment,
           installmentsCount,
+          paymentMethod,
+          selectedCardId,
         })
       );
     } catch {
@@ -187,6 +200,8 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
     bucket,
     isInstallment,
     installmentsCount,
+    paymentMethod,
+    selectedCardId,
   ]);
 
   const parsedAmount = useMemo(() => {
@@ -262,6 +277,16 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
           bucket: destination === 'house_routine' ? bucket : undefined,
           sharedCategory: destination === 'shared_allowance' ? sharedCategory : undefined,
           installmentsCount: supportsInstallment && isInstallment ? installmentsCount : 1,
+          ...(destination === 'house_routine' && !isInstallment
+            ? {
+                paymentMethod,
+                ...(paymentMethod === 'credit' && (selectedCardId || creditCards[0]?.id)
+                  ? { cardId: selectedCardId || creditCards[0]?.id }
+                  : {}),
+              }
+            : destination === 'house_routine' && isInstallment && (selectedCardId || creditCards[0]?.id)
+            ? { cardId: selectedCardId || creditCards[0]?.id }
+            : {}),
         });
       }
 
@@ -489,6 +514,71 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               <p className="text-[11px] text-[#9CA3AF]">
                 {TRANSACTION_BUCKET_META[bucket].description}
               </p>
+
+              {!expenseToEdit && !isInstallment && (
+                <div className="pt-2 border-t border-[#383D47] space-y-2">
+                  <span className="block text-xs font-semibold text-[#9CA3AF]">
+                    Forma de Pagamento
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={paymentMethod === 'pix'}
+                      onClick={() => setPaymentMethod('pix')}
+                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                        paymentMethod === 'pix'
+                          ? 'bg-[var(--accent-primary)] text-[#1E2024] border-[var(--accent-primary)]'
+                          : 'bg-[#2F333A] border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7]'
+                      }`}
+                    >
+                      Pix / Débito
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={paymentMethod === 'credit'}
+                      onClick={() => setPaymentMethod('credit')}
+                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                        paymentMethod === 'credit'
+                          ? 'bg-[var(--accent-secondary)] text-[#F4F5F7] border-[var(--accent-secondary)]'
+                          : 'bg-[#2F333A] border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7]'
+                      }`}
+                    >
+                      Crédito 1x (Reserva Fatura)
+                    </button>
+                  </div>
+
+                  {paymentMethod === 'credit' && (
+                    <div className="space-y-1.5">
+                      {creditCards.length > 0 && (
+                        <div>
+                          <label
+                            htmlFor="expense-card-select"
+                            className="block text-[11px] font-semibold text-[#9CA3AF] mb-1"
+                          >
+                            Cartão da Reserva
+                          </label>
+                          <select
+                            id="expense-card-select"
+                            value={selectedCardId || creditCards[0]?.id || ''}
+                            onChange={(e) => setSelectedCardId(e.target.value)}
+                            className="w-full min-h-[40px] px-3 rounded-xl border border-[#383D47] bg-[#2F333A] text-xs font-medium text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-primary)]"
+                          >
+                            {creditCards.map((card) => (
+                              <option key={card.id} value={card.id}>
+                                {card.name}
+                                {card.last4 ? ` •••• ${card.last4}` : ''} (fecha dia {card.closingDay}, vence dia {card.dueDay})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      <p className="text-[11px] text-[#9CA3AF]">
+                        Carimba automaticamente o valor no Cofre da Fatura até o fechamento/pagamento sem duplicar no orçamento.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -608,6 +698,30 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                       ))}
                     </select>
                   </div>
+
+                  {destination === 'house_routine' && creditCards.length > 0 && (
+                    <div className="flex items-center justify-between gap-3">
+                      <label
+                        htmlFor="expense-installment-card-select"
+                        className="text-xs font-semibold text-[#9CA3AF]"
+                      >
+                        Cartão
+                      </label>
+                      <select
+                        id="expense-installment-card-select"
+                        value={selectedCardId || creditCards[0]?.id || ''}
+                        onChange={(e) => setSelectedCardId(e.target.value)}
+                        className="max-w-[65%] min-h-[40px] px-3 rounded-xl border border-[#383D47] bg-[#26292E] text-xs font-medium text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-primary)]"
+                      >
+                        {creditCards.map((card) => (
+                          <option key={card.id} value={card.id}>
+                            {card.name}
+                            {card.last4 ? ` •••• ${card.last4}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   {installmentPreview && (
                     <div

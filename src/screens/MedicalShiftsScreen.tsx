@@ -36,6 +36,7 @@ import {
   getShiftBalance,
   getCycleIdFromDate,
   calculateHospitalReliabilityMetrics,
+  buildTaxReserveSummary,
 } from '../utils/shiftsEngine';
 import { formatCurrency, formatMonthYear, getNextMonth, getPreviousMonth } from '../utils/formatters';
 import { MedicalShiftModal } from '../components/modals/MedicalShiftModal';
@@ -149,12 +150,15 @@ export const MedicalShiftsScreen: React.FC = () => {
   const todayStr = shiftCivilToday();
   const cycleStartDay = householdConfig.cycleStartDay || 1;
 
+  const effectivePartnerFilter: 'both' | 'partner1' | 'partner2' =
+    viewLens === 'individual' ? myPartnerRole : partnerFilter;
+
   // Filtered shifts by partner
   const partnerShifts = useMemo(() => {
     const list = medicalShifts || [];
-    if (partnerFilter === 'both') return list;
-    return list.filter((s) => s.partner === partnerFilter);
-  }, [medicalShifts, partnerFilter]);
+    if (effectivePartnerFilter === 'both') return list;
+    return list.filter((s) => s.partner === effectivePartnerFilter);
+  }, [medicalShifts, effectivePartnerFilter]);
 
   // Enrich legacy shifts with live v23MedicalShifts lifecycle state & 2026 net amounts
   const enrichedPartnerShifts = useMemo<EnrichedShift[]>(() => {
@@ -304,11 +308,11 @@ export const MedicalShiftsScreen: React.FC = () => {
   // Proportional share of couple fixed expenses
   const coupleIncome = (state.profile?.partner1Income || 0) + (state.profile?.partner2Income || 0);
   const partnerShareRatio =
-    partnerFilter === 'partner1'
+    effectivePartnerFilter === 'partner1'
       ? coupleIncome > 0
         ? (state.profile?.partner1Income || 0) / coupleIncome
         : 0.5
-      : partnerFilter === 'partner2'
+      : effectivePartnerFilter === 'partner2'
         ? coupleIncome > 0
           ? (state.profile?.partner2Income || 0) / coupleIncome
           : 0.5
@@ -318,15 +322,15 @@ export const MedicalShiftsScreen: React.FC = () => {
     (monthlyFixedExpensesAvg + (totalActiveInstallmentsAmountMonth || 0)) * partnerShareRatio
   );
   const averageMonthlyIncome =
-    partnerFilter === 'partner1'
+    effectivePartnerFilter === 'partner1'
       ? state.profile.partner1Income
-      : partnerFilter === 'partner2'
+      : effectivePartnerFilter === 'partner2'
         ? state.profile.partner2Income
         : state.profile.partner1Income + state.profile.partner2Income;
   const includedCareers =
-    partnerFilter === 'partner1'
+    effectivePartnerFilter === 'partner1'
       ? [state.profile.partner1Career]
-      : partnerFilter === 'partner2'
+      : effectivePartnerFilter === 'partner2'
         ? [state.profile.partner2Career]
         : [state.profile.partner1Career, state.profile.partner2Career];
   const canPlanShifts = includedCareers.every(
@@ -361,7 +365,7 @@ export const MedicalShiftsScreen: React.FC = () => {
       6,
       state.shiftIncomeAllocations || [],
       {
-        partnerFilter,
+        partnerFilter: effectivePartnerFilter,
         partner1Career: state.profile?.partner1Career,
         partner2Career: state.profile?.partner2Career,
       }
@@ -373,7 +377,7 @@ export const MedicalShiftsScreen: React.FC = () => {
     averageMonthlyIncome,
     selectedMonth,
     state.shiftIncomeAllocations,
-    partnerFilter,
+    effectivePartnerFilter,
     state.profile?.partner1Career,
     state.profile?.partner2Career,
   ]);
@@ -405,31 +409,50 @@ export const MedicalShiftsScreen: React.FC = () => {
       .sort((a, b) => new Date(b.legacy.dateWorked).getTime() - new Date(a.legacy.dateWorked).getTime());
   }, [monthScopedShifts, selectedHospitalKey, statusFilter]);
 
-  const scopedHospitalReliabilityMap = useMemo(() => {
-    if (partnerFilter === 'both') return hospitalReliabilityMap;
-    const partnerIds = new Set(partnerShifts.map((s) => s.id));
-    const partnerUid =
-      partnerFilter === 'partner2'
-        ? coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2'
-        : coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
-    const filteredRecords = (v23MedicalShifts || []).filter(
-      (rec) =>
-        (rec.id && partnerIds.has(rec.id)) ||
-        rec.doctorUid === partnerFilter ||
-        rec.doctorUid === partnerUid
-    );
-    return calculateHospitalReliabilityMetrics(filteredRecords, householdConfig.hospitals);
+  const scopedPartnerUid = useMemo(() => {
+    if (effectivePartnerFilter === 'both') return null;
+    return effectivePartnerFilter === 'partner2'
+      ? coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2'
+      : coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'local-user';
   }, [
-    partnerFilter,
-    hospitalReliabilityMap,
-    partnerShifts,
+    effectivePartnerFilter,
     coupleAccount?.partner1Uid,
     coupleAccount?.partner2Uid,
     householdConfig.memberUids,
-    householdConfig.hospitals,
     currentUser?.uid,
-    v23MedicalShifts,
   ]);
+
+  const scopedV23Shifts = useMemo(() => {
+    if (effectivePartnerFilter === 'both') return v23MedicalShifts || [];
+    const partnerIds = new Set(partnerShifts.map((s) => s.id));
+    return (v23MedicalShifts || []).filter(
+      (rec) =>
+        (rec.id && partnerIds.has(rec.id)) ||
+        rec.doctorUid === effectivePartnerFilter ||
+        (scopedPartnerUid ? rec.doctorUid === scopedPartnerUid : false)
+    );
+  }, [effectivePartnerFilter, v23MedicalShifts, partnerShifts, scopedPartnerUid]);
+
+  const scopedTaxGuidePayments = useMemo(() => {
+    if (effectivePartnerFilter === 'both') return taxGuidePayments;
+    return taxGuidePayments.filter((p) => {
+      if (!p.paidByUid) return effectivePartnerFilter === 'partner1';
+      if (p.paidByUid === 'local-user') return effectivePartnerFilter === 'partner1';
+      return (
+        p.paidByUid === scopedPartnerUid || p.paidByUid === effectivePartnerFilter
+      );
+    });
+  }, [effectivePartnerFilter, taxGuidePayments, scopedPartnerUid]);
+
+  const scopedTaxReserveSummary = useMemo(() => {
+    if (effectivePartnerFilter === 'both') return taxReserveSummary;
+    return buildTaxReserveSummary(scopedV23Shifts, scopedTaxGuidePayments);
+  }, [effectivePartnerFilter, taxReserveSummary, scopedV23Shifts, scopedTaxGuidePayments]);
+
+  const scopedHospitalReliabilityMap = useMemo(() => {
+    if (effectivePartnerFilter === 'both') return hospitalReliabilityMap;
+    return calculateHospitalReliabilityMetrics(scopedV23Shifts, householdConfig.hospitals);
+  }, [effectivePartnerFilter, hospitalReliabilityMap, scopedV23Shifts, householdConfig.hospitals]);
 
   const selectedHospitalName = selectedHospitalKey
     ? scopedHospitalReliabilityMap[selectedHospitalKey]?.hospitalName || selectedHospitalKey
@@ -542,9 +565,14 @@ export const MedicalShiftsScreen: React.FC = () => {
         <div className="flex flex-wrap items-center gap-1.5 bg-[#1E2024] border border-[#383D47] p-1 rounded-xl">
           <button
             type="button"
-            onClick={() => setPartnerFilter('both')}
-            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              partnerFilter === 'both'
+            disabled={viewLens === 'individual'}
+            onClick={() => {
+              if (viewLens !== 'individual') setPartnerFilter('both');
+            }}
+            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+              viewLens === 'individual' ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+            } ${
+              effectivePartnerFilter === 'both'
                 ? 'bg-[#2F333A] text-[#F4F5F7] border border-[#4A515E]'
                 : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
             }`}
@@ -553,9 +581,18 @@ export const MedicalShiftsScreen: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setPartnerFilter('partner1')}
-            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              partnerFilter === 'partner1'
+            disabled={viewLens === 'individual' && myPartnerRole !== 'partner1'}
+            onClick={() => {
+              if (viewLens !== 'individual' || myPartnerRole === 'partner1') {
+                setPartnerFilter('partner1');
+              }
+            }}
+            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              viewLens === 'individual' && myPartnerRole !== 'partner1'
+                ? 'opacity-40 cursor-not-allowed'
+                : 'cursor-pointer'
+            } ${
+              effectivePartnerFilter === 'partner1'
                 ? 'bg-[#56F09A] text-[#1E2024]'
                 : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
             }`}
@@ -565,9 +602,18 @@ export const MedicalShiftsScreen: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setPartnerFilter('partner2')}
-            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              partnerFilter === 'partner2'
+            disabled={viewLens === 'individual' && myPartnerRole !== 'partner2'}
+            onClick={() => {
+              if (viewLens !== 'individual' || myPartnerRole === 'partner2') {
+                setPartnerFilter('partner2');
+              }
+            }}
+            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              viewLens === 'individual' && myPartnerRole !== 'partner2'
+                ? 'opacity-40 cursor-not-allowed'
+                : 'cursor-pointer'
+            } ${
+              effectivePartnerFilter === 'partner2'
                 ? 'bg-[#7182E3] text-[#1E2024]'
                 : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
             }`}
@@ -693,8 +739,8 @@ export const MedicalShiftsScreen: React.FC = () => {
 
       {/* Layer 2: Cofre da Receita */}
       <TaxReserveVaultCard
-        taxReserveSummary={taxReserveSummary}
-        taxGuidePayments={taxGuidePayments}
+        taxReserveSummary={scopedTaxReserveSummary}
+        taxGuidePayments={scopedTaxGuidePayments}
         activeCycleId={activeCycleId}
         onSettleTaxGuide={settleTaxGuide}
       />
@@ -1210,7 +1256,14 @@ export const MedicalShiftsScreen: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteMedicalShift(shift.id)}
+                        onClick={() => {
+                          if (allocatedCents > 0 || Boolean(shift.linkedIncomeId)) {
+                            setActionError(
+                              'Este plantão possui recebimento conciliado. Clique em "Desfazer baixa" antes de excluí-lo.'
+                            );
+                          }
+                          deleteMedicalShift(shift.id);
+                        }}
                         aria-label="Excluir plantão"
                         className="min-w-[36px] min-h-[36px] p-1.5 rounded-lg hover:bg-rose-500/15 text-[#9CA3AF] hover:text-rose-400 flex items-center justify-center cursor-pointer"
                         title="Excluir plantão"

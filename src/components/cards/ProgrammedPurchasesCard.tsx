@@ -102,11 +102,10 @@ export const ProgrammedPurchasesCard: React.FC<ProgrammedPurchasesCardProps> = (
     [purchasedEnvelopes]
   );
 
-  const displayLockedBalance = useMemo(() => {
-    if (viewLens !== 'individual') return roundMoney(programmedPurchaseLockedBalance);
-    const ratio = goals.some((g) => g.pillar === 'dreams') ? 0.5 : 0.5;
-    return roundMoney(programmedPurchaseLockedBalance * ratio);
-  }, [goals, programmedPurchaseLockedBalance, viewLens]);
+  const displayLockedBalance = useMemo(
+    () => roundMoney(programmedPurchaseLockedBalance),
+    [programmedPurchaseLockedBalance]
+  );
 
   const parsedTarget = Number(targetAmountInput.replace(',', '.')) || 0;
   const parsedMonths = Math.max(1, Math.trunc(Number(targetMonthsInput) || 1));
@@ -209,7 +208,9 @@ export const ProgrammedPurchasesCard: React.FC<ProgrammedPurchasesCardProps> = (
       await onCancelEnvelope(env.id);
       setConfirmCancelId(null);
       setFeedbackMsg(
-        `Envelope "${env.title}" cancelado — R$ ${env.currentAmount.toFixed(2)} liberado do carimbo 2A.`
+        env.currentAmount > 0
+          ? `Envelope "${env.title}" cancelado — ${formatCurrency(env.currentAmount)} devolvido ao Pote 2 (Sonhos).`
+          : `Envelope "${env.title}" cancelado.`
       );
       setTimeout(() => setFeedbackMsg(''), 5000);
     } catch (err) {
@@ -244,7 +245,7 @@ export const ProgrammedPurchasesCard: React.FC<ProgrammedPurchasesCardProps> = (
         <div className="flex items-center justify-between sm:justify-end gap-4">
           <div className="sm:text-right tabular-nums">
             <span className="block text-[11px] text-[#9CA3AF]">
-              {viewLens === 'individual' ? 'Sua cota (50%) no Pote 2A' : 'Carimbado no Pote 2A'}
+              {viewLens === 'individual' ? 'Carimbado no Pote 2A (Casal)' : 'Carimbado no Pote 2A'}
             </span>
             <strong
               data-testid="programmed-purchases-locked-total"

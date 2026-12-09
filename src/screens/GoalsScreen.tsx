@@ -65,6 +65,7 @@ const PILLAR_SHORT_LABEL: Record<GoalPillar, string> = {
 function formatContributionSource(source: GoalContribution['source']): string {
   if (source === 'cycle_surplus') return 'Sobra do Mês';
   if (source === 'partner_allowance_sweep') return 'Aporte Extra';
+  if (source === 'programmed_purchase_free_cash') return 'Compra Programada (Pote 2A)';
   return '10% da Renda';
 }
 
@@ -1380,14 +1381,18 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
                 <select
                   id="edit-contrib-source"
                   value={editContribSource}
+                  disabled={editingContrib.source === 'programmed_purchase_free_cash'}
                   onChange={(e) =>
                     setEditContribSource(e.target.value as GoalContribution['source'])
                   }
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-medium text-[#F4F5F7]"
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-sm font-medium text-[#F4F5F7] disabled:opacity-60"
                 >
                   <option value="mandatory_10_percent">10% da Renda</option>
                   <option value="cycle_surplus">Sobra do Mês</option>
                   <option value="partner_allowance_sweep">Aporte Extra</option>
+                  {editContribSource === 'programmed_purchase_free_cash' && (
+                    <option value="programmed_purchase_free_cash">Compra Programada (Pote 2A)</option>
+                  )}
                 </select>
               </div>
 

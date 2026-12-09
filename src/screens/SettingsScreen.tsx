@@ -26,9 +26,11 @@ import {
   Plus,
   ArrowLeftRight,
   Sliders,
+  CreditCard,
+  Pencil,
 } from 'lucide-react';
 import { useFinance, CATEGORIES_BASE } from '../context/FinanceContext';
-import { CategoryKey, DestinationKey } from '../types/finance';
+import { CategoryKey, CreditCardConfig, DestinationKey } from '../types/finance';
 import { JuntoLogo } from '../components/JuntoLogo';
 import { PartnerMonogram } from '../components/PartnerMonogram';
 import type { CoupleInviteRecord } from '../lib/clientCouples';
@@ -117,6 +119,10 @@ export const SettingsScreen: React.FC = () => {
     v23Goals,
     shieldMetrics,
     waterfallResult,
+    creditDebitSummary,
+    billReserveVault,
+    v23InstallmentPlans,
+    currentUser,
     saveHouseholdConfig,
     updateV23Preferences,
   } = useFinance();
@@ -169,7 +175,7 @@ export const SettingsScreen: React.FC = () => {
   const [sharedInvite, setSharedInvite] = useState(false);
 
   // ==========================================
-  // BLOCO 2 — PARÂMETROS DA CASCATA 60/30/10
+  // BLOCO 2 — CASCATA DE 6 CAMADAS & CARTÕES
   // ==========================================
   const [cycleStartDay, setCycleStartDay] = useState(String(householdConfig.cycleStartDay));
   const [wave2Day, setWave2Day] = useState(String(v23Preferences.wave2Day));
@@ -179,17 +185,14 @@ export const SettingsScreen: React.FC = () => {
   const [housingCapPct, setHousingCapPct] = useState(
     String(Math.round(householdConfig.housingCapRate * 100))
   );
-  const [structureCapPct, setStructureCapPct] = useState(
-    String(Math.round(householdConfig.structureCapRate * 100))
+  const [otherFixedCapPct, setOtherFixedCapPct] = useState(
+    String(Math.round((householdConfig.otherFixedCapRate ?? 0.1) * 100))
   );
-  const [installmentMinPct, setInstallmentMinPct] = useState(
-    String(Math.round(householdConfig.installmentCapMin * 100))
+  const [routineCapPct, setRoutineCapPct] = useState(
+    String(Math.round((householdConfig.routineCapRate ?? 0.15) * 100))
   );
-  const [installmentTargetPct, setInstallmentTargetPct] = useState(
-    String(Math.round(householdConfig.installmentCapTarget * 100))
-  );
-  const [installmentMaxPct, setInstallmentMaxPct] = useState(
-    String(Math.round(householdConfig.installmentCapMax * 100))
+  const [allowancesCapPct, setAllowancesCapPct] = useState(
+    String(Math.round((householdConfig.allowancesCapRate ?? 0.15) * 100))
   );
   const [allowanceFloor, setAllowanceFloor] = useState(String(householdConfig.allowanceFloor));
   const [allowanceCap, setAllowanceCap] = useState(String(householdConfig.allowanceCap));
@@ -203,6 +206,20 @@ export const SettingsScreen: React.FC = () => {
     String(v23Preferences.defaultBufferLimit)
   );
   const [cascadeSavedMsg, setCascadeSavedMsg] = useState<string | null>(null);
+
+  // CRUD Cartões de Crédito (Fatura & Vencimento)
+  const [cardFormOpen, setCardFormOpen] = useState(false);
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [cardNameInput, setCardNameInput] = useState('');
+  const [cardIssuerInput, setCardIssuerInput] = useState('');
+  const [cardLast4Input, setCardLast4Input] = useState('');
+  const [cardClosingDayInput, setCardClosingDayInput] = useState('10');
+  const [cardDueDayInput, setCardDueDayInput] = useState('17');
+  const [cardLimitInput, setCardLimitInput] = useState('');
+  const [cardOwnerUidInput, setCardOwnerUidInput] = useState('');
+  const [cardBusy, setCardBusy] = useState(false);
+  const [cardErrorMsg, setCardErrorMsg] = useState<string | null>(null);
+  const [cardFeedbackMsg, setCardFeedbackMsg] = useState<string | null>(null);
 
   const [partner1Income, setPartner1Income] = useState(state.profile.partner1Income.toString());
   const [partner2Income, setPartner2Income] = useState(state.profile.partner2Income.toString());
@@ -399,6 +416,62 @@ export const SettingsScreen: React.FC = () => {
     state.profile.expectedYieldAnnual,
   ]);
 
+  // Synchronize householdConfig & v23Preferences drafts across external/Firestore updates
+  const taxIdsSerialized = (householdConfig.memberTaxIds || []).join(', ');
+  useEffect(() => {
+    setTaxIdsInput(taxIdsSerialized);
+  }, [taxIdsSerialized]);
+
+  useEffect(() => {
+    setCycleStartDay(String(householdConfig.cycleStartDay));
+    setMandatoryGoalPct(String(Math.round(householdConfig.mandatoryGoalRate * 100)));
+    setHousingCapPct(String(Math.round(householdConfig.housingCapRate * 100)));
+    setOtherFixedCapPct(String(Math.round((householdConfig.otherFixedCapRate ?? 0.1) * 100)));
+    setRoutineCapPct(String(Math.round((householdConfig.routineCapRate ?? 0.15) * 100)));
+    setAllowancesCapPct(String(Math.round((householdConfig.allowancesCapRate ?? 0.15) * 100)));
+    setAllowanceFloor(String(householdConfig.allowanceFloor));
+    setAllowanceCap(String(householdConfig.allowanceCap));
+    setShieldFloorMonthsInput(String(householdConfig.shieldFloorMonths));
+    setShieldTargetMonthsInput(String(householdConfig.shieldTargetMonths));
+    setMonthlyNetYieldPctInput(((householdConfig.monthlyNetYieldRate ?? 0.0085) * 100).toFixed(2));
+    setDefaultShiftTaxPct(String(Math.round(householdConfig.defaultShiftTaxRate * 100)));
+  }, [
+    householdConfig.cycleStartDay,
+    householdConfig.mandatoryGoalRate,
+    householdConfig.housingCapRate,
+    householdConfig.otherFixedCapRate,
+    householdConfig.routineCapRate,
+    householdConfig.allowancesCapRate,
+    householdConfig.allowanceFloor,
+    householdConfig.allowanceCap,
+    householdConfig.shieldFloorMonths,
+    householdConfig.shieldTargetMonths,
+    householdConfig.monthlyNetYieldRate,
+    householdConfig.defaultShiftTaxRate,
+  ]);
+
+  useEffect(() => {
+    setWave2Day(String(v23Preferences.wave2Day));
+    setGroceriesDefault(String(v23Preferences.defaultGroceriesBudget));
+    setRoutineDefault(String(v23Preferences.defaultRoutineBudget));
+    setBufferDefault(String(v23Preferences.defaultBufferLimit));
+  }, [
+    v23Preferences.wave2Day,
+    v23Preferences.defaultGroceriesBudget,
+    v23Preferences.defaultRoutineBudget,
+    v23Preferences.defaultBufferLimit,
+  ]);
+
+  const rulesSignature = JSON.stringify(householdConfig.goalAllocationRules || []);
+  useEffect(() => {
+    const map: Record<string, number> = {};
+    for (const rule of householdConfig.goalAllocationRules || []) {
+      if (rule?.goalId) map[rule.goalId] = rule.weight;
+    }
+    setGoalWeightsDraft(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rulesSignature]);
+
   const valMoradia = (pctMoradia / 100) * currentIncome;
   const valTransporte = (pctTransporte / 100) * currentIncome;
   const valComida = (pctComida / 100) * currentIncome;
@@ -575,10 +648,15 @@ export const SettingsScreen: React.FC = () => {
     const w2Day = Math.min(28, Math.max(2, parseInt(wave2Day, 10) || 15));
     const mRate = Math.min(0.5, Math.max(0.05, (parseFloat(mandatoryGoalPct) || 10) / 100));
     const hRate = Math.min(0.45, Math.max(0.15, (parseFloat(housingCapPct) || 30) / 100));
-    const sRate = Math.min(0.8, Math.max(0.4, (parseFloat(structureCapPct) || 60) / 100));
-    const iMin = Math.min(0.3, Math.max(0.05, (parseFloat(installmentMinPct) || 10) / 100));
-    const iTarget = Math.min(0.3, Math.max(iMin, (parseFloat(installmentTargetPct) || 15) / 100));
-    const iMax = Math.min(0.35, Math.max(iTarget, (parseFloat(installmentMaxPct) || 20) / 100));
+    const oRate = Math.min(0.3, Math.max(0.02, (parseFloat(otherFixedCapPct) || 10) / 100));
+    const rRate = Math.min(0.35, Math.max(0.05, (parseFloat(routineCapPct) || 15) / 100));
+    const aRate = Math.min(0.35, Math.max(0.05, (parseFloat(allowancesCapPct) || 15) / 100));
+    // Camada 3: Teto único fixo inegociável de 20% da Renda Base Conservadora
+    const fixedInstallmentRate = 0.2;
+    const computedStructureRate = Math.min(
+      0.85,
+      Math.max(0.4, Number((hRate + oRate + fixedInstallmentRate + rRate).toFixed(4)))
+    );
     const floorVal = Math.max(0, parseFloat(allowanceFloor) || 0);
     const capVal = Math.max(floorVal, parseFloat(allowanceCap) || floorVal);
 
@@ -587,10 +665,14 @@ export const SettingsScreen: React.FC = () => {
         cycleStartDay: startDay,
         mandatoryGoalRate: mRate,
         housingCapRate: hRate,
-        structureCapRate: sRate,
-        installmentCapMin: iMin,
-        installmentCapTarget: iTarget,
-        installmentCapMax: iMax,
+        otherFixedCapRate: oRate,
+        installmentFixedCapRate: fixedInstallmentRate,
+        routineCapRate: rRate,
+        allowancesCapRate: aRate,
+        structureCapRate: computedStructureRate,
+        installmentCapMin: 0.12,
+        installmentCapTarget: fixedInstallmentRate,
+        installmentCapMax: fixedInstallmentRate,
         allowanceFloor: floorVal,
         allowanceCap: capVal,
       },
@@ -601,9 +683,151 @@ export const SettingsScreen: React.FC = () => {
         defaultBufferLimit: Math.max(0, parseFloat(bufferDefault) || 0),
       }
     );
-    setCascadeSavedMsg('Parâmetros da Cascata 60/30/10 atualizados com sucesso.');
+    setCascadeSavedMsg('Parâmetros da Cascata de 6 Camadas atualizados com sucesso.');
     triggerCelebration();
     setTimeout(() => setCascadeSavedMsg(null), 4000);
+  };
+
+  const resetCardForm = () => {
+    setEditingCardId(null);
+    setCardNameInput('');
+    setCardIssuerInput('');
+    setCardLast4Input('');
+    setCardClosingDayInput('10');
+    setCardDueDayInput('17');
+    setCardLimitInput('');
+    setCardOwnerUidInput('');
+    setCardFormOpen(false);
+    setCardErrorMsg(null);
+  };
+
+  const handleOpenCreateCard = () => {
+    resetCardForm();
+    setCardFormOpen(true);
+    setCardFeedbackMsg(null);
+  };
+
+  const handleOpenEditCard = (card: CreditCardConfig) => {
+    setEditingCardId(card.id);
+    setCardNameInput(card.name);
+    setCardIssuerInput(card.issuer || '');
+    setCardLast4Input(card.last4 || '');
+    setCardClosingDayInput(String(card.closingDay));
+    setCardDueDayInput(String(card.dueDay));
+    setCardLimitInput(card.limitAmount ? String(card.limitAmount) : '');
+    setCardOwnerUidInput(card.ownerUid || '');
+    setCardErrorMsg(null);
+    setCardFeedbackMsg(null);
+    setCardFormOpen(true);
+  };
+
+  const handleSaveCreditCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCardErrorMsg(null);
+    setCardFeedbackMsg(null);
+
+    const trimmedName = cardNameInput.trim();
+    if (!trimmedName) {
+      setCardErrorMsg('Informe o nome do cartão (ex: Nubank Ultravioleta).');
+      return;
+    }
+
+    const closingDay = Math.trunc(Number(cardClosingDayInput));
+    const dueDay = Math.trunc(Number(cardDueDayInput));
+    if (!Number.isFinite(closingDay) || closingDay < 1 || closingDay > 31) {
+      setCardErrorMsg('O dia de fechamento deve estar entre 1 e 31.');
+      return;
+    }
+    if (!Number.isFinite(dueDay) || dueDay < 1 || dueDay > 31) {
+      setCardErrorMsg('O dia de vencimento deve estar entre 1 e 31.');
+      return;
+    }
+
+    const cleanLast4 = cardLast4Input.replace(/\D/g, '').slice(0, 4);
+    const parsedLimit = cardLimitInput.trim()
+      ? Number(cardLimitInput.replace(',', '.'))
+      : undefined;
+    if (parsedLimit !== undefined && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
+      setCardErrorMsg('Informe um limite físico positivo ou deixe em branco.');
+      return;
+    }
+
+    const existingCards = householdConfig.creditCards || [];
+    const nextCard: CreditCardConfig = {
+      id:
+        editingCardId ||
+        `card_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: trimmedName,
+      ...(cardIssuerInput.trim() ? { issuer: cardIssuerInput.trim() } : {}),
+      ...(cleanLast4 ? { last4: cleanLast4 } : {}),
+      closingDay,
+      dueDay,
+      ...(parsedLimit !== undefined ? { limitAmount: parsedLimit } : {}),
+      ...(cardOwnerUidInput.trim() ? { ownerUid: cardOwnerUidInput.trim() } : {}),
+    };
+
+    const nextCards = editingCardId
+      ? existingCards.map((c) => (c.id === editingCardId ? nextCard : c))
+      : [...existingCards, nextCard];
+
+    setCardBusy(true);
+    try {
+      await saveHouseholdConfig({ creditCards: nextCards });
+      const isEdit = Boolean(editingCardId);
+      resetCardForm();
+      setCardFeedbackMsg(
+        isEdit
+          ? `Cartão "${nextCard.name}" atualizado. Reservas pendentes do Cofre de Fatura foram recalculadas.`
+          : `Cartão "${nextCard.name}" adicionado ao casal.`
+      );
+      triggerCelebration();
+      setTimeout(() => setCardFeedbackMsg(null), 5000);
+    } catch (err) {
+      setCardErrorMsg(
+        err instanceof Error ? err.message : 'Não foi possível salvar o cartão.'
+      );
+    } finally {
+      setCardBusy(false);
+    }
+  };
+
+  const handleDeleteCreditCard = async (card: CreditCardConfig) => {
+    setCardErrorMsg(null);
+    setCardFeedbackMsg(null);
+
+    const activeReserves = billReserveVault.filter(
+      (entry) =>
+        entry.status === 'reserved' &&
+        (entry.cardId === card.id ||
+          (entry.cardId || '').toLowerCase() === card.name.toLowerCase())
+    );
+    const activePlans = v23InstallmentPlans.filter(
+      (plan) =>
+        plan.cardId === card.id &&
+        plan.currentInstallment <= plan.totalInstallments
+    );
+
+    if (activeReserves.length > 0 || activePlans.length > 0) {
+      setCardErrorMsg(
+        `Não é possível excluir "${card.name}": existem ${activeReserves.length} reserva(s) pendente(s) no Cofre de Fatura e ${activePlans.length} parcelamento(s) ativo(s) vinculados a este cartão.`
+      );
+      return;
+    }
+
+    setCardBusy(true);
+    try {
+      const nextCards = (householdConfig.creditCards || []).filter((c) => c.id !== card.id);
+      await saveHouseholdConfig({ creditCards: nextCards });
+      if (editingCardId === card.id) resetCardForm();
+      setCardFeedbackMsg(`Cartão "${card.name}" removido.`);
+      setTimeout(() => setCardFeedbackMsg(null), 4000);
+    } catch (err) {
+      setCardErrorMsg(
+        err instanceof Error ? err.message : 'Não foi possível excluir o cartão.'
+      );
+    } finally {
+      setCardBusy(false);
+    }
   };
 
   const handleSaveIncome = () => {
@@ -835,7 +1059,7 @@ export const SettingsScreen: React.FC = () => {
               Configurações do Sistema
             </h2>
             <p className="text-xs sm:text-sm text-[#9CA3AF] mt-0.5">
-              4 blocos de calibração: Casal, Cascata 60/30/10, Escudo e Carreira Médica & CSV.
+              4 blocos de calibração: Casal, Cascata de 6 Camadas & Cartões, Escudo e Carreira Médica & CSV.
             </p>
           </div>
 
@@ -856,7 +1080,7 @@ export const SettingsScreen: React.FC = () => {
           {([
             { id: 'all', label: 'Todos os 4 Blocos', icon: Sparkles },
             { id: 'casal', label: '1. Casal & Pareamento', icon: Users },
-            { id: 'cascata', label: '2. Cascata 60/30/10', icon: Layers },
+            { id: 'cascata', label: '2. Cascata 6 Camadas', icon: Layers },
             { id: 'escudo', label: '3. Escudo', icon: Shield },
             { id: 'medico', label: '4. Médico & Regras CSV', icon: Stethoscope },
           ] as const).map((tab) => {
@@ -1319,7 +1543,7 @@ export const SettingsScreen: React.FC = () => {
                         Convidar Parceiro(a) para o Caixa Único
                       </h4>
                       <p className="text-xs text-[#9CA3AF]">
-                        Vocês compartilham a Cascata 60/30/10 e as metas, mantendo cada mesada individual 100% privada.
+                        Vocês compartilham a Cascata de 6 Camadas e as metas, mantendo cada mesada individual 100% privada.
                       </p>
                     </div>
 
@@ -1502,7 +1726,7 @@ export const SettingsScreen: React.FC = () => {
                     </div>
 
                     <p className="text-xs text-[#9CA3AF]">
-                      Vocês compartilham o mesmo Caixa Único, Cascata 60/30/10, Escudo e Metas. Cada carteira de mesada individual permanece isolada por UID.
+                      Vocês compartilham o mesmo Caixa Único, Cascata de 6 Camadas, Escudo e Metas. Cada carteira de mesada individual permanece isolada por UID.
                     </p>
 
                     <div className="pt-3 border-t border-[#383D47] flex flex-wrap items-center justify-between gap-3">
@@ -1933,26 +2157,26 @@ export const SettingsScreen: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* BLOCO 2 — PARÂMETROS DA CASCATA 60/30/10                                  */}
+      {/* BLOCO 2 — CASCATA ESTRUTURAL DE 6 CAMADAS & CARTÕES                       */}
       {/* ========================================================================= */}
       {showBlock('cascata') && (
         <section className="space-y-5">
           <div className="flex items-center gap-2 text-[#F4F5F7]">
             <Layers className="w-5 h-5 text-[var(--accent-secondary)]" />
             <h3 className="text-lg font-bold font-display">
-              Bloco 2 — Parâmetros da Cascata 60/30/10
+              Bloco 2 — Cascata de 6 Camadas & Cartões
             </h3>
           </div>
 
-          {/* Core Cascade Rules */}
+          {/* Core 6-Layer Cascade Rules */}
           <div className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="text-base font-bold text-[#F4F5F7]">
-                  Regras da Cascata, Ondas & Mesada Híbrida
+                  Cascata Estrutural de 6 Camadas, Ondas & Mesada Híbrida
                 </h4>
                 <p className="text-xs text-[#9CA3AF]">
-                  Calibra dias de liberação, travas de Moradia (30%), Estrutura (60%), Parcelas (10%–20%) e piso da Mesada.
+                  Calibra Moradia (30%), Demais Fixos & Carreira 1/12 (10%), Parcelas Dedicadas (teto fixo 20%), Rotina (15%), Mesadas (15%) e Protocolo X (10%).
                 </p>
               </div>
               <button
@@ -1965,12 +2189,133 @@ export const SettingsScreen: React.FC = () => {
               </button>
             </div>
 
+            {/* 6-Layer Visual Cascade Breakdown */}
+            {(() => {
+              const hPct = parseFloat(housingCapPct) || 30;
+              const oPct = parseFloat(otherFixedCapPct) || 10;
+              const iPct = 20;
+              const rPct = parseFloat(routineCapPct) || 15;
+              const aPct = parseFloat(allowancesCapPct) || 15;
+              const mPct = parseFloat(mandatoryGoalPct) || 10;
+              const totalLayerPct = Number((hPct + oPct + iPct + rPct + aPct + mPct).toFixed(1));
+              const conservativeBaseIncome = creditDebitSummary.conservativeBase.conservativeBaseMonthly;
+              const commitment = creditDebitSummary.installmentCommitment;
+              const capUtilizationPct = commitment.capUtilizationPct;
+              const semaphoreMeta =
+                capUtilizationPct > 100
+                  ? {
+                      label: 'Vermelho (Estouro > 100%)',
+                      textClass: 'text-rose-300',
+                      borderClass: 'border-rose-500/40 bg-rose-500/10',
+                    }
+                  : capUtilizationPct > 85
+                  ? {
+                      label: 'Laranja (Alerta > 85%)',
+                      textClass: 'text-orange-300',
+                      borderClass: 'border-orange-500/40 bg-orange-500/10',
+                    }
+                  : capUtilizationPct > 60
+                  ? {
+                      label: 'Amarelo (Atenção 60%–85%)',
+                      textClass: 'text-amber-300',
+                      borderClass: 'border-amber-500/40 bg-amber-500/10',
+                    }
+                  : {
+                      label: 'Verde (Saudável <= 60%)',
+                      textClass: 'text-[#56F09A]',
+                      borderClass: 'border-[#56F09A]/35 bg-[#56F09A]/10',
+                    };
+
+              const sixLayerRows = [
+                { num: 1, name: 'Moradia Completa', pct: hPct, fixed: false },
+                { num: 2, name: 'Demais Fixos & Carreira 1/12', pct: oPct, fixed: false },
+                { num: 3, name: 'Parcelas Dedicadas (Teto Único Fixo)', pct: iPct, fixed: true },
+                { num: 4, name: 'Compra do Mês, Rotina & Crédito 1x', pct: rPct, fixed: false },
+                { num: 5, name: 'Mesadas Livres — 7,5% cada', pct: aPct, fixed: false },
+                { num: 6, name: 'Protocolo X (Reserva & Patrimônio)', pct: mPct, fixed: false },
+              ];
+
+              return (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                    {sixLayerRows.map((layer) => {
+                      const layerAmount = (conservativeBaseIncome * layer.pct) / 100;
+                      return (
+                        <div
+                          key={layer.num}
+                          className={`rounded-2xl p-3.5 border ${
+                            layer.fixed
+                              ? 'bg-[#1E2024] border-[#7182E3]/45'
+                              : 'bg-[#1E2024] border-[#383D47]'
+                          } space-y-1`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#9CA3AF]">
+                              Camada {layer.num}
+                            </span>
+                            <span
+                              className={`text-xs font-extrabold tabular-nums ${
+                                layer.fixed ? 'text-[#7182E3]' : 'text-[#56F09A]'
+                              }`}
+                            >
+                              {layer.pct}%{layer.fixed ? ' · Fixo' : ''}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-[#F4F5F7] truncate">{layer.name}</p>
+                          <p className="text-xs font-semibold text-[#9CA3AF] tabular-nums">
+                            {formatCurrency(layerAmount)}/mês
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Teto Único Fixo 20% + Semáforo Dinâmico */}
+                  <div
+                    className={`p-3.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums ${semaphoreMeta.borderClass}`}
+                  >
+                    <div className="space-y-0.5">
+                      <span className="text-[#9CA3AF] block">
+                        Renda Base Conservadora:{' '}
+                        <strong className="text-[#F4F5F7]">{formatCurrency(conservativeBaseIncome)}</strong>
+                        {' · '}Soma das 6 Camadas:{' '}
+                        <strong
+                          className={
+                            Math.abs(totalLayerPct - 100) <= 0.1
+                              ? 'text-[#56F09A]'
+                              : 'text-amber-300'
+                          }
+                        >
+                          {totalLayerPct}%
+                        </strong>
+                      </span>
+                      <span className="text-[#9CA3AF] block">
+                        Teto Único Fixo de Parcelas (20%):{' '}
+                        <strong className="text-[#F4F5F7]">
+                          {formatCurrency(commitment.capAmountMonthly)}
+                        </strong>
+                        {' · '}Comprometido atual:{' '}
+                        <strong className="text-[#F4F5F7]">
+                          {formatCurrency(commitment.currentCommittedMonthly)}
+                        </strong>{' '}
+                        ({capUtilizationPct.toFixed(0)}% do teto)
+                      </span>
+                    </div>
+                    <span className={`font-extrabold text-xs ${semaphoreMeta.textClass}`}>
+                      Semáforo: {semaphoreMeta.label}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 text-xs">
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
+                <label htmlFor="cascade-start-day" className="font-bold text-[#9CA3AF] block">
                   Início do Ciclo (Dia)
                 </label>
                 <input
+                  id="cascade-start-day"
                   type="number"
                   min={1}
                   max={28}
@@ -1981,10 +2326,11 @@ export const SettingsScreen: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
+                <label htmlFor="cascade-wave2-day" className="font-bold text-[#9CA3AF] block">
                   Dia da Onda 2 (Mesada)
                 </label>
                 <input
+                  id="cascade-wave2-day"
                   type="number"
                   min={2}
                   max={28}
@@ -1995,38 +2341,11 @@ export const SettingsScreen: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
-                  Meta Obrigatória (%)
+                <label htmlFor="cascade-housing-pct" className="font-bold text-[#9CA3AF] block">
+                  Camada 1 — Moradia (%)
                 </label>
                 <input
-                  type="number"
-                  min={5}
-                  max={50}
-                  value={mandatoryGoalPct}
-                  onChange={(e) => setMandatoryGoalPct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
-                  Teto Estrutura (%)
-                </label>
-                <input
-                  type="number"
-                  min={40}
-                  max={80}
-                  value={structureCapPct}
-                  onChange={(e) => setStructureCapPct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
-                  Teto Moradia (%)
-                </label>
-                <input
+                  id="cascade-housing-pct"
                   type="number"
                   min={15}
                   max={45}
@@ -2037,36 +2356,85 @@ export const SettingsScreen: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
-                  Parcelas Ideal / Máx (%)
+                <label htmlFor="cascade-other-fixed-pct" className="font-bold text-[#9CA3AF] block">
+                  Camada 2 — Fixos & Carreira (%)
                 </label>
-                <div className="flex gap-1.5">
-                  <input
-                    type="number"
-                    min={5}
-                    max={30}
-                    value={installmentTargetPct}
-                    onChange={(e) => setInstallmentTargetPct(e.target.value)}
-                    aria-label="Parcelas Ideal (%)"
-                    className="w-1/2 px-2 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    min={10}
-                    max={35}
-                    value={installmentMaxPct}
-                    onChange={(e) => setInstallmentMaxPct(e.target.value)}
-                    aria-label="Parcelas Máximo (%)"
-                    className="w-1/2 px-2 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
-                  />
-                </div>
+                <input
+                  id="cascade-other-fixed-pct"
+                  type="number"
+                  min={2}
+                  max={30}
+                  value={otherFixedCapPct}
+                  onChange={(e) => setOtherFixedCapPct(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
+                />
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
+                <label htmlFor="cascade-installment-fixed" className="font-bold text-[#9CA3AF] block">
+                  Camada 3 — Parcelas (Fixo %)
+                </label>
+                <input
+                  id="cascade-installment-fixed"
+                  type="number"
+                  value={20}
+                  disabled
+                  aria-label="Teto fixo de parcelas 20%"
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#1E2024] text-[#7182E3] font-extrabold tabular-nums opacity-90 cursor-not-allowed"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="cascade-routine-pct" className="font-bold text-[#9CA3AF] block">
+                  Camada 4 — Rotina & 1x (%)
+                </label>
+                <input
+                  id="cascade-routine-pct"
+                  type="number"
+                  min={5}
+                  max={35}
+                  value={routineCapPct}
+                  onChange={(e) => setRoutineCapPct(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="cascade-allowances-pct" className="font-bold text-[#9CA3AF] block">
+                  Camada 5 — Mesadas (%)
+                </label>
+                <input
+                  id="cascade-allowances-pct"
+                  type="number"
+                  min={5}
+                  max={35}
+                  value={allowancesCapPct}
+                  onChange={(e) => setAllowancesCapPct(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="cascade-protocolx-pct" className="font-bold text-[#9CA3AF] block">
+                  Camada 6 — Protocolo X (%)
+                </label>
+                <input
+                  id="cascade-protocolx-pct"
+                  type="number"
+                  min={5}
+                  max={50}
+                  value={mandatoryGoalPct}
+                  onChange={(e) => setMandatoryGoalPct(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="cascade-allowance-floor" className="font-bold text-[#9CA3AF] block">
                   Piso Mesada / par (R$)
                 </label>
                 <input
+                  id="cascade-allowance-floor"
                   type="number"
                   min={0}
                   step={50}
@@ -2077,10 +2445,11 @@ export const SettingsScreen: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
+                <label htmlFor="cascade-allowance-cap" className="font-bold text-[#9CA3AF] block">
                   Teto Mesada / par (R$)
                 </label>
                 <input
+                  id="cascade-allowance-cap"
                   type="number"
                   min={0}
                   step={50}
@@ -2091,10 +2460,11 @@ export const SettingsScreen: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
+                <label htmlFor="cascade-groceries-default" className="font-bold text-[#9CA3AF] block">
                   Compra do Mês Padrão (R$)
                 </label>
                 <input
+                  id="cascade-groceries-default"
                   type="number"
                   min={0}
                   step={50}
@@ -2105,10 +2475,11 @@ export const SettingsScreen: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
+                <label htmlFor="cascade-routine-default" className="font-bold text-[#9CA3AF] block">
                   Rotina Padrão (R$)
                 </label>
                 <input
+                  id="cascade-routine-default"
                   type="number"
                   min={0}
                   step={50}
@@ -2119,10 +2490,11 @@ export const SettingsScreen: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
+                <label htmlFor="cascade-buffer-default" className="font-bold text-[#9CA3AF] block">
                   Buffer de Imprevistos (R$)
                 </label>
                 <input
+                  id="cascade-buffer-default"
                   type="number"
                   min={0}
                   step={50}
@@ -2131,31 +2503,294 @@ export const SettingsScreen: React.FC = () => {
                   className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
                 />
               </div>
+            </div>
+          </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-[#9CA3AF] block">
-                  Parcelas Saudável Mín (%)
-                </label>
-                <input
-                  type="number"
-                  min={5}
-                  max={25}
-                  value={installmentMinPct}
-                  onChange={(e) => setInstallmentMinPct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
-                />
+          {/* Cartões de Crédito (Fatura & Vencimento) CRUD */}
+          <div
+            data-testid="settings-credit-cards-section"
+            className="bg-[#26292E] rounded-3xl p-6 border border-[#383D47] space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-bold text-[#F4F5F7] flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span>Cartões de Crédito (Fatura & Vencimento)</span>
+                </h4>
+                <p className="text-xs text-[#9CA3AF] mt-0.5">
+                  Configure fechamento, vencimento e limite físico. Editar datas recalcula reservas pendentes no Cofre de Fatura e reflete nos modais de lançamento.
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={handleOpenCreateCard}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Adicionar Cartão</span>
+              </button>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums text-[#9CA3AF]">
-              <span>
-                Renda líquida média 3M: <strong className="text-[#F4F5F7]">{formatCurrency(waterfallResult.liquidity.referenceIncome3M)}</strong>
-              </span>
-              <span>
-                Parcela máx 15%: <strong className="text-[#F4F5F7]">{formatCurrency(waterfallResult.guards.installments.targetAmount)}</strong> ·
-                Teto 20%: <strong className="text-[#F4F5F7]">{formatCurrency(waterfallResult.guards.installments.max20Amount)}</strong>
-              </span>
-            </div>
+            {cardFeedbackMsg && (
+              <div
+                role="status"
+                className="p-3 rounded-2xl bg-[#56F09A]/10 border border-[#56F09A]/35 text-[#56F09A] text-xs font-semibold flex items-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{cardFeedbackMsg}</span>
+              </div>
+            )}
+
+            {cardErrorMsg && (
+              <div
+                role="alert"
+                className="p-3 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{cardErrorMsg}</span>
+              </div>
+            )}
+
+            {cardFormOpen && (
+              <form
+                onSubmit={(e) => void handleSaveCreditCard(e)}
+                className="rounded-2xl bg-[#1E2024] border border-[#383D47] p-4 space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <h5 className="text-sm font-bold text-[#F4F5F7]">
+                    {editingCardId ? 'Editar Cartão de Crédito' : 'Novo Cartão de Crédito'}
+                  </h5>
+                  <button
+                    type="button"
+                    onClick={resetCardForm}
+                    aria-label="Fechar formulário de cartão"
+                    className="w-8 h-8 rounded-lg hover:bg-[#2F333A] text-[#9CA3AF] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="card-name-input" className="block font-bold text-[#9CA3AF] mb-1">
+                      Nome do Cartão
+                    </label>
+                    <input
+                      id="card-name-input"
+                      type="text"
+                      required
+                      placeholder="Ex: Nubank Ultravioleta"
+                      value={cardNameInput}
+                      onChange={(e) => setCardNameInput(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="card-issuer-input" className="block font-bold text-[#9CA3AF] mb-1">
+                      Emissor / Banco
+                    </label>
+                    <input
+                      id="card-issuer-input"
+                      type="text"
+                      placeholder="Ex: Nubank, Itaú, BTG"
+                      value={cardIssuerInput}
+                      onChange={(e) => setCardIssuerInput(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="card-last4-input" className="block font-bold text-[#9CA3AF] mb-1">
+                      Últimos 4 dígitos
+                    </label>
+                    <input
+                      id="card-last4-input"
+                      type="text"
+                      maxLength={4}
+                      placeholder="1234"
+                      value={cardLast4Input}
+                      onChange={(e) => setCardLast4Input(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="card-closing-day-input" className="block font-bold text-[#9CA3AF] mb-1">
+                      Dia de Fechamento (1–31)
+                    </label>
+                    <input
+                      id="card-closing-day-input"
+                      type="number"
+                      min={1}
+                      max={31}
+                      required
+                      value={cardClosingDayInput}
+                      onChange={(e) => setCardClosingDayInput(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="card-due-day-input" className="block font-bold text-[#9CA3AF] mb-1">
+                      Dia de Vencimento (1–31)
+                    </label>
+                    <input
+                      id="card-due-day-input"
+                      type="number"
+                      min={1}
+                      max={31}
+                      required
+                      value={cardDueDayInput}
+                      onChange={(e) => setCardDueDayInput(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="card-limit-input" className="block font-bold text-[#9CA3AF] mb-1">
+                      Limite Físico (R$)
+                    </label>
+                    <input
+                      id="card-limit-input"
+                      type="number"
+                      min={1}
+                      step="100"
+                      placeholder="Opcional"
+                      value={cardLimitInput}
+                      onChange={(e) => setCardLimitInput(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-bold tabular-nums"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 md:col-span-3">
+                    <label htmlFor="card-owner-select" className="block font-bold text-[#9CA3AF] mb-1">
+                      Titularidade do Cartão
+                    </label>
+                    <select
+                      id="card-owner-select"
+                      value={cardOwnerUidInput}
+                      onChange={(e) => setCardOwnerUidInput(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#383D47] bg-[#2F333A] text-[#F4F5F7] font-semibold"
+                    >
+                      <option value="">Compartilhado do Casal</option>
+                      <option value={coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid || 'partner1'}>
+                        {partner1Name || 'Pessoa 1'}
+                      </option>
+                      <option value={coupleAccount?.partner2Uid || householdConfig.memberUids[1] || 'partner2'}>
+                        {partner2Name && partner2Name !== 'Aguardando Par...' ? partner2Name : 'Pessoa 2'}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={resetCardForm}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7] font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={cardBusy}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#56F09A] text-[#1E2024] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {cardBusy ? 'Salvando...' : editingCardId ? 'Salvar Alterações do Cartão' : 'Salvar Cartão'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {(householdConfig.creditCards || []).length === 0 ? (
+              <div className="rounded-2xl bg-[#1E2024] border border-[#383D47] p-4 text-xs text-[#9CA3AF]">
+                Nenhum cartão cadastrado ainda. Cadastre seus cartões para selecionar a fatura nos lançamentos e acompanhar fechamento/vencimento no Cofre de Fatura.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {(householdConfig.creditCards || []).map((card) => {
+                  const p1Uid = coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid;
+                  const p2Uid = coupleAccount?.partner2Uid || householdConfig.memberUids[1];
+                  const ownerLabel = !card.ownerUid
+                    ? 'Casal'
+                    : card.ownerUid === p1Uid || card.ownerUid === 'partner1'
+                    ? partner1Name || 'Pessoa 1'
+                    : card.ownerUid === p2Uid || card.ownerUid === 'partner2'
+                    ? partner2Name && partner2Name !== 'Aguardando Par...'
+                      ? partner2Name
+                      : 'Pessoa 2'
+                    : 'Casal';
+                  const reservesCount = billReserveVault.filter(
+                    (e) => e.status === 'reserved' && e.cardId === card.id
+                  ).length;
+                  const plansCount = v23InstallmentPlans.filter(
+                    (p) => p.cardId === card.id && p.currentInstallment <= p.totalInstallments
+                  ).length;
+
+                  return (
+                    <div
+                      key={card.id}
+                      data-testid={`credit-card-item-${card.id}`}
+                      className="rounded-2xl bg-[#1E2024] border border-[#383D47] p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h5 className="text-sm font-bold text-[#F4F5F7]">
+                              {card.name}
+                              {card.last4 ? ` •••• ${card.last4}` : ''}
+                            </h5>
+                            <p className="text-[11px] text-[#9CA3AF]">
+                              {[card.issuer, ownerLabel].filter(Boolean).join(' · ')}
+                            </p>
+                          </div>
+                          <span className="text-[11px] font-bold text-[#7182E3] tabular-nums shrink-0">
+                            Fecha dia {card.closingDay} · Vence dia {card.dueDay}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#9CA3AF] tabular-nums pt-1">
+                          {card.limitAmount ? (
+                            <span>
+                              Limite físico: <strong className="text-[#F4F5F7]">{formatCurrency(card.limitAmount)}</strong>
+                            </span>
+                          ) : null}
+                          <span>
+                            Reservas ativas: <strong className="text-[#F4F5F7]">{reservesCount}</strong>
+                          </span>
+                          <span>
+                            Parcelamentos: <strong className="text-[#F4F5F7]">{plansCount}</strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#383D47]">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditCard(card)}
+                          aria-label={`Editar cartão ${card.name}`}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-[#7182E3] text-[#F4F5F7] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cardBusy}
+                          onClick={() => void handleDeleteCreditCard(card)}
+                          aria-label={`Excluir cartão ${card.name}`}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] hover:border-rose-400/50 text-[#9CA3AF] hover:text-rose-300 font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Excluir</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Renda Declarada + Competência e Travas */}

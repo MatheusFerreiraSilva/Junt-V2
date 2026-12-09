@@ -114,16 +114,19 @@ export const DepositPiggyModal: React.FC<DepositPiggyModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg('');
+    setMode('deposit');
+    setNeedsCompletedConfirmation(false);
+    setConfirmedCompleted(false);
+    setOverrideDivergence(false);
+    setNetAmountInput('');
     if (bank) {
       setAllocationStrategy('specific_target');
       setSelectedTargetId(bank.id);
+      setAmount('');
     } else {
       setAllocationStrategy('auto_protocol_x');
-      setMode('deposit');
       setSelectedTargetId((prev) => prev || targetOptions[0]?.id || '');
-      if (mandatoryGoalsRemaining > 0) {
-        setAmount(String(mandatoryGoalsRemaining));
-      }
+      setAmount(mandatoryGoalsRemaining > 0 ? String(mandatoryGoalsRemaining) : '');
     }
   }, [isOpen, bank?.id]);
 

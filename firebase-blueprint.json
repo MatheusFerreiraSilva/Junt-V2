@@ -263,16 +263,17 @@
     },
     "GoalContribution": {
       "title": "GoalContribution",
-      "description": "Goal contribution ledger entry (10% mandatory, cycle surplus, or anonymous partner allowance sweep)",
+      "description": "Goal contribution ledger entry (10% mandatory, cycle surplus, anonymous partner allowance sweep, or cycle free-cash programmed purchase)",
       "type": "object",
       "properties": {
         "goalId": { "type": "string", "maxLength": 128 },
         "amount": { "type": "number" },
         "source": {
           "type": "string",
-          "enum": ["mandatory_10_percent", "cycle_surplus", "partner_allowance_sweep"]
+          "enum": ["mandatory_10_percent", "cycle_surplus", "partner_allowance_sweep", "programmed_purchase_free_cash"]
         },
         "contributorUid": { "type": "string", "maxLength": 128 },
+        "programmedPurchaseId": { "type": "string", "maxLength": 128 },
         "date": { "type": "string", "format": "date-time", "maxLength": 64 },
         "cycleId": { "type": "string", "pattern": "^[0-9]{4}_[0-9]{2}$" },
         "note": { "type": "string", "maxLength": 300 }

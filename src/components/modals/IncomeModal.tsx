@@ -1,5 +1,5 @@
 import { useDialogFocus } from '../../hooks/useDialogFocus';
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   X,
   ArrowRight,
@@ -47,8 +47,26 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({ isOpen, onClose, defau
   const [shiftDateWorked, setShiftDateWorked] = useState<string>(() =>
     defaultDate || new Date().toISOString().split('T')[0]
   );
+  const [errorMsg, setErrorMsg] = useState<string>('');
 
   const dialogRef = useDialogFocus(isOpen, onClose);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep(1);
+    setAmount('');
+    setRecipient('partner1');
+    setIncomeType('salario');
+    setDescription('');
+    setHospitalName('');
+    setShiftHours(12);
+    setSelectedPendingShiftId('');
+    setShiftReceiptMode('pending_shift');
+    setShiftDateWorked(defaultDate || new Date().toISOString().split('T')[0]);
+    setErrorMsg('');
+    setSuccessCelebration(false);
+    setIsSubmitting(false);
+  }, [isOpen, defaultDate]);
 
   const pendingShifts = useMemo(() => {
     return (state.medicalShifts || []).filter(s => {
@@ -111,9 +129,13 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({ isOpen, onClose, defau
   };
 
   const handleNext = () => {
+    setErrorMsg('');
     if (step === 1) {
       const val = parseFloat(amount.replace(',', '.'));
-      if (!val || val <= 0) return;
+      if (!Number.isFinite(val) || val <= 0) {
+        setErrorMsg('Informe um valor válido maior que zero.');
+        return;
+      }
       setStep(2);
     } else if (step === 2) {
       setStep(3);
@@ -124,13 +146,17 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({ isOpen, onClose, defau
 
   const handleSave = () => {
     if (isSubmitting) return;
+    setErrorMsg('');
     setIsSubmitting(true);
 
     const numAmount = parseFloat(amount.replace(',', '.'));
-    if (!numAmount || numAmount <= 0) {
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
+      setErrorMsg('Informe um valor válido maior que zero.');
       setIsSubmitting(false);
       return;
     }
+
+    try {
 
     const partnerName =
       recipient === 'partner1'
@@ -233,19 +259,30 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({ isOpen, onClose, defau
       handleReset();
       onClose();
     }, 1300);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Não foi possível registrar esta entrada.'
+      );
+      setIsSubmitting(false);
+    }
   };
 
   const handleReset = () => {
     setStep(1);
     setAmount('');
+    setRecipient('partner1');
     setDescription('');
     setHospitalName('');
+    setShiftHours(12);
     setSelectedPendingShiftId('');
     setIncomeType('salario');
     setShiftReceiptMode('pending_shift');
+    setShiftDateWorked(defaultDate || new Date().toISOString().split('T')[0]);
+    setErrorMsg('');
   };
 
   const handleClose = () => {
+    if (isSubmitting) return;
     handleReset();
     onClose();
   };
@@ -649,6 +686,15 @@ export const IncomeModal: React.FC<IncomeModalProps> = ({ isOpen, onClose, defau
                     </div>
                   )}
                 </div>
+              )}
+
+              {errorMsg && (
+                <p
+                  role="alert"
+                  className="mt-4 max-w-md mx-auto w-full p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-semibold text-rose-300 text-center"
+                >
+                  {errorMsg}
+                </p>
               )}
             </>
           )}

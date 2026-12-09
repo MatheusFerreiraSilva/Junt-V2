@@ -723,6 +723,19 @@ export async function updateHouseholdTransactionBucketRemote(
   }
 }
 
+export async function deleteHouseholdTransactionRemote(
+  firestore: Firestore,
+  householdId: string,
+  txId: string
+): Promise<void> {
+  const path = `households/${householdId}/transactions/${txId}`;
+  try {
+    await deleteDoc(doc(firestore, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function persistSharedAllowanceExpenseRemote(
   firestore: Firestore,
   householdId: string,
@@ -837,6 +850,14 @@ function serializeGoalContributionPayload(contrib: Omit<GoalContribution, 'id'>)
     amount: roundMoney(contrib.amount),
     source: contrib.source,
     contributorUid: contrib.contributorUid ?? null,
+    ...(contrib.programmedPurchaseId !== undefined
+      ? {
+          programmedPurchaseId:
+            typeof contrib.programmedPurchaseId === 'string' && contrib.programmedPurchaseId.trim()
+              ? contrib.programmedPurchaseId.trim().slice(0, 128)
+              : null,
+        }
+      : {}),
     date: (contrib.date || new Date().toISOString().slice(0, 10)).trim().slice(0, 64),
     cycleId: normalizeFirestoreCycleId(contrib.cycleId),
     ...(contrib.note !== undefined

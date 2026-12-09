@@ -1706,6 +1706,14 @@ function serializeGoalContributionRecord(contrib: Omit<GoalContribution, 'id'>):
     amount: roundMoney(contrib.amount),
     source: contrib.source,
     contributorUid: contrib.contributorUid ?? null,
+    ...(contrib.programmedPurchaseId !== undefined
+      ? {
+          programmedPurchaseId:
+            typeof contrib.programmedPurchaseId === 'string' && contrib.programmedPurchaseId.trim()
+              ? contrib.programmedPurchaseId.trim().slice(0, 128)
+              : null,
+        }
+      : {}),
     date: contrib.date,
     cycleId: contrib.cycleId,
     ...(contrib.note !== undefined

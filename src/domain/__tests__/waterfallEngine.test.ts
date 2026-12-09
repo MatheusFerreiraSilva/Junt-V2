@@ -622,5 +622,40 @@ describe('waterfallEngine (Protocolos B.1 a B.4)', () => {
     expect(res.totalAllocatedOrSpent).toBe(10450);
     expect(res.cashOvercommittedAmount).toBe(450);
   });
+
+  it('Etapa 15.5 — ProgrammedPurchaseEnvelope desconta freeCashInAccountNow apenas pela parcela alocada do caixa livre no ciclo ativo', () => {
+    const res = evaluateWaterfall({
+      householdConfig: { allowanceFloor: 0, allowanceCap: 0, mandatoryGoalRate: 0.1 },
+      liquidity: { settledIncomesTotal: 10000, previousMonthCarryOver: 0 },
+      housingTotal: 0,
+      essentialFixedTotal: 0,
+      cancelableFixedTotal: 0,
+      installmentsTotal: 0,
+      groceriesAmount: 0,
+      routineAmount: 0,
+      bufferAmount: 0,
+      executedGoalContributionsTotal: 0,
+      wave: 1,
+      programmedPurchases: [
+        {
+          id: 'env-accumulated',
+          title: 'Notebook Clínico',
+          targetAmount: 6000,
+          currentAmount: 4500, // R$ 3.000 de ciclos anteriores/pot2_free + R$ 1.500 do caixa livre deste ciclo
+          monthlyRequiredContribution: 1500,
+          category: 'profissional',
+          status: 'saving',
+          createdAt: '2026-10-01T10:00:00.000Z',
+        },
+      ],
+      programmedPurchaseCycleFreeCashAllocated: 1500,
+    });
+
+    expect(res.programmedPurchaseLockedBalance).toBe(4500);
+    expect(res.programmedPurchaseCycleFreeCashAllocated).toBe(1500);
+    // Deduz apenas os R$ 1.500 alocados do caixa livre no ciclo ativo (jamais os R$ 4.500 acumulados!)
+    expect(res.totalAllocatedOrSpent).toBe(1500);
+    expect(res.freeCashInAccountNow).toBe(8500);
+  });
 });
 

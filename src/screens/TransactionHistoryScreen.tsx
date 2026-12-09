@@ -76,6 +76,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
     v23SharedAllowanceExpenses,
     myAllowanceExpenses,
     reclassifyTransactionBucket,
+    deleteV23Transaction,
     deleteExpense,
     deleteIncome,
     reverseFinancialOperation,
@@ -84,6 +85,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
 
   const [triageExpense, setTriageExpense] = useState<ExpenseItem | null>(null);
   const [inspectAuditItem, setInspectAuditItem] = useState<StatementItem | null>(null);
+  const [deletingTxId, setDeletingTxId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -344,6 +346,19 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
       await reclassifyTransactionBucket(row.v23TxId, newBucket);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Erro ao reclassificar lançamento.');
+    }
+  };
+
+  const handleDeleteV23Tx = async (row: UnifiedHistoryRow) => {
+    if (!row.v23TxId) return;
+    setActionError('');
+    setDeletingTxId(row.v23TxId);
+    try {
+      await deleteV23Transaction(row.v23TxId);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Não foi possível excluir este lançamento.');
+    } finally {
+      setDeletingTxId(null);
     }
   };
 
@@ -680,6 +695,19 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                       {isInflow ? '+ ' : isInternal ? '' : '- '}
                       {formatCurrency(row.amount)}
                     </div>
+
+                    {row.v23TxId && (
+                      <button
+                        type="button"
+                        disabled={deletingTxId === row.v23TxId}
+                        onClick={() => void handleDeleteV23Tx(row)}
+                        aria-label={`Excluir ${row.title}`}
+                        title="Excluir lançamento"
+                        className="w-8 h-8 rounded-xl hover:bg-rose-500/15 text-[#9CA3AF] hover:text-rose-400 flex items-center justify-center cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
 
                     {row.rawStatementItem && (
                       <div className="flex items-center gap-1">

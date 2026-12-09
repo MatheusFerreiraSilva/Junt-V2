@@ -461,17 +461,31 @@ export function computeCycleInputsFromWorkspace(params: {
     params.storedCycle?.unexpectedBufferLimit ?? params.preferences.defaultBufferLimit
   );
 
+  const cycleGoalContributions = (params.goalContributions ?? []).filter((c) => {
+    if (!c || !Number.isFinite(c.amount) || c.amount <= 0) return false;
+    const contribCycle = c.cycleId
+      ? monthKeyToCycleId(c.cycleId)
+      : c.date
+      ? monthKeyToCycleId(c.date.slice(0, 7))
+      : '';
+    return contribCycle === params.cycleId;
+  });
+
   const executedGoalContributionsTotal = roundMoney(
-    (params.goalContributions ?? [])
-      .filter((c) => {
-        if (!c || !Number.isFinite(c.amount) || c.amount <= 0) return false;
-        const contribCycle = c.cycleId
-          ? monthKeyToCycleId(c.cycleId)
-          : c.date
-          ? monthKeyToCycleId(c.date.slice(0, 7))
-          : '';
-        return contribCycle === params.cycleId;
-      })
+    cycleGoalContributions
+      .filter(
+        (c) =>
+          c.source !== 'programmed_purchase_free_cash' && !c.programmedPurchaseId
+      )
+      .reduce((sum, c) => sum + c.amount, 0)
+  );
+
+  const programmedPurchaseCycleFreeCashAllocated = roundMoney(
+    cycleGoalContributions
+      .filter(
+        (c) =>
+          c.source === 'programmed_purchase_free_cash' || Boolean(c.programmedPurchaseId)
+      )
       .reduce((sum, c) => sum + c.amount, 0)
   );
 
@@ -517,6 +531,7 @@ export function computeCycleInputsFromWorkspace(params: {
     },
     billReserveVault: activeReservedVaultForCycle,
     programmedPurchases: params.programmedPurchases ?? [],
+    programmedPurchaseCycleFreeCashAllocated,
     surplusRouting: params.storedCycle?.surplusRouting ?? 'carry_over',
   });
 

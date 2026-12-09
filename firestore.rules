@@ -437,15 +437,16 @@ service cloud.firestore {
     function isValidGoalContribution(data) {
       return hasNoSecrets(data)
         && data.keys().hasAll(['goalId', 'amount', 'source', 'date', 'cycleId'])
-        && data.keys().hasOnly(['goalId', 'amount', 'source', 'contributorUid', 'date', 'cycleId', 'note'])
+        && data.keys().hasOnly(['goalId', 'amount', 'source', 'contributorUid', 'programmedPurchaseId', 'date', 'cycleId', 'note'])
         && data.goalId is string && data.goalId.size() > 0 && data.goalId.size() <= 128
         && isPositiveMoney(data.amount)
-        && data.source in ['mandatory_10_percent', 'cycle_surplus', 'partner_allowance_sweep']
+        && data.source in ['mandatory_10_percent', 'cycle_surplus', 'partner_allowance_sweep', 'programmed_purchase_free_cash']
         && (
           data.source != 'partner_allowance_sweep'
           || ('contributorUid' in data && data.contributorUid is string && data.contributorUid == request.auth.uid)
         )
         && (!('contributorUid' in data) || data.contributorUid == null || (data.contributorUid is string && data.contributorUid.size() <= 128))
+        && (!('programmedPurchaseId' in data) || data.programmedPurchaseId == null || (data.programmedPurchaseId is string && data.programmedPurchaseId.size() <= 128))
         && data.date is string && data.date.size() > 0 && data.date.size() <= 64
         && isCycleId(data.cycleId)
         && (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 300));

@@ -1020,6 +1020,12 @@ export interface WaterfallEvaluationInput {
   programmedPurchaseLockedBalance?: number;
   /** Protocolo Y v4: Envelopes de Compra Programada */
   programmedPurchases?: ProgrammedPurchaseEnvelope[];
+  /**
+   * Protocolo Y v4 (Etapa 15.5): Apenas aportes executados NESTE ciclo com origem 'free_cash'
+   * reduzem o freeCashInAccountNow do ciclo atual. Transferências internas do Pote 2 ('pot2_free')
+   * e saldos acumulados de meses anteriores não deduzem o caixa livre do ciclo atual.
+   */
+  programmedPurchaseCycleFreeCashAllocated?: number;
 }
 
 export interface WaterfallEvaluationResult {
@@ -1042,6 +1048,7 @@ export interface WaterfallEvaluationResult {
   allowancesAllocatedTotal: number;
   billReserveVaultBalance: number;
   programmedPurchaseLockedBalance: number;
+  programmedPurchaseCycleFreeCashAllocated: number;
   totalAllocatedOrSpent: number;
   freeCashInAccountNow: number;
   cashOvercommittedAmount: number;
@@ -1147,6 +1154,11 @@ export function evaluateWaterfall(
           0
         )
   );
+  const programmedPurchaseCycleFreeCashAllocated = roundMoney(
+    input.programmedPurchaseCycleFreeCashAllocated !== undefined
+      ? Math.max(0, input.programmedPurchaseCycleFreeCashAllocated)
+      : programmedPurchaseLockedBalance
+  );
 
   const totalMonthPool = roundMoney(
     liquidity.newNetIncome + liquidity.previousMonthCarryOver
@@ -1178,7 +1190,7 @@ export function evaluateWaterfall(
       allowancesAllocatedTotal +
       liquidity.taxVaultLockedTotal +
       billReserveVaultBalance +
-      programmedPurchaseLockedBalance
+      programmedPurchaseCycleFreeCashAllocated
   );
   const freeCashInAccountNow = roundMoney(
     Math.max(0, totalMonthPool - totalAllocatedOrSpent)
@@ -1324,6 +1336,7 @@ export function evaluateWaterfall(
     allowancesAllocatedTotal,
     billReserveVaultBalance,
     programmedPurchaseLockedBalance,
+    programmedPurchaseCycleFreeCashAllocated,
     totalAllocatedOrSpent,
     freeCashInAccountNow,
     cashOvercommittedAmount,

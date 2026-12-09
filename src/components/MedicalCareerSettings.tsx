@@ -162,8 +162,8 @@ function PartnerCareerCard({ partner }: { partner: 'partner1' | 'partner2' }) {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    if (!isDirty && state.profile[field]) {
-      setCareer(state.profile[field]!);
+    if (!isDirty) {
+      setCareer(state.profile[field] || { stage: 'graduacao' });
     }
   }, [state.profile, field, isDirty]);
 

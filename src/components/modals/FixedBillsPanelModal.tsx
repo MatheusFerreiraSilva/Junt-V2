@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   X,
   CheckCircle2,
@@ -35,25 +35,58 @@ export const FixedBillsPanelModal: React.FC<FixedBillsPanelModalProps> = ({
   const {
     state,
     viewMode,
+    viewLens = 'couple',
+    currentUser,
+    coupleAccount,
+    householdConfig,
     payFixedBill,
     unpayFixedBill,
     triggerCelebration,
   } = useFinance();
+
+  const myUid = currentUser?.uid || 'local-user';
+  const myPartnerRole: 'partner1' | 'partner2' =
+    (coupleAccount?.partner2Uid && coupleAccount.partner2Uid === myUid) ||
+    (householdConfig.memberUids.length >= 2 && householdConfig.memberUids[1] === myUid)
+      ? 'partner2'
+      : 'partner1';
 
   const [selectedMonth, setSelectedMonth] = useState<string>(
     initialMonth || state.currentMonth || new Date().toISOString().slice(0, 7)
   );
 
   const [scope, setScope] = useState<DomainScope>(
-    viewMode === 'partner1' ? 'partner1' : viewMode === 'partner2' ? 'partner2' : 'casal'
+    viewLens === 'individual'
+      ? myPartnerRole
+      : viewMode === 'partner1'
+        ? 'partner1'
+        : viewMode === 'partner2'
+          ? 'partner2'
+          : 'casal'
   );
 
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'paid'>('all');
   const [filterNature, setFilterNature] = useState<'all' | 'essential' | 'optional'>('all');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedMonth(initialMonth || state.currentMonth || new Date().toISOString().slice(0, 7));
+    setScope(
+      viewLens === 'individual'
+        ? myPartnerRole
+        : viewMode === 'partner1'
+          ? 'partner1'
+          : viewMode === 'partner2'
+            ? 'partner2'
+            : 'casal'
+    );
+  }, [isOpen, initialMonth, state.currentMonth, viewLens, viewMode, myPartnerRole]);
+
+  const effectiveScope: DomainScope = viewLens === 'individual' ? myPartnerRole : scope;
+
   const summary = useMemo(() => {
-    return calculateFixedBillsSummary(state, selectedMonth, scope);
-  }, [state, selectedMonth, scope]);
+    return calculateFixedBillsSummary(state, selectedMonth, effectiveScope);
+  }, [state, selectedMonth, effectiveScope]);
 
   if (!isOpen) return null;
 
@@ -91,9 +124,15 @@ export const FixedBillsPanelModal: React.FC<FixedBillsPanelModalProps> = ({
             {/* Scope Switcher */}
             <div className="inline-flex p-1 bg-[#1E2024] rounded-xl border border-[#383D47]">
               <button
-                onClick={() => setScope('casal')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  scope === 'casal'
+                type="button"
+                disabled={viewLens === 'individual'}
+                onClick={() => {
+                  if (viewLens !== 'individual') setScope('casal');
+                }}
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${
+                  viewLens === 'individual' ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                } ${
+                  effectiveScope === 'casal'
                     ? 'bg-[var(--accent-primary)] text-[#1E2024]'
                     : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
                 }`}
@@ -101,9 +140,19 @@ export const FixedBillsPanelModal: React.FC<FixedBillsPanelModalProps> = ({
                 👥 Casal
               </button>
               <button
-                onClick={() => setScope('partner1')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  scope === 'partner1'
+                type="button"
+                disabled={viewLens === 'individual' && myPartnerRole !== 'partner1'}
+                onClick={() => {
+                  if (viewLens !== 'individual' || myPartnerRole === 'partner1') {
+                    setScope('partner1');
+                  }
+                }}
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${
+                  viewLens === 'individual' && myPartnerRole !== 'partner1'
+                    ? 'opacity-40 cursor-not-allowed'
+                    : 'cursor-pointer'
+                } ${
+                  effectiveScope === 'partner1'
                     ? 'bg-[var(--accent-primary)] text-[#1E2024]'
                     : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
                 }`}
@@ -111,9 +160,19 @@ export const FixedBillsPanelModal: React.FC<FixedBillsPanelModalProps> = ({
                 👤 {state.profile.partner1Name || 'P1'}
               </button>
               <button
-                onClick={() => setScope('partner2')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  scope === 'partner2'
+                type="button"
+                disabled={viewLens === 'individual' && myPartnerRole !== 'partner2'}
+                onClick={() => {
+                  if (viewLens !== 'individual' || myPartnerRole === 'partner2') {
+                    setScope('partner2');
+                  }
+                }}
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${
+                  viewLens === 'individual' && myPartnerRole !== 'partner2'
+                    ? 'opacity-40 cursor-not-allowed'
+                    : 'cursor-pointer'
+                } ${
+                  effectiveScope === 'partner2'
                     ? 'bg-[var(--accent-secondary)] text-[#F4F5F7]'
                     : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
                 }`}
@@ -139,7 +198,7 @@ export const FixedBillsPanelModal: React.FC<FixedBillsPanelModalProps> = ({
               <div className="flex items-center gap-2">
                 <Shield className="w-5 h-5 text-[var(--accent-secondary)]" />
                 <span className="text-sm font-black text-[#F4F5F7] uppercase tracking-wider">
-                  Balanço Reconciliado de Fixos ({scope === 'casal' ? 'Casal' : scope})
+                  Balanço Reconciliado de Fixos ({effectiveScope === 'casal' ? 'Casal' : effectiveScope})
                 </span>
               </div>
 

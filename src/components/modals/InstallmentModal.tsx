@@ -37,6 +37,8 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({ isOpen, onCl
   const [purchaseDate, setPurchaseDate] = useState(() =>
     new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   );
+  const creditCards = householdConfig.creditCards || [];
+  const [selectedCardId, setSelectedCardId] = useState(creditCards[0]?.id || '');
   const [saving, setSaving] = useState(false);
   const [successCelebration, setSuccessCelebration] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -63,6 +65,7 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({ isOpen, onCl
     setInstallmentsCount(6);
     setScope('house');
     setBucket('routine');
+    setSelectedCardId(creditCards[0]?.id || '');
     setSuccessCelebration(false);
     onClose();
   };
@@ -86,6 +89,8 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({ isOpen, onCl
 
     setSaving(true);
     try {
+      const resolvedCardId =
+        scope === 'house' ? selectedCardId || creditCards[0]?.id || undefined : undefined;
       await addCascadeTransaction({
         destination: scope === 'house' ? 'house_routine' : 'solo_allowance',
         title: title.trim(),
@@ -93,6 +98,7 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({ isOpen, onCl
         date: purchaseDate || `${state.currentMonth}-10`,
         bucket: scope === 'house' ? bucket : undefined,
         installmentsCount,
+        ...(resolvedCardId ? { cardId: resolvedCardId } : {}),
       });
       setSuccessCelebration(true);
       triggerCelebration();
@@ -297,6 +303,30 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({ isOpen, onCl
                       </button>
                     ))}
                   </div>
+
+                  {creditCards.length > 0 && (
+                    <div className="mt-3">
+                      <label
+                        htmlFor="installment-card-select"
+                        className="block text-xs font-bold text-[#9CA3AF] mb-1"
+                      >
+                        Cartão vinculado
+                      </label>
+                      <select
+                        id="installment-card-select"
+                        value={selectedCardId || creditCards[0]?.id || ''}
+                        onChange={(e) => setSelectedCardId(e.target.value)}
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-medium text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-primary)]"
+                      >
+                        {creditCards.map((card) => (
+                          <option key={card.id} value={card.id}>
+                            {card.name}
+                            {card.last4 ? ` •••• ${card.last4}` : ''} (fecha dia {card.closingDay}, vence dia {card.dueDay})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
 
