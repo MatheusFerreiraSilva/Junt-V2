@@ -239,6 +239,20 @@ export function mergeV23InstallmentPlans(
       startCycleId,
       endCycleId,
       importHash: inst.requestId ?? null,
+      ...(inst.bankName ? { cardId: inst.bankName } : {}),
+      ...(inst.purchaseDate ? { purchaseDate: inst.purchaseDate } : {}),
+      ...(inst.archetype ? { archetype: inst.archetype } : {}),
+      ...(inst.eventDate ? { eventDate: inst.eventDate } : {}),
+      ...(typeof inst.isInternationalEvent === 'boolean'
+        ? { isInternationalEvent: inst.isInternationalEvent }
+        : {}),
+      ...(inst.cashPriceForArbitrage !== undefined
+        ? { cashPriceForArbitrage: inst.cashPriceForArbitrage }
+        : {}),
+      ...(typeof inst.isRecurringSubscription === 'boolean'
+        ? { isRecurringSubscription: inst.isRecurringSubscription }
+        : {}),
+      ...(inst.splitRatio ? { splitRatio: inst.splitRatio } : {}),
     });
   }
 

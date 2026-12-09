@@ -1,23 +1,39 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  Calculator,
   Calendar,
   Check,
   ChevronDown,
   ChevronUp,
+  CreditCard,
   Plus,
   RotateCcw,
-  ShieldCheck,
   Sparkles,
   Trash2,
   TrendingDown,
   Zap,
 } from 'lucide-react';
 import { AdvanceInstallmentModal } from '../components/AdvanceInstallmentModal';
+import { FragmentationRadarCard } from '../components/credit/FragmentationRadarCard';
+import { InstallmentCapHeroCard } from '../components/credit/InstallmentCapHeroCard';
+import { InvoiceTripartitePanel } from '../components/credit/InvoiceTripartitePanel';
+import { SmartPurchaseSimulatorCard } from '../components/credit/SmartPurchaseSimulatorCard';
 import { CATEGORIES_BASE, useFinance } from '../context/FinanceContext';
-import { addCyclesToCycleId } from '../domain/waterfallEngine';
-import { InstallmentPurchase } from '../types/finance';
+import {
+  DEFAULT_NET_MONTHLY_CDI,
+  DEFAULT_SHIELD_FLOOR_MONTHS,
+  EXPENSE_ARCHETYPES_CATALOG,
+  buildInvoiceTripartiteBreakdown,
+  buildTwelveMonthCashForecast,
+  computeConservativeBaseIncome,
+  evaluateInstallmentCommitment,
+  summarizeBillReserveVault,
+} from '../domain/creditDebitEngine';
+import {
+  CreditDebitScope,
+  InstallmentPlan,
+  InstallmentPurchase,
+  ScreenId,
+} from '../types/finance';
 import {
   addMonths,
   formatCurrency,
@@ -25,117 +41,331 @@ import {
   formatShortMonthYear,
 } from '../utils/formatters';
 import { buildInstallmentSchedule, remainingInstallmentValue } from '../utils/installmentMoney';
-import { cycleIdToMonthKey, isPlanActiveInCycle } from '../utils/v23Helpers';
+import { cycleIdToMonthKey } from '../utils/v23Helpers';
 
 interface InstallmentsScreenProps {
   onOpenInstallmentModal: () => void;
+  onNavigate?: (screen: ScreenId) => void;
+}
+
+function resolvePlanShareForPartner(
+  plan: InstallmentPlan,
+  legacyMatch: InstallmentPurchase | undefined,
+  myPartnerRole: 'partner1' | 'partner2'
+): number {
+  const splitRatio = plan.splitRatio ?? legacyMatch?.splitRatio;
+  if (splitRatio) {
+    const p1 = Number(splitRatio.partner1Pct) || 0;
+    const p2 = Number(splitRatio.partner2Pct) || 0;
+    const total = p1 + p2;
+    if (total > 0) {
+      return myPartnerRole === 'partner1' ? p1 / total : p2 / total;
+    }
+  }
+  const paidBy = legacyMatch?.paidBy;
+  if (paidBy === myPartnerRole) return 1;
+  if (paidBy === 'partner1' || paidBy === 'partner2') return 0;
+  return 0.5;
 }
 
 export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
   onOpenInstallmentModal,
+  onNavigate,
 }) => {
   const {
     state,
+    currentUser,
     activeCycleId,
     householdConfig,
     waterfallResult,
-    v23InstallmentPlans,
-    activeInstallments,
-    simulateInstallment,
+    v23InstallmentPlans = [],
+    activeInstallments = [],
     addCascadeTransaction,
     recordInstallmentPayment,
     reverseInstallmentPayment,
     deleteInstallment,
+    viewLens = 'couple',
+    creditDebitSummary,
+    v23Transactions = [],
+    v23MedicalShifts = [],
+    billReserveVault = [],
+    createProgrammedPurchase,
+    investmentPolicy,
+    shieldMetrics,
+    threePotsSummary,
+    rollingEssentialCost,
+    coupleAccount,
   } = useFinance();
 
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
   const [selectedAdvanceInst, setSelectedAdvanceInst] = useState<InstallmentPurchase | null>(null);
   const [expandedScheduleId, setExpandedScheduleId] = useState<string | null>(null);
+  const [selectedCardId, setSelectedCardId] = useState<string>('all');
 
-  // Interactive "Posso Parcelar?" Simulator
-  const [simScope, setSimScope] = useState<'house' | 'solo_allowance'>('house');
-  const [simTitle, setSimTitle] = useState('');
-  const [simAmount, setSimAmount] = useState('2400');
-  const [simCount, setSimCount] = useState(6);
-  const [simBusy, setSimBusy] = useState(false);
-  const [simMessage, setSimMessage] = useState<string | null>(null);
-
-  const parsedSimAmount = parseFloat(simAmount.replace(',', '.')) || 0;
-  const simulation = useMemo(
-    () =>
-      simulateInstallment({
-        purchaseAmount: parsedSimAmount,
-        installmentsCount: simCount,
-        scope: simScope,
-      }),
-    [parsedSimAmount, simCount, simScope, simulateInstallment]
+  const scope: CreditDebitScope = viewLens === 'individual' ? 'individual' : 'couple';
+  const partnerUidMap = useMemo(
+    () => ({
+      partner1Uid: coupleAccount?.partner1Uid || householdConfig.memberUids?.[0] || currentUser?.uid,
+      partner2Uid: coupleAccount?.partner2Uid || householdConfig.memberUids?.[1],
+    }),
+    [coupleAccount?.partner1Uid, coupleAccount?.partner2Uid, householdConfig.memberUids, currentUser?.uid]
   );
 
-  const { referenceIncome3M } = waterfallResult.liquidity;
-  const instGuard = waterfallResult.guards.installments;
-  const ratioPct = Number((instGuard.ratio * 100).toFixed(1));
-  const minPct = Math.round(instGuard.minRate * 100);
-  const targetPct = Math.round(instGuard.targetRate * 100);
-  const maxPct = Math.round(instGuard.maxRate * 100);
-  const trackFillPct = Math.min(100, Math.round((instGuard.ratio / Math.max(0.01, instGuard.maxRate)) * 100));
+  const myPartnerRole: 'partner1' | 'partner2' = useMemo(() => {
+    if (currentUser?.uid && partnerUidMap.partner2Uid === currentUser.uid) {
+      return 'partner2';
+    }
+    return 'partner1';
+  }, [currentUser?.uid, partnerUidMap.partner2Uid]);
 
-  const activePlansInCycle = useMemo(
-    () => v23InstallmentPlans.filter((plan) => isPlanActiveInCycle(plan, activeCycleId)),
-    [v23InstallmentPlans, activeCycleId]
+  const myPartnerName =
+    myPartnerRole === 'partner2'
+      ? state.profile?.partner2Name || currentUser?.displayName || 'Você'
+      : state.profile?.partner1Name || currentUser?.displayName || 'Você';
+
+  const creditCards = useMemo(
+    () => householdConfig.creditCards || [],
+    [householdConfig.creditCards]
+  );
+  const legacyById = useMemo(
+    () => new Map(activeInstallments.map((inst) => [inst.id, inst])),
+    [activeInstallments]
   );
 
-  // 7-month relief timeline over v23InstallmentPlans
-  const reliefTimeline = useMemo(() => {
-    const baseline = instGuard.total;
-    return Array.from({ length: 7 }).map((_, idx) => {
-      const cid = addCyclesToCycleId(activeCycleId, idx);
-      const monthKey = cycleIdToMonthKey(cid);
-      const committed = v23InstallmentPlans
-        .filter((plan) => isPlanActiveInCycle(plan, cid))
-        .reduce((sum, plan) => sum + (plan.installmentAmount || 0), 0);
-      const endingHere = v23InstallmentPlans.filter((plan) => plan.endCycleId === cid);
-      const relief = Math.max(0, baseline - committed);
-      const pctOf3M =
-        referenceIncome3M > 0 ? Number(((committed / referenceIncome3M) * 100).toFixed(1)) : 0;
+  // Scoped installment plans so Meu Espaço strictly filters/scales partner shares
+  const scopedPlans = useMemo(() => {
+    return v23InstallmentPlans
+      .map((plan) => {
+        const legacy = plan.id ? legacyById.get(plan.id) : undefined;
+        const share =
+          scope === 'individual' ? resolvePlanShareForPartner(plan, legacy, myPartnerRole) : 1;
+        if (share <= 0) return null;
+        return {
+          plan:
+            share < 1
+              ? {
+                  ...plan,
+                  installmentAmount: Number((plan.installmentAmount * share).toFixed(2)),
+                }
+              : plan,
+          rawPlan: plan,
+          share,
+          legacy,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+  }, [v23InstallmentPlans, legacyById, scope, myPartnerRole]);
+
+  // Conservative base income for both couple and individual simulator modes
+  const coupleConservativeBase = useMemo(() => {
+    if (creditDebitSummary && creditDebitSummary.scope === 'couple') {
+      return creditDebitSummary.conservativeBase;
+    }
+    const declaredCoupleFallback =
+      (state.profile?.partner1Income || 0) + (state.profile?.partner2Income || 0) ||
+      waterfallResult?.liquidity?.referenceIncome3M ||
+      0;
+    return computeConservativeBaseIncome({
+      incomes: state.incomes || [],
+      shifts: v23MedicalShifts,
+      scope: 'couple',
+      partnerUidMap,
+      defaultShiftTaxRate: householdConfig.defaultShiftTaxRate,
+      referenceMonthKey: state.currentMonth,
+      fallbackFixedMonthlyIncome: declaredCoupleFallback,
+    });
+  }, [
+    creditDebitSummary,
+    state.incomes,
+    state.currentMonth,
+    state.profile?.partner1Income,
+    state.profile?.partner2Income,
+    waterfallResult?.liquidity?.referenceIncome3M,
+    v23MedicalShifts,
+    partnerUidMap,
+    householdConfig.defaultShiftTaxRate,
+  ]);
+
+  const individualConservativeBase = useMemo(() => {
+    if (creditDebitSummary && creditDebitSummary.scope === 'individual') {
+      return creditDebitSummary.conservativeBase;
+    }
+    const partnerDeclared =
+      myPartnerRole === 'partner2'
+        ? state.profile?.partner2Income || 0
+        : state.profile?.partner1Income || 0;
+    const fallback =
+      partnerDeclared > 0
+        ? partnerDeclared
+        : (coupleConservativeBase.conservativeBaseMonthly || 0) * 0.5;
+    return computeConservativeBaseIncome({
+      incomes: state.incomes || [],
+      shifts: v23MedicalShifts,
+      scope: 'individual',
+      partnerId: myPartnerRole,
+      partnerUidMap,
+      defaultShiftTaxRate: householdConfig.defaultShiftTaxRate,
+      referenceMonthKey: state.currentMonth,
+      fallbackFixedMonthlyIncome: fallback,
+    });
+  }, [
+    creditDebitSummary,
+    myPartnerRole,
+    state.profile?.partner1Income,
+    state.profile?.partner2Income,
+    state.incomes,
+    state.currentMonth,
+    coupleConservativeBase.conservativeBaseMonthly,
+    v23MedicalShifts,
+    partnerUidMap,
+    householdConfig.defaultShiftTaxRate,
+  ]);
+
+  const activeConservativeBase =
+    scope === 'individual' ? individualConservativeBase : coupleConservativeBase;
+
+  const commitment = useMemo(() => {
+    if (creditDebitSummary && creditDebitSummary.scope === scope) {
+      return creditDebitSummary.installmentCommitment;
+    }
+    return evaluateInstallmentCommitment({
+      conservativeBaseMonthly: activeConservativeBase.conservativeBaseMonthly,
+      activePlans: v23InstallmentPlans,
+      scope,
+      partnerId: scope === 'individual' ? myPartnerRole : undefined,
+      partnerUidMap,
+      currentCycleId: activeCycleId,
+      shifts: v23MedicalShifts,
+      hospitals: householdConfig.hospitals,
+      creditCards,
+      billReserveVault,
+      freeCashInAccountNow: waterfallResult?.freeCashInAccountNow,
+    });
+  }, [
+    creditDebitSummary,
+    scope,
+    activeConservativeBase.conservativeBaseMonthly,
+    v23InstallmentPlans,
+    myPartnerRole,
+    partnerUidMap,
+    activeCycleId,
+    v23MedicalShifts,
+    householdConfig.hospitals,
+    creditCards,
+    billReserveVault,
+    waterfallResult?.freeCashInAccountNow,
+  ]);
+
+  const invoiceTripartite = useMemo(() => {
+    if (creditDebitSummary && creditDebitSummary.scope === scope) {
+      return creditDebitSummary.invoiceTripartite;
+    }
+    return buildInvoiceTripartiteBreakdown({
+      cycleId: activeCycleId,
+      creditCards,
+      transactions: v23Transactions,
+      legacyExpenses: state.expenses || [],
+      installmentPlans: scopedPlans.map((s) => s.plan),
+      legacyInstallments: activeInstallments,
+      billReserveVault,
+    });
+  }, [
+    creditDebitSummary,
+    scope,
+    activeCycleId,
+    creditCards,
+    v23Transactions,
+    state.expenses,
+    scopedPlans,
+    activeInstallments,
+    billReserveVault,
+  ]);
+
+  const billReserveSummary = useMemo(() => {
+    if (creditDebitSummary && creditDebitSummary.scope === scope) {
+      return creditDebitSummary.billReserveSummary;
+    }
+    return summarizeBillReserveVault(billReserveVault);
+  }, [creditDebitSummary, scope, billReserveVault]);
+
+  // 8-month Release Step Timeline (buildTwelveMonthCashForecast) over Conservative Base Income
+  const releaseTimeline = useMemo(() => {
+    const forecast = buildTwelveMonthCashForecast({
+      startCycleId: activeCycleId,
+      conservativeBaseMonthly: activeConservativeBase.conservativeBaseMonthly,
+      fixedMonthlyCommitments: 0,
+      variableMonthlyAverage: 0,
+      activePlans: scopedPlans.map((s) => s.plan),
+      receivableShifts: v23MedicalShifts.map((s) => ({
+        hospitalId: s.hospitalId,
+        institution: s.institution,
+        shiftDate: s.shiftDate,
+        expectedPayDate: s.expectedPayDate,
+        grossAmount: s.grossAmount,
+        netAmount: s.netAmount,
+        v2Status: s.status,
+      })),
+      hospitals: householdConfig.hospitals,
+    });
+    return forecast.slice(0, 8).map((month) => {
+      const capPct =
+        activeConservativeBase.conservativeBaseMonthly > 0
+          ? Number(
+              (
+                (month.installmentsProjected / activeConservativeBase.conservativeBaseMonthly) *
+                100
+              ).toFixed(1)
+            )
+          : 0;
       return {
-        cycleId: cid,
-        monthKey,
-        committed,
-        pctOf3M,
-        relief,
-        endingCount: endingHere.length,
+        ...month,
+        incomePct: capPct,
       };
     });
-  }, [activeCycleId, instGuard.total, referenceIncome3M, v23InstallmentPlans]);
+  }, [
+    activeCycleId,
+    activeConservativeBase.conservativeBaseMonthly,
+    scopedPlans,
+    v23MedicalShifts,
+    householdConfig.hospitals,
+  ]);
 
-  const nextReliefMilestone = useMemo(() => {
-    const firstRelief = reliefTimeline.find((item, idx) => idx > 0 && item.relief > 0);
-    return firstRelief || null;
-  }, [reliefTimeline]);
+  const nextReleaseMilestone = useMemo(
+    () => releaseTimeline.find((m, idx) => idx > 0 && m.hasReleaseStep) || null,
+    [releaseTimeline]
+  );
 
-  const handleRegisterFromSim = async () => {
-    if (simulation.verdict === 'blocked' || parsedSimAmount <= 0) return;
-    setSimMessage(null);
-    setSimBusy(true);
-    try {
-      await addCascadeTransaction({
-        destination: simScope === 'house' ? 'house_routine' : 'solo_allowance',
-        title: simTitle.trim() || 'Compra Parcelada Simulada',
-        amount: parsedSimAmount,
-        date: `${state.currentMonth}-10`,
-        bucket: 'routine',
-        installmentsCount: simCount,
-      });
-      setSimTitle('');
-      setSimMessage('Parcelamento registrado e aplicado à cascata.');
-    } catch (err) {
-      setSimMessage(err instanceof Error ? err.message : 'Erro ao registrar parcelamento.');
-    } finally {
-      setSimBusy(false);
+  // Filter displayed plans by selected card from InvoiceTripartitePanel
+  const filteredPlans = useMemo(() => {
+    if (selectedCardId === 'all') return scopedPlans;
+    return scopedPlans.filter(({ plan, legacy }) => {
+      const cardKey = (plan.cardId || legacy?.bankName || 'sem_cartao').trim() || 'sem_cartao';
+      return cardKey === selectedCardId;
+    });
+  }, [scopedPlans, selectedCardId]);
+
+  const completedInstallments = useMemo(() => {
+    const list = (state.installments || []).filter((i) => !i.active);
+    if (scope !== 'individual') return list;
+    return list.filter((i) => i.paidBy === myPartnerRole || i.paidBy === 'both');
+  }, [state.installments, scope, myPartnerRole]);
+
+  // Protocolo X context values for Simulator IRR & Shield < 4m guard
+  const shieldFloorMonths = householdConfig.shieldFloorMonths ?? DEFAULT_SHIELD_FLOOR_MONTHS;
+  const shieldBalance =
+    threePotsSummary?.shieldPot?.marketBalance ??
+    shieldMetrics?.currentShieldBalance ??
+    0;
+  const monthlySurvivalBurnRate =
+    rollingEssentialCost ?? shieldMetrics?.essentialMonthlyBase ?? 0;
+  const netMonthlyCdi = useMemo(() => {
+    const rawYield = investmentPolicy?.expectedAnnualNetYieldPct;
+    const annual = typeof rawYield === 'number' ? rawYield : rawYield?.shield;
+    if (typeof annual === 'number' && annual > 0) {
+      return Math.pow(1 + annual / 100, 1 / 12) - 1;
     }
-  };
-
-  const completedInstallments = state.installments.filter((i) => !i.active);
+    return DEFAULT_NET_MONTHLY_CDI;
+  }, [investmentPolicy?.expectedAnnualNetYieldPct]);
 
   return (
     <div className="space-y-6 pb-20">
@@ -143,10 +373,12 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-[#F4F5F7] font-display tracking-tight">
-            Trava de Parcelas ({minPct}%–{maxPct}% Renda 3M)
+            Crédito &amp; Débito
           </h2>
           <p className="text-xs sm:text-sm text-[#9CA3AF]">
-            Medida sobre a média líquida dos últimos 3 ciclos ({formatCurrency(referenceIncome3M)}) com impacto direto na margem do casal.
+            {scope === 'individual'
+              ? `Visão individual de ${myPartnerName}: Fatura Tripartida, teto fixo de 20% sobre a Renda Base Conservadora e simulador inteligente.`
+              : 'Fatura Tripartida (Camadas 2, 3 e 4), semáforo único de 20% sobre a Renda Base Conservadora e simulador de arbitragem.'}
           </p>
         </div>
 
@@ -166,7 +398,7 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
           <button
             type="button"
             onClick={onOpenInstallmentModal}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold transition-all cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#56F09A] hover:brightness-105 text-[#1E2024] text-xs font-semibold transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Nova Parcela</span>
@@ -174,412 +406,158 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
         </div>
       </div>
 
-      {/* Top 3 Bento Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* 1. Janela 10% - 15% - 20% */}
-        <div
-          className={`p-5 rounded-3xl border flex flex-col justify-between transition-colors ${
-            instGuard.status === 'blocked'
-              ? 'bg-rose-500/10 border-rose-500/40 text-[#F4F5F7]'
-              : instGuard.status === 'warning'
-              ? 'bg-amber-500/10 border-amber-500/40 text-[#F4F5F7]'
-              : 'bg-[#26292E] border-[var(--accent-primary)]/40 text-[#F4F5F7]'
-          }`}
-        >
-          <div className="space-y-2">
-            <div
-              className={`flex items-center justify-between text-xs font-bold tracking-wider ${
-                instGuard.status === 'blocked'
-                  ? 'text-rose-300'
-                  : instGuard.status === 'warning'
-                  ? 'text-amber-300'
-                  : 'text-[var(--accent-primary)]'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4" />
-                Termômetro 3M
-              </span>
-              <span>
-                {instGuard.status === 'blocked'
-                  ? 'Bloqueado'
-                  : instGuard.status === 'warning'
-                  ? 'Atenção'
-                  : 'Zona Saudável'}
-              </span>
-            </div>
+      {/* 1. Executive Hero: Fixed 20% Cap + 4-Zone Semáforo + Bill Shield */}
+      <InstallmentCapHeroCard
+        commitment={commitment}
+        conservativeBase={activeConservativeBase}
+        scope={scope}
+        partnerName={myPartnerName}
+      />
 
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-black font-display tabular-nums text-[#F4F5F7]">{ratioPct}%</span>
-              <span className="text-xs font-semibold text-[#9CA3AF] tabular-nums">
-                / teto {maxPct}% ({formatCurrency(instGuard.max20Amount)})
-              </span>
-            </div>
-
-            <div className="text-xs font-bold tabular-nums text-[#F4F5F7]">
-              Comprometido neste ciclo: {formatCurrency(instGuard.total)}
-            </div>
-            <p className="text-[11px] text-[#9CA3AF] leading-relaxed">
-              Alvo saudável até {targetPct}% ({formatCurrency(instGuard.targetAmount)}). Margem restante antes do bloqueio:{' '}
-              <strong className="tabular-nums text-[#F4F5F7]">{formatCurrency(instGuard.marginToMax)}</strong>.
-            </p>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-[#383D47] space-y-2">
-            <div className="relative h-3 bg-[#1E2024] rounded-full overflow-hidden">
-              {/* Target marker at 75% of track (15% out of 20%) */}
-              <div
-                className="absolute top-0 bottom-0 w-0.5 bg-[#F4F5F7]/50 z-10"
-                style={{ left: `${Math.round((targetPct / Math.max(1, maxPct)) * 100)}%` }}
-              />
-              <div
-                className={`h-full rounded-full transition-all duration-700 ease-out ${
-                  instGuard.status === 'blocked'
-                    ? 'bg-rose-500'
-                    : instGuard.status === 'warning'
-                    ? 'bg-amber-400'
-                    : 'bg-[var(--accent-primary)]'
-                }`}
-                style={{ width: `${trackFillPct}%` }}
-              />
-            </div>
-            <div className="flex justify-between text-[10px] font-bold text-[#9CA3AF] tabular-nums">
-              <span>0%</span>
-              <span>Piso {minPct}%</span>
-              <span>Alvo {targetPct}%</span>
-              <span>Teto {maxPct}%</span>
-            </div>
-          </div>
+      {/* 2. Tripartite Invoice Panel + Fragmentation Radar */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-7">
+          <InvoiceTripartitePanel
+            invoiceTripartite={invoiceTripartite}
+            billReserveSummary={billReserveSummary}
+            cardPhysicalLimitAlert={commitment.cardPhysicalLimitAlert}
+            cardPhysicalLimitDetails={commitment.cardPhysicalLimitDetails}
+            creditCards={creditCards}
+            selectedCardId={selectedCardId}
+            onSelectCard={setSelectedCardId}
+            onNavigateToSettings={onNavigate ? () => onNavigate('settings') : undefined}
+            scope={scope}
+          />
         </div>
 
-        {/* 2. Compromissos do Ciclo */}
-        <div className="bg-[#26292E] rounded-3xl p-5 border border-[#383D47] flex flex-col justify-between space-y-3">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs font-bold text-[#9CA3AF]">
-              <span className="flex items-center gap-1.5 tracking-wider">
-                <Calendar className="w-4 h-4 text-[var(--accent-secondary)]" />
-                Parcelas no Ciclo
-              </span>
-              <span className="tabular-nums">{activePlansInCycle.length} planos ativos</span>
-            </div>
-
-            <div>
-              <div className="text-2xl font-black text-[#F4F5F7] font-display tabular-nums">
-                {formatCurrency(instGuard.total)}
-              </div>
-              <p className="text-xs text-[#9CA3AF] mt-0.5">
-                Debitado do bloco de Estrutura (60%) no Caixa Único
-              </p>
-            </div>
-
-            <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-              {activePlansInCycle.slice(0, 5).map((plan) => (
-                <div
-                  key={plan.id}
-                  className="flex items-center justify-between text-xs px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47]"
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="font-bold text-[#F4F5F7] truncate">
-                      {plan.title}
-                    </div>
-                    <div className="text-[10px] text-[#9CA3AF] tabular-nums">
-                      {plan.currentInstallment}/{plan.totalInstallments} · Fim {formatShortMonthYear(cycleIdToMonthKey(plan.endCycleId))}
-                    </div>
-                  </div>
-                  <span className="font-extrabold text-[#F4F5F7] tabular-nums shrink-0">
-                    {formatCurrency(plan.installmentAmount)}
-                  </span>
-                </div>
-              ))}
-              {activePlansInCycle.length === 0 && (
-                <p className="text-xs text-[#6B7280] py-3">Nenhuma parcela ativa neste ciclo.</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* 3. Próximo Alívio Real */}
-        <div className="bg-[#26292E] rounded-3xl p-5 border border-[#383D47] flex flex-col justify-between space-y-3">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs font-bold text-[#9CA3AF]">
-              <span className="flex items-center gap-1.5 tracking-wider">
-                <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
-                Alívio Futuro
-              </span>
-              <span className="tabular-nums">Base 3M</span>
-            </div>
-
-            {nextReliefMilestone ? (
-              <>
-                <div>
-                  <div className="text-2xl font-black text-[var(--accent-primary)] font-display tabular-nums">
-                    +{formatCurrency(nextReliefMilestone.relief)}/mês
-                  </div>
-                  <p className="text-xs text-[#9CA3AF] mt-1">
-                    Em <strong className="text-[#F4F5F7]">{formatMonthYear(nextReliefMilestone.monthKey)}</strong> a carga cai para{' '}
-                    <strong className="tabular-nums text-[#F4F5F7]">{formatCurrency(nextReliefMilestone.committed)}</strong> ({nextReliefMilestone.pctOf3M}% da Renda 3M).
-                  </p>
-                </div>
-              </>
-            ) : (
-              <div>
-                <div className="text-xl font-black text-[#F4F5F7] font-display">
-                  Fluxo estabilizado
-                </div>
-                <p className="text-xs text-[#9CA3AF] mt-1">
-                  Sem quitações programadas nos próximos 6 ciclos além do compromisso atual.
-                </p>
-              </div>
-            )}
-          </div>
-
-          <div className="pt-3 border-t border-[#383D47] flex items-center justify-between text-xs">
-            <span className="text-[#9CA3AF]">Mesada Pessoal (teto 50%):</span>
-            <span className="font-extrabold text-[var(--accent-secondary)] tabular-nums">
-              até {formatCurrency(householdConfig.allowanceFloor * 0.5)}/mês
-            </span>
-          </div>
+        <div className="lg:col-span-5">
+          <FragmentationRadarCard commitment={commitment} />
         </div>
       </div>
 
-      {/* SIMULADOR INTERATIVO "POSSO PARCELAR?" */}
-      <section className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#2F333A] border border-[#383D47] flex items-center justify-center text-[var(--accent-primary)]">
-              <Calculator className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-base font-extrabold text-[#F4F5F7] font-display">
-                Simulador: Posso Parcelar?
-              </h3>
-              <p className="text-xs text-[#9CA3AF]">
-                Teste o impacto antes de passar o cartão no Caixa Único ou na sua Mesada Pessoal.
-              </p>
-            </div>
-          </div>
+      {/* 3. Smart Purchase Simulator (8 Archetypes, Ticket×Term, 3-Exits, Pix IRR, Dated Event) */}
+      <SmartPurchaseSimulatorCard
+        currentMonth={state.currentMonth}
+        currentCycleId={activeCycleId}
+        globalScope={scope}
+        coupleConservativeBaseMonthly={coupleConservativeBase.conservativeBaseMonthly}
+        individualConservativeBaseMonthly={individualConservativeBase.conservativeBaseMonthly}
+        partnerId={myPartnerRole}
+        partnerUidMap={partnerUidMap}
+        activePlans={v23InstallmentPlans}
+        creditCards={creditCards}
+        shifts={v23MedicalShifts}
+        hospitals={householdConfig.hospitals || []}
+        billReserveVault={billReserveVault}
+        freeCashInAccountNow={waterfallResult?.freeCashInAccountNow ?? 0}
+        shieldBalance={shieldBalance}
+        monthlySurvivalBurnRate={monthlySurvivalBurnRate}
+        shieldFloorMonths={shieldFloorMonths}
+        netMonthlyCdi={netMonthlyCdi}
+        onCreateProgrammedPurchase={createProgrammedPurchase}
+        onRegisterPurchase={async (params) => {
+          await addCascadeTransaction({
+            destination: 'house_routine',
+            title: params.title,
+            amount: params.amount,
+            date: params.date,
+            bucket: 'routine',
+            installmentsCount: params.installmentsCount,
+            paymentMethod: params.paymentMethod,
+            cardId: params.cardId,
+            archetype: params.archetype,
+            eventDate: params.eventDate,
+            isInternationalEvent: params.isInternationalEvent,
+            cashPriceForArbitrage: params.cashPriceForArbitrage,
+          });
+        }}
+      />
 
-          <div className="flex items-center bg-[#1E2024] border border-[#383D47] rounded-xl p-1 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setSimScope('house')}
-              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                simScope === 'house'
-                  ? 'bg-[var(--accent-primary)] text-[#1E2024]'
-                  : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
-              }`}
-            >
-              Casal (10%–20% 3M)
-            </button>
-            <button
-              type="button"
-              onClick={() => setSimScope('solo_allowance')}
-              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                simScope === 'solo_allowance'
-                  ? 'bg-[var(--accent-secondary)] text-[#1E2024]'
-                  : 'text-[#9CA3AF] hover:text-[#F4F5F7]'
-              }`}
-            >
-              Mesada Pessoal (50% piso)
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <div>
-            <label htmlFor="sim-title" className="block text-[11px] font-bold text-[#9CA3AF] mb-1">
-              O que pretende comprar?
-            </label>
-            <input
-              id="sim-title"
-              type="text"
-              value={simTitle}
-              onChange={(e) => setSimTitle(e.target.value)}
-              placeholder="Ex: MacBook, Sofá, Curso"
-              className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder:text-[#6B7280] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="sim-amount" className="block text-[11px] font-bold text-[#9CA3AF] mb-1">
-              Valor total (R$)
-            </label>
-            <input
-              id="sim-amount"
-              type="number"
-              min="0"
-              step="50"
-              value={simAmount}
-              onChange={(e) => setSimAmount(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="sim-count" className="block text-[11px] font-bold text-[#9CA3AF] mb-1">
-              Parcelas (x)
-            </label>
-            <select
-              id="sim-count"
-              value={simCount}
-              onChange={(e) => setSimCount(Number(e.target.value))}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-extrabold tabular-nums"
-            >
-              {[2, 3, 4, 5, 6, 8, 10, 12, 18, 24].map((n) => (
-                <option key={n} value={n}>
-                  {n}x
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-end">
-            <button
-              type="button"
-              disabled={simBusy || parsedSimAmount <= 0 || simulation.verdict === 'blocked'}
-              onClick={handleRegisterFromSim}
-              className="w-full bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] py-2.5 px-4 rounded-xl text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all"
-            >
-              {simBusy ? 'Registrando...' : 'Registrar Parcela'}
-            </button>
-          </div>
-        </div>
-
-        {/* Simulation Verdict Banner */}
-        <div
-          className={`p-4 rounded-2xl border grid grid-cols-1 sm:grid-cols-4 gap-3 items-center text-xs ${
-            simulation.verdict === 'blocked'
-              ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
-              : simulation.verdict === 'caution'
-              ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
-              : 'bg-[var(--accent-primary)]/10 border-[var(--accent-primary)]/40 text-[#F4F5F7]'
-          }`}
-        >
-          <div>
-            <span className="text-[10px] font-bold uppercase text-[#9CA3AF] block">Veredito</span>
-            <strong
-              className={`text-sm font-black flex items-center gap-1.5 ${
-                simulation.verdict === 'blocked'
-                  ? 'text-rose-300'
-                  : simulation.verdict === 'caution'
-                  ? 'text-amber-300'
-                  : 'text-[var(--accent-primary)]'
-              }`}
-            >
-              {simulation.verdict === 'blocked' ? (
-                <AlertTriangle className="w-4 h-4" />
-              ) : (
-                <Check className="w-4 h-4" />
-              )}
-              {simulation.verdict === 'blocked'
-                ? 'Bloqueado'
-                : simulation.verdict === 'caution'
-                ? 'Cautela'
-                : 'Liberado'}
-            </strong>
-          </div>
-
-          <div>
-            <span className="text-[10px] font-bold uppercase text-[#9CA3AF] block">Nova Parcela</span>
-            <strong className="text-sm font-black tabular-nums text-[#F4F5F7]">
-              {simCount}x de {formatCurrency(simulation.monthlyInstallment)}
-            </strong>
-          </div>
-
-          <div>
-            <span className="text-[10px] font-bold uppercase text-[#9CA3AF] block">
-              {simScope === 'house' ? 'Comprometimento 3M' : 'Uso do Piso da Mesada'}
-            </span>
-            <strong className="text-sm font-black tabular-nums text-[#F4F5F7]">
-              {(simulation.projectedInstallmentRatio * 100).toFixed(1)}%
-            </strong>
-          </div>
-
-          <div>
-            <span className="text-[10px] font-bold uppercase text-[#9CA3AF] block">
-              {simScope === 'house' ? 'Impacto na Mesada / Quitação' : 'Última Parcela'}
-            </span>
-            <strong className="text-xs font-extrabold tabular-nums text-[#F4F5F7]">
-              {simScope === 'house'
-                ? `-${formatCurrency(simulation.allowanceReductionPerPartner)}/par · `
-                : ''}
-              {formatMonthYear(cycleIdToMonthKey(simulation.payoffCycleId))}
-            </strong>
-          </div>
-
-          <p className="sm:col-span-4 text-[11px] font-medium text-[#9CA3AF] pt-1 border-t border-[#383D47]">
-            {simulation.reason}
-          </p>
-        </div>
-
-        {simMessage && (
-          <p role="status" className="text-xs font-bold text-[var(--accent-primary)]">
-            {simMessage}
-          </p>
-        )}
-      </section>
-
-      {/* TRAJETÓRIA DE ALÍVIO (PRÓXIMOS 7 CICLOS) */}
-      <section className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] space-y-4">
+      {/* 4. Release Step Timeline (8 Cycles over Conservative Base Income) */}
+      <section
+        aria-label="Degraus de Liberação das Parcelas"
+        className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-bold text-[#F4F5F7] text-base font-display flex items-center gap-2">
-              <TrendingDown className="w-5 h-5 text-[var(--accent-primary)]" />
-              <span>Trajetória de Alívio das Parcelas (7 Ciclos)</span>
+              <TrendingDown className="w-5 h-5 text-[#56F09A]" />
+              <span>Degraus de Liberação de Parcelas (8 Ciclos)</span>
             </h3>
             <p className="text-xs text-[#9CA3AF]">
-              Projeção mensal de comprometimento e caixa liberado conforme os planos terminam.
+              Projeção mensal sobre o teto fixo de 20% ({formatCurrency(commitment.capAmountMonthly)}/mês) mostrando os próximos alívios de caixa.
             </p>
           </div>
-          <span className="text-xs font-bold text-[#9CA3AF] tabular-nums">
-            Teto {maxPct}% = {formatCurrency(instGuard.max20Amount)}
-          </span>
+          {nextReleaseMilestone ? (
+            <div className="text-xs font-bold text-[#56F09A] tabular-nums flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>
+                Próximo degrau em {formatMonthYear(nextReleaseMilestone.monthKey)}: +
+                {formatCurrency(nextReleaseMilestone.releaseStepAmount)}/mês livre
+              </span>
+            </div>
+          ) : (
+            <span className="text-xs font-semibold text-[#9CA3AF] tabular-nums">
+              Teto 20% = {formatCurrency(commitment.capAmountMonthly)}
+            </span>
+          )}
         </div>
 
-        <div className="grid grid-cols-7 gap-2 items-end h-44 bg-[#1E2024] p-3 sm:p-4 rounded-2xl border border-[#383D47]">
+        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 items-end h-44 bg-[#1E2024] p-3 sm:p-4 rounded-2xl border border-[#383D47]">
           {(() => {
             const maxVal = Math.max(
-              ...reliefTimeline.map((p) => p.committed),
-              instGuard.max20Amount,
+              ...releaseTimeline.map((p) => p.installmentsProjected),
+              commitment.capAmountMonthly,
               1000
             );
-            return reliefTimeline.map((proj, idx) => {
+            return releaseTimeline.map((proj, idx) => {
               const heightPct = Math.min(
                 100,
-                Math.max(14, Math.round((proj.committed / maxVal) * 100))
+                Math.max(14, Math.round((proj.installmentsProjected / maxVal) * 100))
               );
-              const isBlocked = proj.pctOf3M > maxPct;
-              const isWarning = proj.pctOf3M > targetPct && !isBlocked;
+              const capUtil =
+                commitment.capAmountMonthly > 0
+                  ? (proj.installmentsProjected / commitment.capAmountMonthly) * 100
+                  : 0;
+              const isRed = capUtil > 100;
+              const isOrange = !isRed && capUtil > 85;
+              const isYellow = !isRed && !isOrange && capUtil > 60;
+
               return (
                 <div
                   key={proj.cycleId}
                   className="flex flex-col items-center justify-end h-full"
                 >
                   <div className="text-[10px] font-bold text-[#F4F5F7] tabular-nums mb-1 whitespace-nowrap">
-                    {formatCurrency(proj.committed)}
+                    {formatCurrency(proj.installmentsProjected)}
                   </div>
                   <div
                     className={`w-full max-w-[52px] rounded-t-xl transition-all duration-700 ease-out flex items-end justify-center pb-1.5 ${
-                      isBlocked
+                      isRed
                         ? 'bg-rose-500'
-                        : isWarning
-                        ? 'bg-amber-500'
+                        : isOrange
+                        ? 'bg-orange-400'
+                        : isYellow
+                        ? 'bg-amber-400'
                         : idx === 0
-                        ? 'bg-[var(--accent-secondary)]'
-                        : 'bg-[var(--accent-primary)]'
+                        ? 'bg-[#7182E3]'
+                        : 'bg-[#56F09A]'
                     }`}
                     style={{ height: `${heightPct}%` }}
+                    title={
+                      proj.hasReleaseStep
+                        ? `Libera +${formatCurrency(proj.releaseStepAmount)}/mês`
+                        : undefined
+                    }
                   >
                     <span
                       className={`text-[10px] font-black tabular-nums ${
-                        isBlocked || isWarning
-                          ? 'text-[#1E2024]'
-                          : idx === 0
+                        idx === 0 && !isRed && !isOrange && !isYellow
                           ? 'text-[#F4F5F7]'
                           : 'text-[#1E2024]'
                       }`}
                     >
-                      {proj.pctOf3M}%
+                      {proj.incomePct}%
                     </span>
                   </div>
                   <div className="text-[11px] font-bold text-[#9CA3AF] mt-1.5 text-center truncate max-w-full">
@@ -592,43 +570,70 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
         </div>
       </section>
 
-      {/* PLANOS PARCELADOS NO CAIXA ÚNICO */}
+      {/* 5. Active Installment Plans (Card-Filtered & Individual Lens Scoped) */}
       <section className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#383D47] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#383D47] pb-3">
           <div>
             <h3 className="font-bold text-[#F4F5F7] text-base font-display">
-              Planos Parcelados no Caixa Único ({v23InstallmentPlans.length})
+              Planos Parcelados ({filteredPlans.length})
             </h3>
             <p className="text-xs text-[#9CA3AF]">
-              Todos os parcelamentos comuns impactam igualmente o caixa do casal sem rateio de dívida.
+              {scope === 'individual'
+                ? 'Apenas parcelamentos atribuídos à sua conta ou rateio proporcional individual.'
+                : 'Todos os parcelamentos comuns impactam a Camada 3 (Teto Fixo de 20%).'}
             </p>
           </div>
-          <span className="text-xs font-bold text-[#F4F5F7] tabular-nums">
-            Total mensal atual: {formatCurrency(instGuard.total)}
-          </span>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            {invoiceTripartite.byCard.length > 0 && (
+              <select
+                aria-label="Filtrar planos por cartão"
+                value={selectedCardId}
+                onChange={(e) => setSelectedCardId(e.target.value)}
+                className="px-3 py-1.5 rounded-xl bg-[#1E2024] border border-[#383D47] text-xs font-semibold text-[#F4F5F7]"
+              >
+                <option value="all">Todos os cartões</option>
+                {invoiceTripartite.byCard.map((c) => (
+                  <option key={c.cardId} value={c.cardId}>
+                    {c.cardName}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <span className="text-xs font-bold text-[#F4F5F7] tabular-nums">
+              Comprometido atual: {formatCurrency(commitment.currentCommittedMonthly)}/mês
+            </span>
+          </div>
         </div>
 
-        {v23InstallmentPlans.length === 0 && activeInstallments.length === 0 ? (
+        {filteredPlans.length === 0 ? (
           <div className="text-center py-10 space-y-2">
             <p className="text-sm font-bold text-[#F4F5F7]">
-              Nenhuma compra parcelada ativa no momento.
+              {selectedCardId !== 'all'
+                ? 'Nenhum parcelamento ativo neste cartão.'
+                : 'Nenhuma compra parcelada ativa no momento.'}
             </p>
             <p className="text-xs text-[#9CA3AF]">
-              100% da margem da trava de parcelas está livre.
+              100% da margem do teto de 20% está disponível para planejamento.
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {v23InstallmentPlans.map((plan) => {
+            {filteredPlans.map(({ plan, legacy, share }) => {
               const pct = Math.min(
                 100,
                 Math.round((plan.currentInstallment / Math.max(1, plan.totalInstallments)) * 100)
               );
-              const legacyMatch = activeInstallments.find((i) => i.id === plan.id);
               const remainingCount = Math.max(
                 0,
                 plan.totalInstallments - plan.currentInstallment + 1
               );
+              const cardCfg = creditCards.find((c) => c.id === plan.cardId);
+              const cardLabel = cardCfg?.name || plan.cardId || legacy?.bankName || 'Cartão Geral';
+              const archetypeLabel = plan.archetype
+                ? EXPENSE_ARCHETYPES_CATALOG[plan.archetype]?.title
+                : undefined;
 
               return (
                 <div
@@ -636,14 +641,33 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                   className="p-4 rounded-2xl bg-[#2F333A] border border-[#383D47] space-y-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h4 className="font-bold text-[#F4F5F7] text-sm">
-                        {plan.title}
-                      </h4>
-                      <div className="text-xs text-[#9CA3AF] mt-0.5 tabular-nums">
-                        Parcela {plan.currentInstallment}/{plan.totalInstallments} · Início{' '}
-                        {formatShortMonthYear(cycleIdToMonthKey(plan.startCycleId))} · Término{' '}
-                        {formatShortMonthYear(cycleIdToMonthKey(plan.endCycleId))}
+                    <div className="space-y-0.5">
+                      <h4 className="font-bold text-[#F4F5F7] text-sm">{plan.title}</h4>
+                      <div className="text-xs text-[#9CA3AF] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="inline-flex items-center gap-1">
+                          <CreditCard className="w-3 h-3 text-[#7182E3]" />
+                          {cardLabel}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Parcela {plan.currentInstallment}/{plan.totalInstallments}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Fim {formatShortMonthYear(cycleIdToMonthKey(plan.endCycleId))}
+                        </span>
+                        {archetypeLabel && (
+                          <>
+                            <span>·</span>
+                            <span className="text-[#D1D5DB]">{archetypeLabel}</span>
+                          </>
+                        )}
+                        {scope === 'individual' && share < 1 && (
+                          <>
+                            <span>·</span>
+                            <span className="text-[#7182E3]">Sua cota {Math.round(share * 100)}%</span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -659,16 +683,16 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
 
                   <div className="h-2 bg-[#1E2024] rounded-full overflow-hidden border border-[#383D47]">
                     <div
-                      className="h-full bg-[var(--accent-primary)] rounded-full transition-all duration-700 ease-out"
+                      className="h-full bg-[#56F09A] rounded-full transition-all duration-700 ease-out"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
 
-                  {legacyMatch && (
+                  {legacy && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#383D47]">
                       <button
                         type="button"
-                        onClick={() => deleteInstallment(legacyMatch.id)}
+                        onClick={() => deleteInstallment(legacy.id)}
                         className="flex items-center gap-1 text-[#9CA3AF] hover:text-rose-400 text-xs font-semibold cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -680,14 +704,14 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                           type="button"
                           onClick={() =>
                             setExpandedScheduleId(
-                              expandedScheduleId === legacyMatch.id ? null : legacyMatch.id
+                              expandedScheduleId === legacy.id ? null : legacy.id
                             )
                           }
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#26292E] border border-[#383D47] hover:border-[#4A515E] text-[#F4F5F7] text-xs font-bold cursor-pointer"
                         >
                           <Calendar className="w-3.5 h-3.5 text-[#9CA3AF]" />
                           <span>Cronograma</span>
-                          {expandedScheduleId === legacyMatch.id ? (
+                          {expandedScheduleId === legacy.id ? (
                             <ChevronUp className="w-3.5 h-3.5" />
                           ) : (
                             <ChevronDown className="w-3.5 h-3.5" />
@@ -697,7 +721,7 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setSelectedAdvanceInst(legacyMatch);
+                            setSelectedAdvanceInst(legacy);
                             setIsAdvanceModalOpen(true);
                           }}
                           className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 text-xs font-bold cursor-pointer"
@@ -708,8 +732,8 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => recordInstallmentPayment(legacyMatch.id)}
-                          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--accent-primary)] hover:brightness-105 text-[#1E2024] text-xs font-semibold cursor-pointer"
+                          onClick={() => recordInstallmentPayment(legacy.id)}
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#56F09A] hover:brightness-105 text-[#1E2024] text-xs font-semibold cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>Quitar +1</span>
@@ -718,60 +742,65 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                     </div>
                   )}
 
-                  {legacyMatch && expandedScheduleId === legacyMatch.id && (() => {
-                    const occurrences = buildInstallmentSchedule(legacyMatch, state.currentMonth);
-                    return (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2">
-                        {occurrences.map((occ) => {
-                          const isSettled = occ.status === 'pago' || occ.status === 'antecipado';
-                          return (
-                            <div
-                              key={occ.occurrenceId}
-                              className="p-2.5 rounded-xl bg-[#1E2024] border border-[#383D47] text-xs space-y-1"
-                            >
-                              <div className="flex justify-between font-bold text-[#F4F5F7]">
-                                <span className="tabular-nums">
-                                  {occ.installmentNumber}/{legacyMatch.installmentsCount}
-                                </span>
-                                <span className="uppercase text-[10px] text-[#9CA3AF]">
-                                  {occ.status}
-                                </span>
+                  {legacy &&
+                    expandedScheduleId === legacy.id &&
+                    (() => {
+                      const occurrences = buildInstallmentSchedule(legacy, state.currentMonth);
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2">
+                          {occurrences.map((occ) => {
+                            const isSettled =
+                              occ.status === 'pago' || occ.status === 'antecipado';
+                            return (
+                              <div
+                                key={occ.occurrenceId}
+                                className="p-2.5 rounded-xl bg-[#1E2024] border border-[#383D47] text-xs space-y-1"
+                              >
+                                <div className="flex justify-between font-bold text-[#F4F5F7]">
+                                  <span className="tabular-nums">
+                                    {occ.installmentNumber}/{legacy.installmentsCount}
+                                  </span>
+                                  <span className="uppercase text-[10px] text-[#9CA3AF]">
+                                    {occ.status}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between text-[11px] tabular-nums">
+                                  <span className="text-[#9CA3AF]">{occ.competenceMonth}</span>
+                                  <span className="font-bold text-[#F4F5F7]">
+                                    {formatCurrency(occ.amountR$)}
+                                  </span>
+                                </div>
+                                <div className="flex justify-end pt-1">
+                                  {isSettled ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        reverseInstallmentPayment(legacy.id, occ.installmentNumber)
+                                      }
+                                      className="flex items-center gap-1 text-[10px] font-bold text-rose-400 hover:underline cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                      Estornar
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        recordInstallmentPayment(legacy.id, occ.installmentNumber)
+                                      }
+                                      className="flex items-center gap-1 text-[10px] font-bold text-[#56F09A] hover:underline cursor-pointer"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                      Quitar
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                              <div className="flex justify-between text-[11px] tabular-nums">
-                                <span className="text-[#9CA3AF]">{occ.competenceMonth}</span>
-                                <span className="font-bold text-[#F4F5F7]">{formatCurrency(occ.amountR$)}</span>
-                              </div>
-                              <div className="flex justify-end pt-1">
-                                {isSettled ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      reverseInstallmentPayment(legacyMatch.id, occ.installmentNumber)
-                                    }
-                                    className="flex items-center gap-1 text-[10px] font-bold text-rose-400 hover:underline cursor-pointer"
-                                  >
-                                    <RotateCcw className="w-3 h-3" />
-                                    Estornar
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      recordInstallmentPayment(legacyMatch.id, occ.installmentNumber)
-                                    }
-                                    className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-primary)] hover:underline cursor-pointer"
-                                  >
-                                    <Check className="w-3 h-3" />
-                                    Quitar
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                 </div>
               );
             })}
@@ -779,7 +808,7 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
         )}
       </section>
 
-      {/* Quitadas */}
+      {/* 6. Quitadas */}
       {completedInstallments.length > 0 && (
         <section className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] space-y-3">
           <h3 className="font-bold text-[#F4F5F7] text-base font-display">
@@ -799,11 +828,19 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                     </div>
                     <div className="text-[11px] text-[#9CA3AF] tabular-nums">
                       {item.installmentsCount}x quitadas · Total {formatCurrency(item.totalAmount)} · Fim em{' '}
-                      {formatMonthYear(addMonths(item.startMonth, item.installmentsCount - 1))}
+                      {formatMonthYear(
+                        addMonths(item.startMonth || state.currentMonth, (item.installmentsCount || 1) - 1)
+                      )}
                     </div>
                   </div>
-                  <div className="text-right font-bold text-[var(--accent-primary)] tabular-nums">
-                    +{formatCurrency(remainingInstallmentValue(item) === 0 ? item.installmentAmount : item.installmentAmount)}/mês livre
+                  <div className="text-right font-bold text-[#56F09A] tabular-nums">
+                    +
+                    {formatCurrency(
+                      remainingInstallmentValue(item) === 0
+                        ? item.installmentAmount || item.installmentValue || 0
+                        : item.installmentAmount || item.installmentValue || 0
+                    )}
+                    /mês livre
                   </div>
                 </div>
               );

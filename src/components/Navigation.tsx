@@ -109,7 +109,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     { id: 'transactions', label: 'Extrato', icon: <ListFilter className="w-4 h-4 shrink-0" /> },
     {
       id: 'installments',
-      label: 'Parcelas',
+      label: 'Crédito & Débito',
       icon: <CreditCard className="w-4 h-4 shrink-0" />,
       warning: isInstallmentCommitmentHigh,
     },
@@ -702,8 +702,8 @@ export const Navigation: React.FC<NavigationProps> = ({
                 className="p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-col items-center text-center gap-1 cursor-pointer"
               >
                 <CreditCard className="w-5 h-5" style={{ color: 'var(--accent-secondary)' }} />
-                <span className="font-bold text-xs text-[#F4F5F7]">Parcelas</span>
-                <span className="text-[10px] text-[#9CA3AF]">Teto 20%</span>
+                <span className="font-bold text-xs text-[#F4F5F7]">Crédito &amp; Débito</span>
+                <span className="text-[10px] text-[#9CA3AF]">Fatura e teto 20%</span>
               </button>
 
               <button

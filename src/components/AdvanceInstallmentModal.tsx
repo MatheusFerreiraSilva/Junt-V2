@@ -1,20 +1,27 @@
-import { remainingInstallmentValue } from '../utils/installmentMoney';
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  CheckCircle2,
+  DollarSign,
+  Scale,
+  Shield,
+  ShieldAlert,
+  Sliders,
+  Sparkles,
+  Target,
+  TrendingDown,
   X,
   Zap,
-  Shield,
-  Target,
-  Sparkles,
-  CheckCircle2,
-  AlertCircle,
-  TrendingDown,
-  Sliders,
-  DollarSign,
 } from 'lucide-react';
-import { useFinance, CATEGORIES_BASE } from '../context/FinanceContext';
+import { CATEGORIES_BASE, useFinance } from '../context/FinanceContext';
+import {
+  DEFAULT_NET_MONTHLY_CDI,
+  DEFAULT_SHIELD_FLOOR_MONTHS,
+  evaluateInstallmentPrepayment,
+} from '../domain/creditDebitEngine';
 import { InstallmentPurchase } from '../types/finance';
-import { formatCurrency, formatMonthYear, addMonths } from '../utils/formatters';
+import { addMonths, formatCurrency, formatMonthYear } from '../utils/formatters';
+import { remainingInstallmentValue } from '../utils/installmentMoney';
 
 interface AdvanceInstallmentModalProps {
   isOpen: boolean;
@@ -34,6 +41,11 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
     emergencyReserveExcessAmount,
     categoriesSpending,
     advanceInstallmentPayment,
+    householdConfig,
+    investmentPolicy,
+    shieldMetrics,
+    threePotsSummary,
+    rollingEssentialCost,
   } = useFinance();
 
   const currentInst = useMemo(
@@ -42,7 +54,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
   );
 
   const remainingInstallmentsCount = currentInst
-    ? Math.max(1, currentInst.installmentsCount - currentInst.paidInstallmentsCount)
+    ? Math.max(1, (currentInst.installmentsCount || 1) - currentInst.paidInstallmentsCount)
     : 1;
 
   const [installmentsToAdvance, setInstallmentsToAdvance] = useState<number>(1);
@@ -51,7 +63,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
   // Funding inputs for custom split
   const [selectedGoalId, setSelectedGoalId] = useState<string>(
-    state.piggyBanks.find(g => !g.completed && g.currentAmount > 0)?.id || ''
+    state.piggyBanks.find((g) => !g.completed && g.currentAmount > 0)?.id || ''
   );
   const [reserveInput, setReserveInput] = useState<string>('');
   const [goalInput, setGoalInput] = useState<string>('');
@@ -59,7 +71,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
   const discountAmount = useMemo(() => {
     const parsed = parseFloat(discountInput.replace(',', '.'));
-    return !isNaN(parsed) && parsed > 0 ? parsed : 0;
+    return !Number.isNaN(parsed) && parsed > 0 ? parsed : 0;
   }, [discountInput]);
 
   const grossAdvanceAmount = useMemo(() => {
@@ -67,22 +79,64 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
     return remainingInstallmentValue(currentInst, installmentsToAdvance);
   }, [currentInst, installmentsToAdvance]);
 
-  // Total required after discount
   const totalAdvanceAmount = useMemo(() => {
     return Math.max(0, Math.round((grossAdvanceAmount - discountAmount) * 100) / 100);
   }, [grossAdvanceAmount, discountAmount]);
 
-  // Available amounts from each source
+  // Protocolo Y + Protocolo X Prepayment IRR vs Net CDI & Shield Floor check
+  const netMonthlyCdi = useMemo(() => {
+    const rawYield = investmentPolicy?.expectedAnnualNetYieldPct;
+    const annualPct = typeof rawYield === 'number' ? rawYield : rawYield?.shield;
+    if (typeof annualPct === 'number' && annualPct > 0) {
+      return Math.pow(1 + annualPct / 100, 1 / 12) - 1;
+    }
+    return DEFAULT_NET_MONTHLY_CDI;
+  }, [investmentPolicy?.expectedAnnualNetYieldPct]);
+
+  const shieldFloorMonths = householdConfig?.shieldFloorMonths ?? DEFAULT_SHIELD_FLOOR_MONTHS;
+  const shieldBalance =
+    threePotsSummary?.shieldPot?.marketBalance ??
+    shieldMetrics?.currentShieldBalance ??
+    emergencyReserveFloorAmount + emergencyReserveExcessAmount;
+  const monthlySurvivalBurnRate =
+    rollingEssentialCost ??
+    shieldMetrics?.essentialMonthlyBase ??
+    (emergencyReserveFloorAmount > 0 ? emergencyReserveFloorAmount / Math.max(1, shieldFloorMonths) : 0);
+
+  const prepaymentEval = useMemo(() => {
+    if (!currentInst) return null;
+    const perInst =
+      currentInst.installmentAmount ??
+      currentInst.installmentValue ??
+      (currentInst.totalAmount || 0) / Math.max(1, currentInst.installmentsCount || 1);
+    return evaluateInstallmentPrepayment({
+      remainingInstallments: installmentsToAdvance,
+      installmentAmount: perInst,
+      prepaymentOfferAmount: totalAdvanceAmount,
+      netMonthlyCdi,
+      shieldBalance,
+      monthlySurvivalBurnRate,
+      shieldFloorMonths,
+    });
+  }, [
+    currentInst,
+    installmentsToAdvance,
+    totalAdvanceAmount,
+    netMonthlyCdi,
+    shieldBalance,
+    monthlySurvivalBurnRate,
+    shieldFloorMonths,
+  ]);
+
   const availableReserveExcess = emergencyReserveExcessAmount;
   const availableGoalBalance = useMemo(() => {
-    const goal = state.piggyBanks.find(g => g.id === selectedGoalId);
+    const goal = state.piggyBanks.find((g) => g.id === selectedGoalId);
     return goal ? goal.currentAmount : 0;
   }, [state.piggyBanks, selectedGoalId]);
   const availableSurplus = useMemo(() => {
     return Math.max(0, categoriesSpending['lazer']?.remaining || 0);
   }, [categoriesSpending]);
 
-  // Synchronize default amounts when changing mode or installments count
   const allocatedAmounts = useMemo(() => {
     if (fundingMode === 'reserve') {
       const fromReserve = Math.min(totalAdvanceAmount, availableReserveExcess);
@@ -111,7 +165,6 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
         total: fromSurplus,
       };
     }
-    // Custom mixed mode
     const fromReserve = parseFloat(reserveInput) || 0;
     const fromGoal = parseFloat(goalInput) || 0;
     const fromSurplus = parseFloat(surplusInput) || 0;
@@ -134,17 +187,19 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
   const diffAmount = totalAdvanceAmount - allocatedAmounts.total;
   const isExactCoverage = Math.abs(diffAmount) < 0.01;
+  const shieldReserveBlocked =
+    Boolean(prepaymentEval && !prepaymentEval.shieldFloorProtected) && allocatedAmounts.fromReserve > 0;
   const canConfirm =
     isExactCoverage &&
     totalAdvanceAmount > 0 &&
+    !shieldReserveBlocked &&
     allocatedAmounts.fromReserve <= availableReserveExcess &&
     allocatedAmounts.fromGoal <= availableGoalBalance;
 
-  // Impact preview
   const newEndMonth = useMemo(() => {
     if (!currentInst) return '';
     const newRemaining = remainingInstallmentsCount - installmentsToAdvance;
-    if (newRemaining <= 0) return 'Quitada neste mês! 🏆';
+    if (newRemaining <= 0) return 'Quitada neste mês!';
     return formatMonthYear(addMonths(state.currentMonth, newRemaining));
   }, [currentInst, remainingInstallmentsCount, installmentsToAdvance, state.currentMonth]);
 
@@ -178,9 +233,10 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
         fromGoalAmount: allocatedAmounts.fromGoal,
         fromMonthSurplus: allocatedAmounts.fromSurplus,
       },
-      note: discountAmount > 0
-        ? `Adiantamento de ${installmentsToAdvance}x parcela(s) com R$ ${discountAmount.toFixed(2)} de desconto`
-        : `Adiantamento de ${installmentsToAdvance}x parcela(s) com fontes customizadas`,
+      note:
+        discountAmount > 0
+          ? `Adiantamento de ${installmentsToAdvance}x parcela(s) com R$ ${discountAmount.toFixed(2)} de desconto`
+          : `Adiantamento de ${installmentsToAdvance}x parcela(s) com fontes customizadas`,
     });
 
     onClose();
@@ -188,7 +244,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
   if (!isOpen || !currentInst) return null;
 
-  const cat = CATEGORIES_BASE[currentInst.category];
+  const cat = CATEGORIES_BASE[currentInst.category] || CATEGORIES_BASE.outro;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
@@ -196,21 +252,23 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
         {/* Modal Header */}
         <div className="sticky top-0 z-10 flex items-center justify-between p-5 sm:p-6 bg-[#26292E]/95 backdrop-blur-md border-b border-[#383D47]">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-2xl bg-[#2F333A] border border-amber-500/30 text-amber-400 flex items-center justify-center text-xl font-bold">
-              ⚡
+            <span className="w-10 h-10 rounded-2xl bg-[#2F333A] border border-amber-500/30 text-amber-400 flex items-center justify-center">
+              <Zap className="w-5 h-5" />
             </span>
             <div>
               <h3 className="text-base sm:text-lg font-bold text-[#F4F5F7] font-display">
                 Adiantar Parcelas Inteligente
               </h3>
               <p className="text-xs text-[#9CA3AF]">
-                Pague parcelas futuras, libere margem no teto de 20% e elimine dívidas mais rápido.
+                Compare a TIR do desconto contra o CDI líquido e proteja o piso do Escudo ({shieldFloorMonths}m).
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Fechar modal de adiantamento"
             className="p-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#9CA3AF] hover:text-[#F4F5F7] hover:border-[#4A515E] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -222,13 +280,13 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           <div className="p-4 sm:p-5 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <span className="text-2xl">{cat.emoji}</span>
+                <span className="text-2xl">{cat?.emoji || '💳'}</span>
                 <div>
                   <h4 className="font-bold text-[#F4F5F7] text-sm sm:text-base">
                     {currentInst.title}
                   </h4>
                   <span className="text-xs text-[#9CA3AF]">
-                    {cat.name} · {currentInst.bankName || 'Cartão'}
+                    {cat?.name || 'Parcelamento'} · {currentInst.bankName || 'Cartão'}
                   </span>
                 </div>
               </div>
@@ -238,17 +296,19 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
                   Valor da Parcela:
                 </span>
                 <span className="text-base font-black text-[#F4F5F7] tabular-nums font-display">
-                  {formatCurrency(currentInst.installmentAmount)}
+                  {formatCurrency(currentInst.installmentAmount || currentInst.installmentValue || 0)}
                 </span>
               </div>
             </div>
 
             <div className="flex items-center justify-between text-xs pt-2 border-t border-[#383D47]">
               <span className="text-[#9CA3AF] font-medium tabular-nums">
-                Pagas: <strong className="text-[#F4F5F7]">{currentInst.paidInstallmentsCount}</strong> de <strong className="text-[#F4F5F7]">{currentInst.installmentsCount}</strong> parcelas
+                Pagas: <strong className="text-[#F4F5F7]">{currentInst.paidInstallmentsCount}</strong> de{' '}
+                <strong className="text-[#F4F5F7]">{currentInst.installmentsCount}</strong> parcelas
               </span>
               <span className="text-amber-400 font-bold tabular-nums">
-                Restam {remainingInstallmentsCount}x de {formatCurrency(currentInst.installmentAmount)}
+                Restam {remainingInstallmentsCount}x de{' '}
+                {formatCurrency(currentInst.installmentAmount || currentInst.installmentValue || 0)}
               </span>
             </div>
           </div>
@@ -263,35 +323,38 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
             </label>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[1, 2, 3].filter(n => n <= remainingInstallmentsCount).map(num => (
-                <button
-                  type="button"
-                  key={num}
-                  onClick={() => setInstallmentsToAdvance(num)}
-                  className={`p-3 rounded-2xl border text-center transition-all cursor-pointer ${
-                    installmentsToAdvance === num
-                      ? 'bg-amber-400 text-[#1E2024] border-amber-400 font-bold'
-                      : 'bg-[#1E2024] text-[#F4F5F7] border-[#383D47] hover:border-[#4A515E]'
-                  }`}
-                >
-                  <span className="text-xs font-bold block">{num}x Parcela{num > 1 ? 's' : ''}</span>
-                  <span className="text-[11px] opacity-90 tabular-nums">
-                    {formatCurrency(remainingInstallmentValue(currentInst, num))}
-                  </span>
-                </button>
-              ))}
+              {[1, 2, 3]
+                .filter((n) => n <= remainingInstallmentsCount)
+                .map((num) => (
+                  <button
+                    type="button"
+                    key={num}
+                    onClick={() => setInstallmentsToAdvance(num)}
+                    className={`p-3 rounded-2xl border text-center transition-all cursor-pointer ${
+                      installmentsToAdvance === num
+                        ? 'bg-amber-400 text-[#1E2024] border-amber-400 font-bold'
+                        : 'bg-[#1E2024] text-[#F4F5F7] border-[#383D47] hover:border-[#4A515E]'
+                    }`}
+                  >
+                    <span className="text-xs font-bold block">
+                      {num}x Parcela{num > 1 ? 's' : ''}
+                    </span>
+                    <span className="text-[11px] opacity-90 tabular-nums">
+                      {formatCurrency(remainingInstallmentValue(currentInst, num))}
+                    </span>
+                  </button>
+                ))}
 
-              {/* Pay all remaining button */}
               <button
                 type="button"
                 onClick={() => setInstallmentsToAdvance(remainingInstallmentsCount)}
                 className={`p-3 rounded-2xl border text-center transition-all cursor-pointer ${
                   installmentsToAdvance === remainingInstallmentsCount
-                    ? 'bg-[var(--accent-primary)] text-[#1E2024] border-[var(--accent-primary)] font-bold'
+                    ? 'bg-[#56F09A] text-[#1E2024] border-[#56F09A] font-bold'
                     : 'bg-[#1E2024] text-[#F4F5F7] border-[#383D47] hover:border-[#4A515E]'
                 }`}
               >
-                <span className="text-xs font-bold block">Quitar Todas! 🎉</span>
+                <span className="text-xs font-bold block">Quitar Todas</span>
                 <span className="text-[11px] opacity-90 tabular-nums">
                   {remainingInstallmentsCount}x ({formatCurrency(remainingInstallmentValue(currentInst))})
                 </span>
@@ -302,29 +365,97 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           {/* STEP 1.5: Desconto Concedido na Antecipação (Opcional) */}
           <div className="p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-[#F4F5F7] flex items-center gap-1.5">
-                <DollarSign className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <label htmlFor="advance-discount-input" className="text-xs font-bold text-[#F4F5F7] flex items-center gap-1.5">
+                <DollarSign className="w-3.5 h-3.5 text-[#56F09A]" />
                 <span>Desconto concedido pelo cartão / credor (opcional):</span>
               </label>
               {discountAmount > 0 && (
-                <span className="text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
-                  Economia de {formatCurrency(discountAmount)}!
+                <span className="text-[11px] font-bold text-[#56F09A] tabular-nums">
+                  Economia nominal de {formatCurrency(discountAmount)}
                 </span>
               )}
             </div>
             <div className="relative max-w-xs">
               <span className="absolute left-3 top-2 text-xs font-bold text-[#6B7280]">R$</span>
               <input
+                id="advance-discount-input"
                 type="number"
                 step="0.01"
                 min="0"
                 placeholder="0,00"
                 value={discountInput}
-                onChange={e => setDiscountInput(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
+                onChange={(e) => setDiscountInput(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-[#56F09A]"
               />
             </div>
           </div>
+
+          {/* Protocolo Y Prepayment Financial Analysis (TIR vs CDI + Protocolo X Guard) */}
+          {prepaymentEval && (
+            <div
+              className={`p-4 rounded-2xl border space-y-3 text-xs ${
+                !prepaymentEval.shieldFloorProtected
+                  ? 'bg-rose-500/10 border-rose-500/45 text-rose-100'
+                  : prepaymentEval.recommended
+                  ? 'bg-[#56F09A]/10 border-[#56F09A]/40 text-[#F4F5F7]'
+                  : 'bg-[#1E2024] border-[#383D47] text-[#F4F5F7]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold">
+                  {!prepaymentEval.shieldFloorProtected ? (
+                    <ShieldAlert className="w-4 h-4 text-rose-300" />
+                  ) : (
+                    <Scale className="w-4 h-4 text-[#56F09A]" />
+                  )}
+                  <span>Análise de Antecipação (TIR Implícita vs. CDI Líquido)</span>
+                </div>
+                <span
+                  className={`font-extrabold ${
+                    !prepaymentEval.shieldFloorProtected
+                      ? 'text-rose-300'
+                      : prepaymentEval.recommended
+                      ? 'text-[#56F09A]'
+                      : 'text-amber-300'
+                  }`}
+                >
+                  {!prepaymentEval.shieldFloorProtected
+                    ? `Escudo < ${shieldFloorMonths}m`
+                    : prepaymentEval.recommended
+                    ? 'Matematicamente Vantajoso'
+                    : 'CDI Rende Mais'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 tabular-nums">
+                <div className="p-2.5 rounded-xl bg-[#26292E] border border-[#383D47]">
+                  <div className="text-[10px] text-[#9CA3AF]">TIR do Desconto</div>
+                  <div className="text-sm font-black text-[#F4F5F7]">
+                    {(prepaymentEval.impliedMonthlyIrr * 100).toFixed(2)}% a.m.
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#26292E] border border-[#383D47]">
+                  <div className="text-[10px] text-[#9CA3AF]">CDI Líquido</div>
+                  <div className="text-sm font-black text-[#F4F5F7]">
+                    {(prepaymentEval.netMonthlyCdi * 100).toFixed(2)}% a.m.
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#26292E] border border-[#383D47]">
+                  <div className="text-[10px] text-[#9CA3AF]">Ganho vs. CDI</div>
+                  <div
+                    className={`text-sm font-black ${
+                      prepaymentEval.netGainVsInvesting >= 0 ? 'text-[#56F09A]' : 'text-amber-300'
+                    }`}
+                  >
+                    {prepaymentEval.netGainVsInvesting >= 0 ? '+' : ''}
+                    {formatCurrency(prepaymentEval.netGainVsInvesting)}
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-[#D1D5DB]">{prepaymentEval.rationale}</p>
+            </div>
+          )}
 
           {/* STEP 2: Choose Funding Source */}
           <div className="space-y-3">
@@ -343,19 +474,18 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
               )}
             </div>
 
-            {/* Mode selection tabs */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => setFundingMode('reserve')}
                 className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                   fundingMode === 'reserve'
-                    ? 'bg-[#2F333A] border-[var(--accent-primary)] text-[#F4F5F7] font-bold'
+                    ? 'bg-[#2F333A] border-[#56F09A] text-[#F4F5F7] font-bold'
                     : 'bg-[#1E2024] border-[#383D47] text-[#9CA3AF] hover:border-[#4A515E] hover:text-[#F4F5F7]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-xs font-bold mb-1">
-                  <Shield className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <Shield className="w-4 h-4 text-[#56F09A]" />
                   <span>Excesso Reserva</span>
                 </div>
                 <div className="text-[10px] text-[#9CA3AF] tabular-nums">
@@ -368,12 +498,12 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
                 onClick={() => setFundingMode('goal')}
                 className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                   fundingMode === 'goal'
-                    ? 'bg-[#2F333A] border-[var(--accent-secondary)] text-[#F4F5F7] font-bold'
+                    ? 'bg-[#2F333A] border-[#7182E3] text-[#F4F5F7] font-bold'
                     : 'bg-[#1E2024] border-[#383D47] text-[#9CA3AF] hover:border-[#4A515E] hover:text-[#F4F5F7]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-xs font-bold mb-1">
-                  <Target className="w-4 h-4 text-[var(--accent-secondary)]" />
+                  <Target className="w-4 h-4 text-[#7182E3]" />
                   <span>Do Cofrinho X</span>
                 </div>
                 <div className="text-[10px] text-[#9CA3AF] tabular-nums">
@@ -412,46 +542,49 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
                   <Sliders className="w-4 h-4 text-amber-400" />
                   <span>Misto / Custom</span>
                 </div>
-                <div className="text-[10px] text-[#9CA3AF]">
-                  Dividir entre fontes
-                </div>
+                <div className="text-[10px] text-[#9CA3AF]">Dividir entre fontes</div>
               </button>
             </div>
 
-            {/* Mode Specific Inputs */}
             {fundingMode === 'reserve' && (
-              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[var(--accent-primary)]/30 space-y-2">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#56F09A]/30 space-y-2">
                 <div className="flex items-center justify-between text-xs font-bold text-[#F4F5F7]">
                   <span className="flex items-center gap-1.5">
-                    <Shield className="w-4 h-4 text-[var(--accent-primary)]" />
+                    <Shield className="w-4 h-4 text-[#56F09A]" />
                     <span>Débito do Excesso da Reserva de Emergência</span>
                   </span>
-                  <span className="tabular-nums font-black text-[var(--accent-primary)]">{formatCurrency(allocatedAmounts.fromReserve)}</span>
+                  <span className="tabular-nums font-black text-[#56F09A]">
+                    {formatCurrency(allocatedAmounts.fromReserve)}
+                  </span>
                 </div>
                 <p className="text-[11px] text-[#9CA3AF] leading-snug">
-                  🛡️ <strong className="text-[#F4F5F7]">Regra Sagrada Atendida:</strong> O piso de 3 meses de despesas (<strong className="text-[#F4F5F7] tabular-nums">{formatCurrency(emergencyReserveFloorAmount)}</strong>) continua 100% blindado e intocado. Apenas o excesso acumulado é utilizado para quitar a dívida.
+                  <strong className="text-[#F4F5F7]">Piso Intocável Protocolo X ({shieldFloorMonths} meses):</strong>{' '}
+                  o chão de emergência (<strong className="text-[#F4F5F7] tabular-nums">{formatCurrency(emergencyReserveFloorAmount)}</strong>) permanece intacto.
                 </p>
                 {availableReserveExcess < totalAdvanceAmount && (
                   <div className="text-xs text-rose-400 font-bold flex items-center gap-1 mt-1">
                     <AlertCircle className="w-3.5 h-3.5" />
-                    <span>Excesso disponível ({formatCurrency(availableReserveExcess)}) é menor que o valor total ({formatCurrency(totalAdvanceAmount)}). Use o modo Misto / Custom para complementar.</span>
+                    <span>
+                      Excesso disponível ({formatCurrency(availableReserveExcess)}) é menor que o valor total (
+                      {formatCurrency(totalAdvanceAmount)}).
+                    </span>
                   </div>
                 )}
               </div>
             )}
 
             {fundingMode === 'goal' && (
-              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[var(--accent-secondary)]/30 space-y-3">
+              <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#7182E3]/30 space-y-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-[#F4F5F7] block">
                     Escolha de qual Cofrinho / Objetivo debitar:
                   </label>
                   <select
                     value={selectedGoalId}
-                    onChange={e => setSelectedGoalId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-bold text-[#F4F5F7] focus:outline-none focus:border-[var(--accent-secondary)]"
+                    onChange={(e) => setSelectedGoalId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-xs font-bold text-[#F4F5F7] focus:outline-none focus:border-[#7182E3]"
                   >
-                    {state.piggyBanks.map(g => (
+                    {state.piggyBanks.map((g) => (
                       <option key={g.id} value={g.id}>
                         {g.emoji} {g.name} — Saldo: {formatCurrency(g.currentAmount)}
                       </option>
@@ -460,14 +593,10 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
                 </div>
                 <div className="flex items-center justify-between text-xs font-bold text-[#F4F5F7]">
                   <span>Valor a descontar deste objetivo:</span>
-                  <span className="tabular-nums font-black text-[var(--accent-secondary)]">{formatCurrency(allocatedAmounts.fromGoal)}</span>
+                  <span className="tabular-nums font-black text-[#7182E3]">
+                    {formatCurrency(allocatedAmounts.fromGoal)}
+                  </span>
                 </div>
-                {availableGoalBalance < totalAdvanceAmount && (
-                  <div className="text-xs text-rose-400 font-bold flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    <span>Saldo no cofrinho selecionado ({formatCurrency(availableGoalBalance)}) é menor que o total ({formatCurrency(totalAdvanceAmount)}).</span>
-                  </div>
-                )}
               </div>
             )}
 
@@ -475,15 +604,17 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
               <div className="p-4 rounded-2xl bg-[#1E2024] border border-purple-400/30 space-y-2">
                 <div className="flex items-center justify-between text-xs font-bold text-[#F4F5F7]">
                   <span>Débito da Sobra do Mês (Orçamento Livre / Lazer):</span>
-                  <span className="tabular-nums font-black text-purple-300">{formatCurrency(allocatedAmounts.fromSurplus)}</span>
+                  <span className="tabular-nums font-black text-purple-300">
+                    {formatCurrency(allocatedAmounts.fromSurplus)}
+                  </span>
                 </div>
-                <p className="text-[11px] text-[#9CA3AF] leading-snug">
-                  Usando a margem livre deste mês para matar dívidas futuras. Ótima escolha para começar o próximo mês mais leve!
-                </p>
                 {availableSurplus < totalAdvanceAmount && (
                   <div className="text-xs text-rose-400 font-bold flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5" />
-                    <span>Sobra livre de Lazer ({formatCurrency(availableSurplus)}) é menor que o adiantamento ({formatCurrency(totalAdvanceAmount)}).</span>
+                    <span>
+                      Sobra livre ({formatCurrency(availableSurplus)}) é menor que o adiantamento (
+                      {formatCurrency(totalAdvanceAmount)}).
+                    </span>
                   </div>
                 )}
               </div>
@@ -491,91 +622,56 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
 
             {fundingMode === 'custom' && (
               <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#383D47] space-y-3">
-                <p className="text-xs text-[#9CA3AF] font-medium">
-                  Personalizem exatamente quanto retirar de cada fonte:
-                </p>
-
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Reserve Excess input */}
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-[#9CA3AF] flex items-center justify-between">
-                      <span>🛡️ Excesso Reserva</span>
-                      <span className="text-[10px] text-[var(--accent-primary)] font-semibold tabular-nums">
+                      <span>Excesso Reserva</span>
+                      <span className="text-[10px] text-[#56F09A] font-semibold tabular-nums">
                         Max {formatCurrency(availableReserveExcess)}
                       </span>
                     </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2 text-xs font-bold text-[#6B7280]">R$</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        placeholder="0,00"
-                        value={reserveInput}
-                        onChange={e => setReserveInput(e.target.value)}
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent-primary)]"
-                      />
-                    </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="0,00"
+                      value={reserveInput}
+                      onChange={(e) => setReserveInput(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold tabular-nums"
+                    />
                   </div>
-
-                  {/* Goal input */}
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-[#9CA3AF] flex items-center justify-between">
-                      <span>🎯 Do Cofrinho</span>
-                      <span className="text-[10px] text-[var(--accent-secondary)] font-semibold tabular-nums">
+                      <span>Do Cofrinho</span>
+                      <span className="text-[10px] text-[#7182E3] font-semibold tabular-nums">
                         Max {formatCurrency(availableGoalBalance)}
                       </span>
                     </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2 text-xs font-bold text-[#6B7280]">R$</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        placeholder="0,00"
-                        value={goalInput}
-                        onChange={e => setGoalInput(e.target.value)}
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent-secondary)]"
-                      />
-                    </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="0,00"
+                      value={goalInput}
+                      onChange={(e) => setGoalInput(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold tabular-nums"
+                    />
                   </div>
-
-                  {/* Surplus input */}
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-[#9CA3AF] flex items-center justify-between">
-                      <span>🎮 Sobra Lazer</span>
+                      <span>Sobra Lazer</span>
                       <span className="text-[10px] text-purple-400 font-semibold tabular-nums">
                         Max {formatCurrency(availableSurplus)}
                       </span>
                     </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2 text-xs font-bold text-[#6B7280]">R$</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        placeholder="0,00"
-                        value={surplusInput}
-                        onChange={e => setSurplusInput(e.target.value)}
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] placeholder-[#6B7280] text-xs font-bold tabular-nums focus:outline-none focus:border-purple-400"
-                      />
-                    </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="0,00"
+                      value={surplusInput}
+                      onChange={(e) => setSurplusInput(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] text-xs font-bold tabular-nums"
+                    />
                   </div>
                 </div>
-
-                {state.piggyBanks.length > 0 && (
-                  <div className="pt-1">
-                    <span className="text-[11px] text-[#9CA3AF] font-medium mr-2">Cofrinho de débito:</span>
-                    <select
-                      value={selectedGoalId}
-                      onChange={e => setSelectedGoalId(e.target.value)}
-                      className="px-2 py-1 rounded-lg bg-[#2F333A] border border-[#383D47] text-xs font-semibold text-[#F4F5F7]"
-                    >
-                      {state.piggyBanks.map(g => (
-                        <option key={g.id} value={g.id}>
-                          {g.emoji} {g.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -584,7 +680,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           <div
             className={`p-3.5 rounded-2xl border flex items-center justify-between text-xs font-bold ${
               isExactCoverage
-                ? 'bg-[var(--accent-primary)]/10 border-[var(--accent-primary)]/40 text-[var(--accent-primary)]'
+                ? 'bg-[#56F09A]/10 border-[#56F09A]/40 text-[#56F09A]'
                 : diffAmount > 0
                 ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
                 : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
@@ -592,7 +688,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           >
             <div className="flex items-center gap-2">
               {isExactCoverage ? (
-                <CheckCircle2 className="w-4 h-4 text-[var(--accent-primary)]" />
+                <CheckCircle2 className="w-4 h-4 text-[#56F09A]" />
               ) : (
                 <AlertCircle className="w-4 h-4" />
               )}
@@ -611,20 +707,20 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
           </div>
 
           {/* STEP 3: Instant Impact Preview */}
-          <div className="p-4 rounded-2xl bg-[#1E2024] border border-[var(--accent-secondary)]/30 space-y-2">
-            <span className="text-[11px] font-bold text-[var(--accent-secondary)] block">
-              🚀 Impacto Instantâneo no Orçamento do Casal:
+          <div className="p-4 rounded-2xl bg-[#1E2024] border border-[#7182E3]/30 space-y-2">
+            <span className="text-[11px] font-bold text-[#7182E3] block">
+              Impacto Instantâneo no Orçamento e Teto de 20%
             </span>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="flex items-start gap-2">
-                <TrendingDown className="w-4 h-4 text-[var(--accent-primary)] shrink-0 mt-0.5" />
+                <TrendingDown className="w-4 h-4 text-[#56F09A] shrink-0 mt-0.5" />
                 <div>
                   <span className="font-bold text-[#F4F5F7] block tabular-nums">
-                    + {formatCurrency(currentInst.installmentAmount)}/mês Liberados
+                    + {formatCurrency(prepaymentEval?.freedMonthlyCapAmount ?? currentInst.installmentAmount ?? 0)}/mês Liberados
                   </span>
                   <span className="text-[#9CA3AF] text-[11px]">
-                    Margem destravada no teto de 20% do cartão.
+                    Margem destravada no teto fixo de 20%.
                   </span>
                 </div>
               </div>
@@ -632,9 +728,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
               <div className="flex items-start gap-2">
                 <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-bold text-[#F4F5F7] block">
-                    Término Antecipado
-                  </span>
+                  <span className="font-bold text-[#F4F5F7] block">Término Antecipado</span>
                   <span className="text-[#9CA3AF] text-[11px]">
                     Nova previsão de quitação: {newEndMonth}
                   </span>
@@ -658,7 +752,7 @@ export const AdvanceInstallmentModal: React.FC<AdvanceInstallmentModalProps> = (
               disabled={!canConfirm}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold transition-all active:scale-95 ${
                 canConfirm
-                  ? 'bg-[var(--accent-primary)] hover:opacity-90 text-[#1E2024] cursor-pointer'
+                  ? 'bg-[#56F09A] hover:opacity-90 text-[#1E2024] cursor-pointer'
                   : 'bg-[#2F333A] text-[#6B7280] border border-[#383D47] cursor-not-allowed opacity-60'
               }`}
             >

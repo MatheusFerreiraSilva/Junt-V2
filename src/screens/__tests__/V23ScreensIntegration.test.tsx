@@ -332,29 +332,40 @@ describe('v2.3 Screens Integration (Cascata 60/30/10, Mesada Híbrida & Trava de
     expect(screen.queryByText(/Saldo de Bruno/i)).toBeNull();
   });
 
-  it('InstallmentsScreen Posso Parcelar simulator transitions across approved, caution, and blocked verdicts', () => {
+  it('InstallmentsScreen Crédito & Débito renders Fatura Tripartida, Teto Fixo 20% and transitions across 4-zone Semáforo', () => {
     render(<InstallmentsScreen onOpenInstallmentModal={() => {}} />);
 
-    expect(screen.getByText(/Trava de Parcelas \(10%–20% Renda 3M\)/i)).toBeInTheDocument();
-    expect(screen.getByText('Simulador: Posso Parcelar?')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Crédito & Débito/i })).toBeInTheDocument();
+    expect(screen.getByText(/Teto Fixo de 20% sobre Renda Base Conservadora/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fatura Tripartida do Ciclo/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Simulador Inteligente: Posso Comprar\? \(Crédito, Pix ou Pote 2A\)/i)
+    ).toBeInTheDocument();
 
-    const amountInput = screen.getByLabelText('Valor total (R$)');
+    const amountInput = screen.getByLabelText(/Valor total \/ parcelado \(R\$\)/i);
     const countSelect = screen.getByLabelText('Parcelas (x)');
 
-    // 1. Approved: +R$ 600/mês => (1800 + 600) / 22000 = 10.9% <= 15%
+    // Base conservadora fallback = 24.000 => Teto 20% = 4.800/mês. Comprometido atual = 600/mês.
+    // 1. Zona Verde (<= 60% do teto = <= 2.880/mês): +600 => 1.200 (25%)
     fireEvent.change(amountInput, { target: { value: '3600' } });
     fireEvent.change(countSelect, { target: { value: '6' } });
-    expect(screen.getByText('Liberado')).toBeInTheDocument();
+    expect(screen.getByText(/Zona Verde · Liberado/i)).toBeInTheDocument();
 
-    // 2. Caution: +R$ 2.000/mês => (1800 + 2000) / 22000 = 17.3% (15% < x <= 20%)
-    fireEvent.change(amountInput, { target: { value: '12000' } });
+    // 2. Zona Amarela (60% < x <= 85% = 2.880..4.080): +2.800 => 3.400 (71%)
+    fireEvent.change(amountInput, { target: { value: '16800' } });
     fireEvent.change(countSelect, { target: { value: '6' } });
-    expect(screen.getByText('Cautela')).toBeInTheDocument();
+    expect(screen.getByText(/Zona Amarela · Atenção/i)).toBeInTheDocument();
 
-    // 3. Blocked: +R$ 3.500/mês => (1800 + 3500) / 22000 = 24.1% > 20%
-    fireEvent.change(amountInput, { target: { value: '21000' } });
+    // 3. Zona Laranja (85% < x <= 100% = 4.080..4.800): +4.000 => 4.600 (96%)
+    fireEvent.change(amountInput, { target: { value: '24000' } });
     fireEvent.change(countSelect, { target: { value: '6' } });
-    expect(screen.getByText('Bloqueado')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Registrar Parcela/i })).toBeDisabled();
+    expect(screen.getByText(/Zona Laranja · Pré-Teto/i)).toBeInTheDocument();
+
+    // 4. Zona Vermelha (> 100% do teto = > 4.800): +5.000 => 5.600 (117%)
+    fireEvent.change(amountInput, { target: { value: '30000' } });
+    fireEvent.change(countSelect, { target: { value: '6' } });
+    expect(screen.getByText(/Zona Vermelha · Bloqueado/i)).toBeInTheDocument();
+    expect(screen.getByText(/Solucionador de 3 Saídas/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Registrar Parcelamento/i })).toBeDisabled();
   });
 });

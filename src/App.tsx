@@ -138,7 +138,7 @@ const SCREEN_TITLES: Record<ScreenId, string> = {
   calendar: 'Calendário',
   categories: 'Categorias',
   transactions: 'Transações',
-  installments: 'Parcelamentos',
+  installments: 'Crédito & Débito',
   goals: 'Objetivos',
   trends: 'Tendências',
   projections: 'Projeções',
@@ -357,6 +357,7 @@ function MainApp() {
             {currentScreen === 'installments' && (
               <InstallmentsScreen
                 onOpenInstallmentModal={() => setIsInstallmentModalOpen(true)}
+                onNavigate={handleNavigate}
               />
             )}
 

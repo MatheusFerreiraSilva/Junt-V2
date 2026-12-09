@@ -165,6 +165,8 @@ import {
   WealthCpfRebalanceCompass,
   BillReserveVaultEntry,
   CreditDebitSummary,
+  ExpenseArchetype,
+  PartnerSplitRatio,
   ProgrammedPurchaseEnvelope,
 } from '../types/finance';
 import {
@@ -1154,6 +1156,12 @@ export interface FinanceContextType {
     installmentsCount?: number;
     paymentMethod?: 'pix' | 'debit' | 'credit' | 'cash';
     cardId?: string;
+    archetype?: ExpenseArchetype;
+    eventDate?: string | null;
+    isInternationalEvent?: boolean;
+    cashPriceForArbitrage?: number | null;
+    isRecurringSubscription?: boolean;
+    splitRatio?: PartnerSplitRatio | null;
   }) => Promise<void>;
   deleteV23Transaction: (txId: string) => Promise<void>;
   reclassifyTransactionBucket: (txId: string, newBucket: TransactionBucket) => Promise<void>;
@@ -6887,13 +6895,102 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
             .filter((entry) => entry.amount > 0)
         : billReserveVault;
 
+    const resolveWeightFromSplitOrRole = (
+      split?: PartnerSplitRatio | null,
+      paidBy?: string,
+      paidByUid?: string | null
+    ): number => {
+      if (scope !== 'individual') return 1;
+      if (split) {
+        const p1 = Number(split.partner1Pct) || 0;
+        const p2 = Number(split.partner2Pct) || 0;
+        const total = p1 + p2;
+        if (total > 0) {
+          return myPartnerRoleForLens === 'partner1' ? p1 / total : p2 / total;
+        }
+      }
+      if (paidBy === myPartnerRoleForLens) return 1;
+      if (paidBy === 'partner1' || paidBy === 'partner2') return 0;
+      if (paidBy === 'both') return 0.5;
+      if (paidByUid) {
+        if (currentUser?.uid && paidByUid === currentUser.uid) return 1;
+        const myRoleUid =
+          myPartnerRoleForLens === 'partner1' ? partnerUidMap.partner1Uid : partnerUidMap.partner2Uid;
+        const otherRoleUid =
+          myPartnerRoleForLens === 'partner1' ? partnerUidMap.partner2Uid : partnerUidMap.partner1Uid;
+        if (myRoleUid && paidByUid === myRoleUid) return 1;
+        if (otherRoleUid && paidByUid === otherRoleUid) return 0;
+      }
+      return 0.5;
+    };
+
+    const scopedTransactionsForInvoice =
+      scope === 'individual'
+        ? v23Transactions
+            .map((tx) => {
+              const weight = resolveWeightFromSplitOrRole(null, undefined, tx.paidByUid);
+              return weight > 0 ? { ...tx, amount: roundMoney(tx.amount * weight) } : null;
+            })
+            .filter((tx): tx is HouseholdTransaction => tx !== null && tx.amount > 0)
+        : v23Transactions;
+
+    const scopedLegacyExpensesForInvoice =
+      scope === 'individual'
+        ? (state.expenses || [])
+            .map((exp) => {
+              const weight = resolveWeightFromSplitOrRole(exp.splitRatio, exp.paidBy, undefined);
+              return weight > 0 ? { ...exp, amount: roundMoney(exp.amount * weight) } : null;
+            })
+            .filter((exp): exp is ExpenseItem => exp !== null && exp.amount > 0)
+        : state.expenses || [];
+
+    const legacyPaidByById = new Map(
+      (state.installments || []).map((inst) => [inst.id, { paidBy: inst.paidBy, splitRatio: inst.splitRatio }])
+    );
+
+    const scopedInstallmentPlansForInvoice =
+      scope === 'individual'
+        ? v23InstallmentPlans
+            .map((plan) => {
+              const linkedLegacy = plan.id ? legacyPaidByById.get(plan.id) : undefined;
+              const weight = resolveWeightFromSplitOrRole(
+                plan.splitRatio ?? linkedLegacy?.splitRatio,
+                linkedLegacy?.paidBy,
+                undefined
+              );
+              return weight > 0
+                ? { ...plan, installmentAmount: roundMoney(plan.installmentAmount * weight) }
+                : null;
+            })
+            .filter((plan): plan is InstallmentPlan => plan !== null && plan.installmentAmount > 0)
+        : v23InstallmentPlans;
+
+    const scopedLegacyInstallmentsForInvoice =
+      scope === 'individual'
+        ? (state.installments || [])
+            .map((inst) => {
+              const weight = resolveWeightFromSplitOrRole(inst.splitRatio, inst.paidBy, undefined);
+              if (weight <= 0) return null;
+              const monthly = inst.installmentAmount ?? inst.installmentValue;
+              return {
+                ...inst,
+                totalAmount: roundMoney((inst.totalAmount || 0) * weight),
+                ...(monthly !== undefined ? { installmentAmount: roundMoney(monthly * weight) } : {}),
+                ...(inst.installmentValue !== undefined
+                  ? { installmentValue: roundMoney(inst.installmentValue * weight) }
+                  : {}),
+              };
+            })
+            .filter((inst): inst is InstallmentPurchase => inst !== null)
+        : state.installments || [];
+
     const invoiceTripartite = buildInvoiceTripartiteBreakdown({
       cycleId: activeCycleId,
       creditCards: householdConfig.creditCards,
-      transactions: v23Transactions,
-      legacyExpenses: state.expenses || [],
-      installmentPlans: v23InstallmentPlans,
-      legacyInstallments: state.installments || [],
+      transactions: scopedTransactionsForInvoice,
+      legacyExpenses: scopedLegacyExpensesForInvoice,
+      installmentPlans: scopedInstallmentPlansForInvoice,
+      legacyInstallments: scopedLegacyInstallmentsForInvoice,
       billReserveVault: scopedBillReserveVault,
     });
 
@@ -7903,6 +8000,12 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       installmentsCount?: number;
       paymentMethod?: 'pix' | 'debit' | 'credit' | 'cash';
       cardId?: string;
+      archetype?: ExpenseArchetype;
+      eventDate?: string | null;
+      isInternationalEvent?: boolean;
+      cashPriceForArbitrage?: number | null;
+      isRecurringSubscription?: boolean;
+      splitRatio?: PartnerSplitRatio | null;
     }): Promise<void> => {
       const uid = currentUser?.uid || 'local-user';
       const safeTitle = params.title.trim().slice(0, 200) || 'Lançamento';
@@ -8051,6 +8154,18 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
           endCycleId: addCyclesToCycleId(cycleId, installmentsCount - 1),
           importHash,
           ...(resolvedCardId ? { cardId: resolvedCardId, purchaseDate: params.date } : {}),
+          ...(params.archetype ? { archetype: params.archetype } : {}),
+          ...(params.eventDate ? { eventDate: params.eventDate } : {}),
+          ...(typeof params.isInternationalEvent === 'boolean'
+            ? { isInternationalEvent: params.isInternationalEvent }
+            : {}),
+          ...(params.cashPriceForArbitrage !== undefined && params.cashPriceForArbitrage !== null
+            ? { cashPriceForArbitrage: roundMoney(params.cashPriceForArbitrage) }
+            : {}),
+          ...(typeof params.isRecurringSubscription === 'boolean'
+            ? { isRecurringSubscription: params.isRecurringSubscription }
+            : {}),
+          ...(params.splitRatio ? { splitRatio: params.splitRatio } : {}),
         };
         let createdPlanId = `plan_${importHash}`;
         if (isV23CloudActive && coupleAccount?.id) {
@@ -8089,6 +8204,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         paidByUid: uid,
         cycleId,
         importHash,
+        ...(params.archetype ? { archetype: params.archetype } : {}),
+        ...(typeof params.isRecurringSubscription === 'boolean'
+          ? { isRecurringSubscription: params.isRecurringSubscription }
+          : {}),
         ...(isCredit1x && schedule
           ? {
               cardId: resolvedCardId || 'default_card',
