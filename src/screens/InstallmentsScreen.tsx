@@ -13,10 +13,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { AdvanceInstallmentModal } from '../components/AdvanceInstallmentModal';
+import { BillReserveVaultCard } from '../components/cards/BillReserveVaultCard';
+import { ProgrammedPurchasesCard } from '../components/cards/ProgrammedPurchasesCard';
 import { FragmentationRadarCard } from '../components/credit/FragmentationRadarCard';
 import { InstallmentCapHeroCard } from '../components/credit/InstallmentCapHeroCard';
 import { InvoiceTripartitePanel } from '../components/credit/InvoiceTripartitePanel';
 import { SmartPurchaseSimulatorCard } from '../components/credit/SmartPurchaseSimulatorCard';
+import { SmartSpendingScoreCard } from '../components/credit/SmartSpendingScoreCard';
 import { CATEGORIES_BASE, useFinance } from '../context/FinanceContext';
 import {
   DEFAULT_NET_MONTHLY_CDI,
@@ -25,13 +28,17 @@ import {
   buildInvoiceTripartiteBreakdown,
   buildTwelveMonthCashForecast,
   computeConservativeBaseIncome,
+  computeSmartSpendingScore,
   evaluateInstallmentCommitment,
   summarizeBillReserveVault,
 } from '../domain/creditDebitEngine';
+import { roundMoney } from '../domain/waterfallEngine';
 import {
   CreditDebitScope,
+  EconomyVaultBreakdown,
   InstallmentPlan,
   InstallmentPurchase,
+  ProgrammedPurchaseEnvelope,
   ScreenId,
 } from '../types/finance';
 import {
@@ -42,6 +49,14 @@ import {
 } from '../utils/formatters';
 import { buildInstallmentSchedule, remainingInstallmentValue } from '../utils/installmentMoney';
 import { cycleIdToMonthKey } from '../utils/v23Helpers';
+
+function normalizeCardBucketId(rawCardId?: string | null): string {
+  const clean = (rawCardId || '').trim();
+  if (!clean || clean === 'sem_cartao' || clean === 'default_card') {
+    return 'default_card';
+  }
+  return clean;
+}
 
 interface InstallmentsScreenProps {
   onOpenInstallmentModal: () => void;
@@ -89,7 +104,16 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
     v23Transactions = [],
     v23MedicalShifts = [],
     billReserveVault = [],
+    billReserveVaultBalance = 0,
+    programmedPurchases = [],
+    programmedPurchaseLockedBalance = 0,
+    settleBillReserveEntry,
+    settleBillReserveGroup,
     createProgrammedPurchase,
+    fundProgrammedPurchase,
+    completeProgrammedPurchasePix,
+    cancelProgrammedPurchase,
+    v23PillarGoals = [],
     investmentPolicy,
     shieldMetrics,
     threePotsSummary,
@@ -288,6 +312,52 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
     return summarizeBillReserveVault(billReserveVault);
   }, [creditDebitSummary, scope, billReserveVault]);
 
+  const economyVaultBreakdown = useMemo<EconomyVaultBreakdown>(() => {
+    if (
+      creditDebitSummary &&
+      creditDebitSummary.scope === scope &&
+      creditDebitSummary.economyVaultBreakdown
+    ) {
+      return creditDebitSummary.economyVaultBreakdown;
+    }
+    return {
+      cashDiscounts: 0,
+      prepaymentDiscounts: 0,
+      avoidedInterest: 0,
+      total: 0,
+    };
+  }, [creditDebitSummary, scope]);
+
+  const smartSpendingScore = useMemo(() => {
+    if (
+      creditDebitSummary &&
+      creditDebitSummary.scope === scope &&
+      creditDebitSummary.smartSpendingScore
+    ) {
+      return creditDebitSummary.smartSpendingScore;
+    }
+    return computeSmartSpendingScore({
+      commitment,
+      credit1xTotalInMonth: invoiceTripartite.layer4OneTimeCashVaultTotal,
+      credit1xReservedInVaultTotal: roundMoney(
+        billReserveSummary.activeReservedTotal + billReserveSummary.settledTotal
+      ),
+      cashArbitrageSavingsTotal: economyVaultBreakdown.cashDiscounts,
+      prepaymentSavingsTotal: economyVaultBreakdown.prepaymentDiscounts,
+      avoidedInterestTotal: economyVaultBreakdown.avoidedInterest,
+    });
+  }, [
+    creditDebitSummary,
+    scope,
+    commitment,
+    invoiceTripartite.layer4OneTimeCashVaultTotal,
+    billReserveSummary.activeReservedTotal,
+    billReserveSummary.settledTotal,
+    economyVaultBreakdown.cashDiscounts,
+    economyVaultBreakdown.prepaymentDiscounts,
+    economyVaultBreakdown.avoidedInterest,
+  ]);
+
   // 8-month Release Step Timeline (buildTwelveMonthCashForecast) over Conservative Base Income
   const releaseTimeline = useMemo(() => {
     const forecast = buildTwelveMonthCashForecast({
@@ -338,9 +408,10 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
   // Filter displayed plans by selected card from InvoiceTripartitePanel
   const filteredPlans = useMemo(() => {
     if (selectedCardId === 'all') return scopedPlans;
+    const normalizedFilter = normalizeCardBucketId(selectedCardId);
     return scopedPlans.filter(({ plan, legacy }) => {
-      const cardKey = (plan.cardId || legacy?.bankName || 'sem_cartao').trim() || 'sem_cartao';
-      return cardKey === selectedCardId;
+      const cardKey = normalizeCardBucketId(plan.cardId || legacy?.bankName);
+      return cardKey === normalizedFilter;
     });
   }, [scopedPlans, selectedCardId]);
 
@@ -366,6 +437,40 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
     }
     return DEFAULT_NET_MONTHLY_CDI;
   }, [investmentPolicy?.expectedAnnualNetYieldPct]);
+
+  const dreamsFreeForQueueBalance =
+    threePotsSummary?.dreamsPot?.dreamsFreeForQueueBalance ??
+    threePotsSummary?.dreamsPot?.marketBalance ??
+    0;
+  const displayProgrammedLockedBalance =
+    threePotsSummary?.dreamsPot?.programmedPurchaseLockedBalance ??
+    programmedPurchaseLockedBalance ??
+    0;
+
+  const safeCreateEnvelope = async (
+    input: Omit<
+      ProgrammedPurchaseEnvelope,
+      'id' | 'createdAt' | 'currentAmount' | 'monthlyRequiredContribution' | 'status'
+    > & {
+      currentAmount?: number;
+      monthlyRequiredContribution?: number;
+    }
+  ): Promise<ProgrammedPurchaseEnvelope> => {
+    if (createProgrammedPurchase) {
+      return createProgrammedPurchase(input);
+    }
+    return {
+      id: `progenv_${Date.now()}`,
+      title: input.title,
+      targetAmount: input.targetAmount,
+      currentAmount: input.currentAmount ?? 0,
+      targetMonths: input.targetMonths ?? 3,
+      monthlyRequiredContribution: input.monthlyRequiredContribution ?? 0,
+      category: input.category || 'outro',
+      status: 'saving',
+      createdAt: new Date().toISOString(),
+    };
+  };
 
   return (
     <div className="space-y-6 pb-20">
@@ -434,6 +539,14 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
           <FragmentationRadarCard commitment={commitment} />
         </div>
       </div>
+
+      {/* 2B. Smart Spending Score (A-D) & 3-Source Economy Vault */}
+      <SmartSpendingScoreCard
+        smartSpendingScore={smartSpendingScore}
+        economyVaultBreakdown={economyVaultBreakdown}
+        scope={scope}
+        partnerName={myPartnerName}
+      />
 
       {/* 3. Smart Purchase Simulator (8 Archetypes, Ticket×Term, 3-Exits, Pix IRR, Dated Event) */}
       <SmartPurchaseSimulatorCard
@@ -570,6 +683,44 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
         </div>
       </section>
 
+      {/* 4B. Bill Reserve Vault (Crédito 1x Settlement) & Programmed Purchases (Pote 2A) */}
+      <div className="space-y-5">
+        <BillReserveVaultCard
+          billReserveVault={billReserveVault}
+          billReserveVaultBalance={billReserveVaultBalance}
+          creditCards={creditCards}
+          expenses={state.expenses || []}
+          viewLens={viewLens}
+          myPartnerRole={myPartnerRole}
+          myUid={currentUser?.uid}
+          onSettleEntry={async (entryId) => {
+            if (settleBillReserveEntry) await settleBillReserveEntry(entryId);
+          }}
+          onSettleGroup={async (cardId, dueDate) => {
+            if (settleBillReserveGroup) await settleBillReserveGroup(cardId, dueDate);
+          }}
+        />
+
+        <ProgrammedPurchasesCard
+          programmedPurchases={programmedPurchases}
+          programmedPurchaseLockedBalance={displayProgrammedLockedBalance}
+          dreamsFreeForQueueBalance={dreamsFreeForQueueBalance}
+          freeCashInAccountNow={waterfallResult?.freeCashInAccountNow ?? 0}
+          viewLens={viewLens}
+          goals={v23PillarGoals}
+          onCreateEnvelope={safeCreateEnvelope}
+          onFundEnvelope={async (envelopeId, amount, source) => {
+            if (fundProgrammedPurchase) await fundProgrammedPurchase(envelopeId, amount, source);
+          }}
+          onCompletePixPurchase={async (envelopeId) => {
+            if (completeProgrammedPurchasePix) await completeProgrammedPurchasePix(envelopeId);
+          }}
+          onCancelEnvelope={async (envelopeId) => {
+            if (cancelProgrammedPurchase) await cancelProgrammedPurchase(envelopeId);
+          }}
+        />
+      </div>
+
       {/* 5. Active Installment Plans (Card-Filtered & Individual Lens Scoped) */}
       <section className="bg-[#26292E] rounded-3xl p-5 sm:p-6 border border-[#383D47] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#383D47] pb-3">
@@ -629,8 +780,11 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                 0,
                 plan.totalInstallments - plan.currentInstallment + 1
               );
-              const cardCfg = creditCards.find((c) => c.id === plan.cardId);
-              const cardLabel = cardCfg?.name || plan.cardId || legacy?.bankName || 'Cartão Geral';
+              const normalizedCardKey = normalizeCardBucketId(plan.cardId || legacy?.bankName);
+              const cardCfg = creditCards.find((c) => c.id === normalizedCardKey);
+              const cardLabel =
+                cardCfg?.name ||
+                (normalizedCardKey === 'default_card' ? 'Cartão Geral' : normalizedCardKey);
               const archetypeLabel = plan.archetype
                 ? EXPENSE_ARCHETYPES_CATALOG[plan.archetype]?.title
                 : undefined;
@@ -688,7 +842,7 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                     />
                   </div>
 
-                  {legacy && (
+                  {legacy ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#383D47]">
                       <button
                         type="button"
@@ -740,7 +894,21 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                         </button>
                       </div>
                     </div>
-                  )}
+                  ) : plan.id ? (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#383D47]">
+                      <button
+                        type="button"
+                        onClick={() => deleteInstallment(plan.id!)}
+                        className="flex items-center gap-1 text-[#9CA3AF] hover:text-rose-400 text-xs font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Excluir</span>
+                      </button>
+                      <span className="text-[11px] text-[#9CA3AF]">
+                        Plano sincronizado na Camada 3
+                      </span>
+                    </div>
+                  ) : null}
 
                   {legacy &&
                     expandedScheduleId === legacy.id &&

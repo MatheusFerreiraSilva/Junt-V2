@@ -364,6 +364,7 @@ function MainApp() {
             {currentScreen === 'goals' && (
               <GoalsScreen
                 onOpenDepositModal={(bankId) => setDepositPiggyId(bankId)}
+                onNavigate={handleNavigate}
               />
             )}
 
@@ -371,7 +372,9 @@ function MainApp() {
 
             {currentScreen === 'settings' && <SettingsScreen />}
 
-            {currentScreen === 'projections' && <ProjectionsScreen />}
+            {currentScreen === 'projections' && (
+              <ProjectionsScreen onNavigate={handleNavigate} />
+            )}
             {currentScreen === 'shifts' && <MedicalShiftsScreen />}
             {currentScreen === 'couple_hub' && <CoupleHubScreen />}
           </Suspense>

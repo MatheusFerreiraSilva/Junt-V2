@@ -807,6 +807,19 @@ export async function persistInstallmentPlanRemote(
   return id;
 }
 
+export async function deleteInstallmentPlanRemote(
+  firestore: Firestore,
+  householdId: string,
+  planId: string
+): Promise<void> {
+  const path = `households/${householdId}/installment_plans/${planId}`;
+  try {
+    await deleteDoc(doc(firestore, path));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function persistGoalRemote(
   firestore: Firestore,
   householdId: string,

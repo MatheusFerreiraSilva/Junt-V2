@@ -313,6 +313,7 @@ export interface HouseholdTransaction {
   isRecurringSubscription?: boolean;
   billReserveId?: string | null;
   splitRatio?: PartnerSplitRatio | null;
+  cashPriceForArbitrage?: number | null;
 }
 
 export interface SharedAllowanceExpense {
@@ -2558,6 +2559,13 @@ export interface SmartSpendingScoreResult {
   insights: string[];
 }
 
+export interface EconomyVaultBreakdown {
+  cashDiscounts: number;
+  prepaymentDiscounts: number;
+  avoidedInterest: number;
+  total: number;
+}
+
 export interface CreditDebitSummary {
   scope: CreditDebitScope;
   conservativeBase: ConservativeBaseIncomeResult;
@@ -2565,6 +2573,7 @@ export interface CreditDebitSummary {
   installmentCommitment: InstallmentCommitmentResult;
   invoiceTripartite: InvoiceTripartiteSummary;
   smartSpendingScore: SmartSpendingScoreResult;
+  economyVaultBreakdown?: EconomyVaultBreakdown;
   billReserveSummary: {
     activeReservedTotal: number;
     settledTotal: number;

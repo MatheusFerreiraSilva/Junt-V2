@@ -130,7 +130,7 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({ isOpen, onCl
               Nova Compra Parcelada
             </h3>
             <p className="text-[11px] text-[#9CA3AF]">
-              Simulação automática pela trava 10%–20% (Renda 3M) ou piso da mesada
+              Simulação automática pelo teto fixo de 20% (Renda Base Conservadora) ou piso da mesada
             </p>
           </div>
           <button
@@ -185,7 +185,7 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({ isOpen, onCl
                     <span>Caixa Único (Casa)</span>
                   </div>
                   <p className="text-[11px] text-[#9CA3AF] mt-1">
-                    Trava de 10% a 20% da Renda 3M
+                    Teto fixo de 20% da Renda Base Conservadora
                   </p>
                 </button>
 

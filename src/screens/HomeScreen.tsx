@@ -1375,7 +1375,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </span>
                 </div>
                 <div>
-                  <span className="text-[#9CA3AF] block">Parcelas (10%–20%)</span>
+                  <span className="text-[#9CA3AF] block">Parcelas (Teto 20%)</span>
                   <span
                     className={`font-semibold ${
                       installments.status === 'blocked'
@@ -1559,7 +1559,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   Simulador Rápido: Posso Parcelar?
                 </h3>
                 <p className="text-xs text-[#9CA3AF]">
-                  Verifica o impacto sobre a trava de 10%–20% da renda 3M e sobre a mesada.
+                  Verifica o impacto sobre o teto fixo de 20% da Renda Base Conservadora e sobre a mesada.
                 </p>
               </div>
               <button

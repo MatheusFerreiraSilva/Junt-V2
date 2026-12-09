@@ -657,7 +657,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                     <p className="text-[11px] text-[#9CA3AF] tabular-nums">
                       {destination === 'solo_allowance'
                         ? `Limite pessoal: até ${formatCurrency(householdConfig.allowanceFloor * 0.5)}/mês`
-                        : 'Avalia trava de 10%–20% da renda 3M'}
+                        : 'Avalia teto fixo de 20% da Renda Base Conservadora'}
                     </p>
                   </div>
                 </div>

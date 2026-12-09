@@ -717,7 +717,7 @@ export const BigPurchaseSimulatorModal: React.FC<BigPurchaseSimulatorModalProps>
                   amount: simulation.projectedHousingTotal,
                 },
                 {
-                  label: 'Parcelas (média 3M)',
+                  label: 'Parcelas (Teto 20%)',
                   projected: simulation.projectedInstallmentRatio,
                   limit: householdConfig.installmentCapMax,
                   amount: simulation.projectedInstallmentsTotal,

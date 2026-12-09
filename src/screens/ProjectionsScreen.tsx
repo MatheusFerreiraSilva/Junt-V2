@@ -4,8 +4,13 @@ import { useFinance } from '../context/FinanceContext';
 import { BigPurchaseSimulatorModal } from '../components/modals/BigPurchaseSimulatorModal';
 import { formatCurrency, formatCompactCurrency } from '../utils/formatters';
 import { selectAnnualYield, selectTotalProtectedAssets } from '../utils/domainSelectors';
+import type { ScreenId } from '../types/finance';
 
-export const ProjectionsScreen: React.FC = () => {
+interface ProjectionsScreenProps {
+  onNavigate?: (screen: ScreenId) => void;
+}
+
+export const ProjectionsScreen: React.FC<ProjectionsScreenProps> = ({ onNavigate }) => {
   const {
     state,
     totalSavedInPiggyBanks,
@@ -266,7 +271,13 @@ export const ProjectionsScreen: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setIsBigPurchaseOpen(true)}
+          onClick={() => {
+            if (onNavigate) {
+              onNavigate('installments');
+            } else {
+              setIsBigPurchaseOpen(true);
+            }
+          }}
           className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] text-[#1E2024] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90"
         >
           <Calculator className="w-4 h-4" />

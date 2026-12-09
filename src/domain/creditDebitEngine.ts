@@ -1616,13 +1616,17 @@ export function buildInvoiceTripartiteBreakdown(params: {
   >();
 
   const ensureCardBucket = (rawCardId?: string | null) => {
-    const id = (rawCardId || 'sem_cartao').trim() || 'sem_cartao';
+    const trimmed = (rawCardId || '').trim();
+    const id =
+      !trimmed || trimmed === 'sem_cartao' || trimmed === 'default_card'
+        ? 'default_card'
+        : trimmed;
     let row = acc.get(id);
     if (!row) {
       const cfg = cardMap.get(id);
       row = {
         cardId: id,
-        cardName: cfg?.name || (id === 'sem_cartao' ? 'Cartão Geral' : id),
+        cardName: cfg?.name || (id === 'default_card' ? 'Cartão Geral' : id),
         layer2: 0,
         layer4: 0,
         layer3: 0,

@@ -115,12 +115,16 @@ export const BillReserveVaultCard: React.FC<BillReserveVaultCardProps> = ({
 
       total = roundMoney(total + scopedAmount);
       const dueDate = (entry.dueDate || '').slice(0, 10);
-      const cardId = entry.cardId || 'default_card';
+      const rawCardId = (entry.cardId || '').trim();
+      const cardId =
+        !rawCardId || rawCardId === 'sem_cartao' || rawCardId === 'default_card'
+          ? 'default_card'
+          : rawCardId;
       const key = `${cardId}::${dueDate}`;
       const existing = groupMap.get(key);
       const cardName =
         cardNameMap.get(cardId) ||
-        (cardId === 'default_card' ? 'Cartão Principal' : cardId);
+        (cardId === 'default_card' ? 'Cartão Geral' : cardId);
 
       if (existing) {
         existing.entries.push({ ...entry, scopedAmount });

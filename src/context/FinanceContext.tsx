@@ -165,6 +165,7 @@ import {
   WealthCpfRebalanceCompass,
   BillReserveVaultEntry,
   CreditDebitSummary,
+  EconomyVaultBreakdown,
   ExpenseArchetype,
   PartnerSplitRatio,
   ProgrammedPurchaseEnvelope,
@@ -177,6 +178,7 @@ import {
   type WaterfallEvaluationResult,
 } from '../domain/waterfallEngine';
 import {
+  DEFAULT_NET_MONTHLY_CDI,
   buildInvoiceTripartiteBreakdown,
   computeCardBillingCycleAndDueDate,
   computeConservativeBaseIncome,
@@ -237,6 +239,7 @@ import {
   deleteHouseholdTransactionRemote,
   persistSharedAllowanceExpenseRemote,
   persistInstallmentPlanRemote,
+  deleteInstallmentPlanRemote,
   persistGoalRemote,
   deleteGoalRemote,
   persistGoalContributionRemote,
@@ -3637,6 +3640,13 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const syncBillReserveRef = useRef<(expense: ExpenseItem | null, deletedId?: string) => void>(
     () => {}
   );
+  const syncInstallmentV23Ref = useRef<{
+    syncFromLegacy: (inst: InstallmentPurchase) => void;
+    deleteById: (id: string) => void;
+  }>({
+    syncFromLegacy: () => {},
+    deleteById: () => {},
+  });
 
   const addExpense = (expense: Omit<ExpenseItem, 'id'>) => {
     const desc = (expense.description || '').trim();
@@ -4146,6 +4156,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const recordInstallmentPayment = (id: string, targetNumberOrId?: string | number) => {
+    const currentInst = stateRef.current.installments.find((i) => i.id === id);
+    const preResult = currentInst ? payOccurrence(currentInst, targetNumberOrId) : null;
+
     setState(prev => {
       const inst = prev.installments.find(i => i.id === id);
       if (!inst) return prev;
@@ -4211,11 +4224,20 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         notifications: newNotifications,
       };
     });
+
+    if (preResult && !preResult.alreadyPaid) {
+      syncInstallmentV23Ref.current.syncFromLegacy(preResult.updatedItem);
+    }
   };
 
   const markInstallmentPaidStep = recordInstallmentPayment;
 
   const reverseInstallmentPayment = (installmentId: string, occurrenceNumberOrId: string | number) => {
+    const currentInst = stateRef.current.installments.find((i) => i.id === installmentId);
+    const preReverse = currentInst
+      ? reverseOccurrencePayment(currentInst, occurrenceNumberOrId)
+      : null;
+
     setState(prev => {
       const targetInst = prev.installments.find(i => i.id === installmentId);
       if (!targetInst) return prev;
@@ -4276,6 +4298,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         notifications: [notif, ...prev.notifications],
       };
     });
+
+    if (preReverse && !preReverse.alreadyReversed) {
+      syncInstallmentV23Ref.current.syncFromLegacy(preReverse.updatedItem);
+    }
   };
 
   const previewAdvanceInstallment = useCallback(
@@ -4288,6 +4314,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   );
 
   const deleteInstallment = (id: string) => {
+    syncInstallmentV23Ref.current.deleteById(id);
     setState(prev => ({
       ...prev,
       installments: prev.installments.filter(i => i.id !== id),
@@ -5515,6 +5542,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       memberUids:
         remotePatch.memberUids && remotePatch.memberUids.length > 0
           ? remotePatch.memberUids
+          : localPatch.memberUids && localPatch.memberUids.length > 0
+          ? localPatch.memberUids
           : memberUids,
       memberTaxIds:
         remotePatch.memberTaxIds && remotePatch.memberTaxIds.length > 0
@@ -5722,6 +5751,172 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     ];
     return mergeV23InstallmentPlans(combinedRemote, state.installments || []);
   }, [isV23CloudActive, v23RemoteInstallments, v23LocalStore.installmentPlans, state.installments]);
+
+  const syncV23PlanFromLegacy = useCallback(
+    (updatedInst: InstallmentPurchase) => {
+      const matchesInst = (plan: InstallmentPlan) =>
+        plan.id === updatedInst.id ||
+        Boolean(
+          plan.importHash &&
+            updatedInst.requestId &&
+            (updatedInst.requestId === plan.importHash ||
+              updatedInst.requestId.endsWith(plan.importHash))
+        );
+
+      if (!updatedInst.active) {
+        const targetIds = new Set<string>([updatedInst.id]);
+        for (const p of [...(v23LocalStore.installmentPlans || []), ...v23RemoteInstallments]) {
+          if (p.id && matchesInst(p)) targetIds.add(p.id);
+        }
+
+        setV23LocalStore((prev) => ({
+          ...prev,
+          installmentPlans: (prev.installmentPlans || []).filter(
+            (p) => !matchesInst(p) && !(p.id && targetIds.has(p.id))
+          ),
+        }));
+        if (isV23CloudActive && coupleAccount?.id) {
+          setV23RemoteInstallments((prev) =>
+            prev.filter((p) => !matchesInst(p) && !(p.id && targetIds.has(p.id)))
+          );
+          targetIds.forEach((planId) => {
+            void deleteInstallmentPlanRemote(db, coupleAccount.id, planId).catch(() => {});
+          });
+        }
+        return;
+      }
+
+      const totalCount = Math.max(
+        1,
+        updatedInst.installmentsCount ?? updatedInst.totalInstallments ?? 1
+      );
+      const paidCount = Math.min(totalCount, Math.max(0, updatedInst.paidInstallmentsCount || 0));
+      const nextCurrent = Math.min(totalCount, paidCount + 1);
+      const startCycleId = monthKeyToCycleId(
+        updatedInst.startMonth ||
+          (updatedInst.firstPaymentDate ? updatedInst.firstPaymentDate.slice(0, 7) : '2026-01')
+      );
+      const endCycleId = addCyclesToCycleId(startCycleId, totalCount - 1);
+      const installmentAmount = roundMoney(
+        updatedInst.installmentAmount ??
+          updatedInst.installmentValue ??
+          (updatedInst.totalAmount || 0) / totalCount
+      );
+
+      const existingRemote = v23RemoteInstallments.find(matchesInst);
+      const existingLocal = (v23LocalStore.installmentPlans || []).find(matchesInst);
+      const existing = existingRemote || existingLocal;
+      if (!existing && !updatedInst.id.startsWith('plan_')) return;
+
+      const updatedPlan: InstallmentPlan = {
+        ...(existing || {}),
+        id: existing?.id || updatedInst.id,
+        title: updatedInst.title || updatedInst.description || existing?.title || 'Parcelamento',
+        installmentAmount,
+        currentInstallment: nextCurrent,
+        totalInstallments: totalCount,
+        startCycleId: existing?.startCycleId || startCycleId,
+        endCycleId: existing?.endCycleId || endCycleId,
+        importHash: existing?.importHash ?? updatedInst.requestId ?? null,
+        ...(updatedInst.bankName
+          ? { cardId: updatedInst.bankName }
+          : existing?.cardId
+          ? { cardId: existing.cardId }
+          : {}),
+        ...(updatedInst.purchaseDate
+          ? { purchaseDate: updatedInst.purchaseDate }
+          : existing?.purchaseDate
+          ? { purchaseDate: existing.purchaseDate }
+          : {}),
+        ...(updatedInst.archetype
+          ? { archetype: updatedInst.archetype }
+          : existing?.archetype
+          ? { archetype: existing.archetype }
+          : {}),
+        ...(updatedInst.eventDate
+          ? { eventDate: updatedInst.eventDate }
+          : existing?.eventDate
+          ? { eventDate: existing.eventDate }
+          : {}),
+        ...(typeof updatedInst.isInternationalEvent === 'boolean'
+          ? { isInternationalEvent: updatedInst.isInternationalEvent }
+          : {}),
+        ...(updatedInst.cashPriceForArbitrage !== undefined
+          ? { cashPriceForArbitrage: updatedInst.cashPriceForArbitrage }
+          : {}),
+        ...(typeof updatedInst.isRecurringSubscription === 'boolean'
+          ? { isRecurringSubscription: updatedInst.isRecurringSubscription }
+          : {}),
+        ...(updatedInst.splitRatio ? { splitRatio: updatedInst.splitRatio } : {}),
+      };
+
+      setV23LocalStore((prev) => {
+        const list = prev.installmentPlans || [];
+        const hasMatch = list.some(matchesInst);
+        return {
+          ...prev,
+          installmentPlans: hasMatch
+            ? list.map((p) => (matchesInst(p) ? updatedPlan : p))
+            : [updatedPlan, ...list],
+        };
+      });
+
+      if (isV23CloudActive && coupleAccount?.id && updatedPlan.id) {
+        setV23RemoteInstallments((prev) => {
+          const hasMatch = prev.some(matchesInst);
+          return hasMatch
+            ? prev.map((p) => (matchesInst(p) ? updatedPlan : p))
+            : [updatedPlan, ...prev];
+        });
+        const { id: docId, ...payloadWithoutId } = updatedPlan;
+        void persistInstallmentPlanRemote(db, coupleAccount.id, payloadWithoutId, docId).catch(
+          () => {}
+        );
+      }
+    },
+    [v23LocalStore.installmentPlans, v23RemoteInstallments, isV23CloudActive, coupleAccount?.id]
+  );
+
+  const deleteV23PlanById = useCallback(
+    (id: string) => {
+      const legacyTarget = stateRef.current.installments.find((i) => i.id === id);
+      const matchesTarget = (plan: InstallmentPlan) =>
+        plan.id === id ||
+        Boolean(
+          plan.importHash &&
+            legacyTarget?.requestId &&
+            (legacyTarget.requestId === plan.importHash ||
+              legacyTarget.requestId.endsWith(plan.importHash))
+        );
+
+      const idsToDelete = new Set<string>([id]);
+      for (const p of [...(v23LocalStore.installmentPlans || []), ...v23RemoteInstallments]) {
+        if (p.id && matchesTarget(p)) idsToDelete.add(p.id);
+      }
+
+      setV23LocalStore((prev) => ({
+        ...prev,
+        installmentPlans: (prev.installmentPlans || []).filter(
+          (p) => !matchesTarget(p) && !(p.id && idsToDelete.has(p.id))
+        ),
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteInstallments((prev) =>
+          prev.filter((p) => !matchesTarget(p) && !(p.id && idsToDelete.has(p.id)))
+        );
+        idsToDelete.forEach((planId) => {
+          void deleteInstallmentPlanRemote(db, coupleAccount.id, planId).catch(() => {});
+        });
+      }
+    },
+    [v23LocalStore.installmentPlans, v23RemoteInstallments, isV23CloudActive, coupleAccount?.id]
+  );
+
+  syncInstallmentV23Ref.current = {
+    syncFromLegacy: syncV23PlanFromLegacy,
+    deleteById: deleteV23PlanById,
+  };
 
   const v23Goals = useMemo<Goal[]>(() => {
     const combinedRemote = [
@@ -6920,6 +7115,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
           myPartnerRoleForLens === 'partner1' ? partnerUidMap.partner2Uid : partnerUidMap.partner1Uid;
         if (myRoleUid && paidByUid === myRoleUid) return 1;
         if (otherRoleUid && paidByUid === otherRoleUid) return 0;
+        if (paidByUid !== 'couple' && paidByUid !== 'both') return 0;
       }
       return 0.5;
     };
@@ -6995,16 +7191,75 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
 
     const billReserveSummary = summarizeBillReserveVault(scopedBillReserveVault);
-    const cashArbitrageSavingsTotal = roundMoney(
-      programmedPurchases.reduce((sum, env) => {
-        if (!env || env.status !== 'purchased' || !env.cashDiscountPct || env.cashDiscountPct <= 0) {
-          return sum;
+
+    const rawYieldSetting = investmentPolicy?.expectedAnnualNetYieldPct;
+    const annualNetYieldPct =
+      typeof rawYieldSetting === 'number' ? rawYieldSetting : rawYieldSetting?.shield ?? 10.69;
+    const netMonthlyCdi =
+      annualNetYieldPct > 0
+        ? Math.pow(1 + annualNetYieldPct / 100, 1 / 12) - 1
+        : DEFAULT_NET_MONTHLY_CDI;
+
+    // Fonte 1: Descontos à vista via Pote 2A (Compras Programadas concluídas no Pix) + compras 1x com cashPriceForArbitrage
+    const pote2aShare = scope === 'individual' ? 0.5 : 1;
+    let pote2aCashDiscounts = 0;
+    let avoidedInterestTotal = 0;
+    for (const env of programmedPurchases) {
+      if (!env || env.status !== 'purchased' || env.targetAmount <= 0) continue;
+      const pct = Math.min(90, Math.max(0, env.cashDiscountPct ?? 0)) / 100;
+      if (pct > 0) {
+        const fullNominal = env.targetAmount / (1 - pct);
+        pote2aCashDiscounts = roundMoney(
+          pote2aCashDiscounts + Math.max(0, fullNominal - env.targetAmount) * pote2aShare
+        );
+      }
+      const savedMonths = Math.max(1, env.targetMonths || 3);
+      const compoundYieldAvoided =
+        env.targetAmount * 0.5 * (Math.pow(1 + netMonthlyCdi, savedMonths) - 1);
+      avoidedInterestTotal = roundMoney(
+        avoidedInterestTotal + Math.max(0, compoundYieldAvoided) * pote2aShare
+      );
+    }
+
+    let oneTimeCashDiscounts = 0;
+    for (const tx of v23Transactions) {
+      if (
+        !tx ||
+        !tx.cashPriceForArbitrage ||
+        tx.cashPriceForArbitrage <= 0 ||
+        tx.amount <= tx.cashPriceForArbitrage
+      ) {
+        continue;
+      }
+      const weight = resolveWeightFromSplitOrRole(null, undefined, tx.paidByUid);
+      if (weight <= 0) continue;
+      oneTimeCashDiscounts = roundMoney(
+        oneTimeCashDiscounts + (tx.amount - tx.cashPriceForArbitrage) * weight
+      );
+    }
+
+    // Fonte 2: Descontos reais obtidos em antecipações de parcelas ('antecipado')
+    let prepaymentSavingsTotal = 0;
+    for (const inst of state.installments || []) {
+      if (!inst || !inst.occurrenceRecords) continue;
+      const weight = resolveWeightFromSplitOrRole(inst.splitRatio, inst.paidBy, undefined);
+      if (weight <= 0) continue;
+      for (const occ of Object.values(inst.occurrenceRecords)) {
+        if (occ && occ.status === 'antecipado' && (occ.discountCents ?? 0) > 0) {
+          prepaymentSavingsTotal = roundMoney(
+            prepaymentSavingsTotal + ((occ.discountCents ?? 0) / 100) * weight
+          );
         }
-        const pct = Math.min(90, Math.max(0, env.cashDiscountPct)) / 100;
-        const fullNominal = pct > 0 ? env.targetAmount / (1 - pct) : env.targetAmount;
-        return sum + Math.max(0, fullNominal - env.targetAmount);
-      }, 0)
-    );
+      }
+    }
+
+    const cashArbitrageSavingsTotal = roundMoney(pote2aCashDiscounts + oneTimeCashDiscounts);
+    const economyVaultBreakdown: EconomyVaultBreakdown = {
+      cashDiscounts: cashArbitrageSavingsTotal,
+      prepaymentDiscounts: prepaymentSavingsTotal,
+      avoidedInterest: avoidedInterestTotal,
+      total: roundMoney(cashArbitrageSavingsTotal + prepaymentSavingsTotal + avoidedInterestTotal),
+    };
 
     const smartSpendingScore = computeSmartSpendingScore({
       commitment: installmentCommitment,
@@ -7012,7 +7267,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       credit1xReservedInVaultTotal: roundMoney(
         billReserveSummary.activeReservedTotal + billReserveSummary.settledTotal
       ),
-      cashArbitrageSavingsTotal,
+      cashArbitrageSavingsTotal: economyVaultBreakdown.cashDiscounts,
+      prepaymentSavingsTotal: economyVaultBreakdown.prepaymentDiscounts,
+      avoidedInterestTotal: economyVaultBreakdown.avoidedInterest,
     });
 
     return {
@@ -7022,6 +7279,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       installmentCommitment,
       invoiceTripartite,
       smartSpendingScore,
+      economyVaultBreakdown,
       billReserveSummary,
       programmedPurchaseLockedBalance,
     };
@@ -7050,6 +7308,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     v23Transactions,
     programmedPurchases,
     programmedPurchaseLockedBalance,
+    investmentPolicy?.expectedAnnualNetYieldPct,
   ]);
 
   const resolveCardForExpense = useCallback(
@@ -7229,10 +7488,15 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       dueDate: string,
       settledAt: string = new Date().toISOString()
     ): Promise<void> => {
+      const normalizeGroupCard = (raw?: string | null) => {
+        const t = (raw || '').trim();
+        return !t || t === 'sem_cartao' || t === 'default_card' ? 'default_card' : t;
+      };
+      const targetCardKey = normalizeGroupCard(cardId);
       const targets = billReserveVaultRef.current.filter(
         (e) =>
           e.status === 'reserved' &&
-          e.cardId === cardId &&
+          normalizeGroupCard(e.cardId) === targetCardKey &&
           (e.dueDate || '').slice(0, 10) === dueDate.slice(0, 10) &&
           Boolean(e.id)
       );
@@ -8175,13 +8439,78 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
             planPayload
           );
         }
+        const createdPlan: InstallmentPlan = { id: createdPlanId, ...planPayload };
         setV23LocalStore((prev) => ({
           ...prev,
-          installmentPlans: [
-            { id: createdPlanId, ...planPayload },
-            ...(prev.installmentPlans || []),
+          installmentPlans: [createdPlan, ...(prev.installmentPlans || [])],
+        }));
+        if (isV23CloudActive) {
+          setV23RemoteInstallments((prev) => [
+            createdPlan,
+            ...prev.filter((p) => p.id !== createdPlanId),
+          ]);
+        }
+
+        // Sincronia bidirecional imediata com state.installments para Excluir / Cronograma / Adiantar / Quitar +1
+        const startMonthKey = cycleIdToMonthKey(cycleId);
+        const mirroredPaidBy: PaidBy = params.splitRatio
+          ? params.splitRatio.partner1Pct === 100
+            ? 'partner1'
+            : params.splitRatio.partner2Pct === 100
+            ? 'partner2'
+            : 'both'
+          : viewLens === 'individual'
+          ? myPartnerRoleForLens
+          : 'both';
+        const mirroredDraft: InstallmentPurchase = {
+          id: createdPlanId,
+          title: safeTitle,
+          category: 'compras',
+          type: 'card_consumption',
+          totalAmount: amount,
+          installmentsCount,
+          installmentAmount: monthlyInstallment,
+          startMonth: startMonthKey,
+          purchaseDate: params.date,
+          dueDay: matchedCard?.dueDay ?? 10,
+          paidInstallmentsCount: 0,
+          active: true,
+          paidBy: mirroredPaidBy,
+          bankName: resolvedCardId || 'default_card',
+          requestId: importHash,
+          ...(params.archetype ? { archetype: params.archetype } : {}),
+          ...(params.eventDate ? { eventDate: params.eventDate } : {}),
+          ...(typeof params.isInternationalEvent === 'boolean'
+            ? { isInternationalEvent: params.isInternationalEvent }
+            : {}),
+          ...(params.cashPriceForArbitrage !== undefined && params.cashPriceForArbitrage !== null
+            ? {
+                cashPriceForArbitrage: roundMoney(params.cashPriceForArbitrage),
+                totalCashAmount: roundMoney(params.cashPriceForArbitrage),
+              }
+            : {}),
+          ...(typeof params.isRecurringSubscription === 'boolean'
+            ? { isRecurringSubscription: params.isRecurringSubscription }
+            : {}),
+          ...(params.splitRatio ? { splitRatio: params.splitRatio } : {}),
+        };
+        const mirroredSchedule = buildInstallmentSchedule(mirroredDraft, state.currentMonth);
+        const mirroredOccurrences: Record<string, InstallmentOccurrenceRecord> = {};
+        for (const occ of mirroredSchedule) {
+          mirroredOccurrences[occ.occurrenceId] = occ;
+        }
+        const mirroredInstallment: InstallmentPurchase = {
+          ...mirroredDraft,
+          occurrenceRecords: mirroredOccurrences,
+        };
+        setState((prev) => ({
+          ...prev,
+          installments: [
+            mirroredInstallment,
+            ...prev.installments.filter((i) => i.id !== createdPlanId),
           ],
         }));
+
         triggerCelebration();
         return;
       }
@@ -8223,9 +8552,17 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         await persistHouseholdTransactionRemote(db, coupleAccount.id, txPayload, createdTxId);
       }
 
+      const localTxRecord: HouseholdTransaction = {
+        id: createdTxId,
+        ...txPayload,
+        ...(params.cashPriceForArbitrage !== undefined && params.cashPriceForArbitrage !== null
+          ? { cashPriceForArbitrage: roundMoney(params.cashPriceForArbitrage) }
+          : {}),
+      };
+
       setV23LocalStore((prev) => ({
         ...prev,
-        transactions: [{ id: createdTxId, ...txPayload }, ...(prev.transactions || [])],
+        transactions: [localTxRecord, ...(prev.transactions || [])],
       }));
 
       if (isCredit1x && reserveEntryId) {
@@ -8260,6 +8597,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     [
       currentUser?.uid,
       state.currentMonth,
+      viewLens,
+      myPartnerRoleForLens,
       householdConfig.allowanceFloor,
       householdConfig.creditCards,
       isV23CloudActive,
@@ -12655,6 +12994,18 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const advanceInstallmentPayment = (payload: AdvanceInstallmentPayload) => {
+    const preTarget = stateRef.current.installments.find((i) => i.id === payload.installmentId);
+    const opId = `op-adv-${Date.now()}`;
+    const preAdvanceResult = preTarget
+      ? advanceOccurrences(preTarget, {
+          count: payload.installmentsToAdvance,
+          specificOccurrenceIds: payload.specificOccurrenceIds,
+          discountR$: payload.discountAmount,
+          funding: payload.funding,
+          operationId: opId,
+        })
+      : null;
+
     setState(prev => {
       const targetInst = prev.installments.find(i => i.id === payload.installmentId);
       if (!targetInst) return prev;
@@ -12664,7 +13015,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         specificOccurrenceIds: payload.specificOccurrenceIds,
         discountR$: payload.discountAmount,
         funding: payload.funding,
-        operationId: `op-adv-${Date.now()}`,
+        operationId: opId,
       });
 
       const updatedInstallments = prev.installments.map(i =>
@@ -12752,6 +13103,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         notifications: [notif, ...prev.notifications],
       };
     });
+
+    if (preAdvanceResult && preAdvanceResult.advancedOccurrences.length > 0) {
+      syncInstallmentV23Ref.current.syncFromLegacy(preAdvanceResult.updatedItem);
+    }
 
     triggerCelebration();
   };

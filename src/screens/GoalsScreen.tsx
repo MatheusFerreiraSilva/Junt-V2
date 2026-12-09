@@ -50,10 +50,12 @@ import {
   type InvestmentAllocationPolicy,
   type WindfallRoutingOption,
 } from '../domain';
+import type { ScreenId } from '../types/finance';
 import { formatCurrency } from '../utils/formatters';
 
 interface GoalsScreenProps {
   onOpenDepositModal?: (bankId: string) => void;
+  onNavigate?: (screen: ScreenId) => void;
 }
 
 const PILLAR_SHORT_LABEL: Record<GoalPillar, string> = {
@@ -69,7 +71,7 @@ function formatContributionSource(source: GoalContribution['source']): string {
   return '10% da Renda';
 }
 
-export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
+export const GoalsScreen: React.FC<GoalsScreenProps> = ({ onNavigate }) => {
   const finance = useFinance();
   const {
     state,
@@ -379,6 +381,10 @@ export const GoalsScreen: React.FC<GoalsScreenProps> = () => {
 
   // Handlers
   const openSimulator = (goal?: Goal | null, asset?: BigPurchaseAssetType) => {
+    if (onNavigate && !goal && !asset) {
+      onNavigate('installments');
+      return;
+    }
     setSimulatorGoal(goal ?? null);
     setSimulatorAsset(asset);
     setSimulatorOpen(true);
