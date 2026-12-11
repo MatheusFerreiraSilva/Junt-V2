@@ -2,6 +2,8 @@ export * from './waterfallEngine';
 export * from './shieldEngine';
 export * from './taxShiftEngine';
 export * from './creditDebitEngine';
+export * from './careerCostEngine';
+export * from './bilateralGovernanceEngine';
 
 export type {
   BillReserveVaultEntry,

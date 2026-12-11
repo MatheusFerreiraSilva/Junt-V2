@@ -46,7 +46,12 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
     depositToProtection,
     depositToFreedom,
     depositToGoal,
+    incomingProposalsForMe = [],
+    approveRuleProposal,
+    rejectRuleProposal,
   } = useFinance();
+
+  const [cosignBusyId, setCosignBusyId] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'notifications' | 'pulse' | 'metrics' | 'rules'>('notifications');
   const [logs, setLogs] = useState<NotificationLogRecord[]>([]);
@@ -225,7 +230,71 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           <div className="p-4 overflow-y-auto flex-1 space-y-3">
             {/* TAB 1: NOTIFICAÇÕES GERAIS */}
             {activeTab === 'notifications' && (
-              state.notifications.length === 0 ? (
+              <>
+                {incomingProposalsForMe.length > 0 && (
+                  <div
+                    data-testid="notification-cosign-banner"
+                    className="p-3.5 rounded-2xl bg-[#7182E3]/15 border border-[#7182E3]/40 space-y-2.5 text-xs"
+                  >
+                    <div className="font-bold text-[#F4F5F7] flex items-center justify-between gap-2">
+                      <span>Co-assinatura Bilateral Pendente ({incomingProposalsForMe.length})</span>
+                      <span className="text-[10px] text-[#7182E3] uppercase font-bold">
+                        Protocolo D.5
+                      </span>
+                    </div>
+                    {incomingProposalsForMe.map((prop) => (
+                      <div
+                        key={prop.id}
+                        className="p-2.5 rounded-xl bg-[#1E2024] border border-[#383D47] space-y-2"
+                      >
+                        <div className="font-semibold text-[#F4F5F7]">{prop.summary}</div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={cosignBusyId === prop.id || !approveRuleProposal}
+                            onClick={() => {
+                              if (!prop.id || !approveRuleProposal) return;
+                              setCosignBusyId(prop.id);
+                              void approveRuleProposal(prop.id)
+                                .then(() => {
+                                  setTestFeedback('Regra co-assinada e aplicada ao casal.');
+                                  setTimeout(() => setTestFeedback(null), 4000);
+                                })
+                                .catch((err) => {
+                                  setTestFeedback(
+                                    err instanceof Error ? err.message : 'Erro ao co-assinar.'
+                                  );
+                                })
+                                .finally(() => setCosignBusyId(null));
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#56F09A] text-[#1E2024] font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                          >
+                            Co-assinar e Aplicar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cosignBusyId === prop.id || !rejectRuleProposal}
+                            onClick={() => {
+                              if (!prop.id || !rejectRuleProposal) return;
+                              setCosignBusyId(prop.id);
+                              void rejectRuleProposal(prop.id)
+                                .then(() => {
+                                  setTestFeedback('Proposta recusada.');
+                                  setTimeout(() => setTestFeedback(null), 4000);
+                                })
+                                .finally(() => setCosignBusyId(null));
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#2F333A] border border-[#383D47] text-[#F4F5F7] font-semibold text-[11px] cursor-pointer disabled:opacity-50"
+                          >
+                            Recusar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {state.notifications.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
                   <span className="text-3xl block">✨</span>
                   <p className="text-xs font-bold text-[#F4F5F7]">
@@ -274,7 +343,8 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     </div>
                   </div>
                 ))
-              )
+              )}
+              </>
             )}
 
             {/* TAB 2: O PULSO SEMANAL */}

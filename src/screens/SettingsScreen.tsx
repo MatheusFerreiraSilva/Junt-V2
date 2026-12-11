@@ -48,6 +48,7 @@ import { formatCurrency } from '../utils/formatters';
 import { BankSyncModal } from '../components/BankSyncModal';
 import { MedicalCareerSettings } from '../components/MedicalCareerSettings';
 import { ProtocolXStrategySettings } from '../components/investments/ProtocolXStrategySettings';
+import { BilateralRuleProposalsPanel } from '../components/governance/BilateralRuleProposalsPanel';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { BudgetRebalanceModal } from '../components/modals/BudgetRebalanceModal';
 import {
@@ -125,6 +126,9 @@ export const SettingsScreen: React.FC = () => {
     currentUser,
     saveHouseholdConfig,
     updateV23Preferences,
+    requiresBilateralCoSign = false,
+    proposeSharedRuleChange,
+    incomingProposalsForMe = [],
   } = useFinance();
 
   const [activeBlock, setActiveBlock] = useState<SettingsBlock>('all');
@@ -206,6 +210,7 @@ export const SettingsScreen: React.FC = () => {
     String(v23Preferences.defaultBufferLimit)
   );
   const [cascadeSavedMsg, setCascadeSavedMsg] = useState<string | null>(null);
+  const [cosignStatusMsg, setCosignStatusMsg] = useState<string | null>(null);
 
   // CRUD Cartões de Crédito (Fatura & Vencimento)
   const [cardFormOpen, setCardFormOpen] = useState(false);
@@ -660,29 +665,58 @@ export const SettingsScreen: React.FC = () => {
     const floorVal = Math.max(0, parseFloat(allowanceFloor) || 0);
     const capVal = Math.max(floorVal, parseFloat(allowanceCap) || floorVal);
 
-    await saveHouseholdConfig(
-      {
-        cycleStartDay: startDay,
-        mandatoryGoalRate: mRate,
-        housingCapRate: hRate,
-        otherFixedCapRate: oRate,
-        installmentFixedCapRate: fixedInstallmentRate,
-        routineCapRate: rRate,
-        allowancesCapRate: aRate,
-        structureCapRate: computedStructureRate,
-        installmentCapMin: 0.12,
-        installmentCapTarget: fixedInstallmentRate,
-        installmentCapMax: fixedInstallmentRate,
-        allowanceFloor: floorVal,
-        allowanceCap: capVal,
-      },
-      {
-        wave2Day: w2Day,
-        defaultGroceriesBudget: Math.max(0, parseFloat(groceriesDefault) || 0),
-        defaultRoutineBudget: Math.max(0, parseFloat(routineDefault) || 0),
-        defaultBufferLimit: Math.max(0, parseFloat(bufferDefault) || 0),
+    const proposedConfigPatch = {
+      cycleStartDay: startDay,
+      mandatoryGoalRate: mRate,
+      housingCapRate: hRate,
+      otherFixedCapRate: oRate,
+      installmentFixedCapRate: fixedInstallmentRate,
+      routineCapRate: rRate,
+      allowancesCapRate: aRate,
+      structureCapRate: computedStructureRate,
+      installmentCapMin: 0.12,
+      installmentCapTarget: fixedInstallmentRate,
+      installmentCapMax: fixedInstallmentRate,
+      allowanceFloor: floorVal,
+      allowanceCap: capVal,
+    };
+    const nextPrefsPatch = {
+      wave2Day: w2Day,
+      defaultGroceriesBudget: Math.max(0, parseFloat(groceriesDefault) || 0),
+      defaultRoutineBudget: Math.max(0, parseFloat(routineDefault) || 0),
+      defaultBufferLimit: Math.max(0, parseFloat(bufferDefault) || 0),
+    };
+
+    if (requiresBilateralCoSign && proposeSharedRuleChange) {
+      const res = await proposeSharedRuleChange({
+        targetRuleKey: 'cascade_caps',
+        summary: 'Ajuste dos parâmetros da Cascata de 6 Camadas e Mesada',
+        proposedValue: {
+          ...proposedConfigPatch,
+          v23PreferencesPatch: nextPrefsPatch,
+        },
+        previousValue: {
+          cycleStartDay: householdConfig.cycleStartDay,
+          mandatoryGoalRate: householdConfig.mandatoryGoalRate,
+          housingCapRate: householdConfig.housingCapRate,
+          otherFixedCapRate: householdConfig.otherFixedCapRate ?? 0.1,
+          routineCapRate: householdConfig.routineCapRate ?? 0.15,
+          allowancesCapRate: householdConfig.allowancesCapRate ?? 0.15,
+          structureCapRate: householdConfig.structureCapRate,
+          allowanceFloor: householdConfig.allowanceFloor,
+          allowanceCap: householdConfig.allowanceCap,
+        },
+      });
+      if (res.mode === 'queued_for_cosign') {
+        setCascadeSavedMsg('Proposta enviada para co-assinatura do cônjuge.');
+        setCosignStatusMsg('Proposta enviada para co-assinatura do cônjuge.');
+        setTimeout(() => setCascadeSavedMsg(null), 5000);
+        setTimeout(() => setCosignStatusMsg(null), 5000);
+        return;
       }
-    );
+    }
+
+    await saveHouseholdConfig(proposedConfigPatch, nextPrefsPatch);
     setCascadeSavedMsg('Parâmetros da Cascata de 6 Camadas atualizados com sucesso.');
     triggerCelebration();
     setTimeout(() => setCascadeSavedMsg(null), 4000);
@@ -914,6 +948,29 @@ export const SettingsScreen: React.FC = () => {
         ),
       }));
 
+    if (requiresBilateralCoSign && proposeSharedRuleChange) {
+      const cosignRes = await proposeSharedRuleChange({
+        targetRuleKey: 'shield_months',
+        summary: 'Ajuste de Piso/Alvo do Escudo e Rendimento Esperado',
+        proposedValue: {
+          shieldFloorMonths: floorM,
+          shieldTargetMonths: targetM,
+          monthlyNetYieldRate: netYieldRate,
+          goalAllocationRules: nextAllocationRules,
+        },
+        previousValue: {
+          shieldFloorMonths: householdConfig.shieldFloorMonths,
+          shieldTargetMonths: householdConfig.shieldTargetMonths,
+          monthlyNetYieldRate: householdConfig.monthlyNetYieldRate ?? 0.0085,
+        },
+      });
+      if (cosignRes.mode === 'queued_for_cosign') {
+        setCosignStatusMsg('Proposta enviada para co-assinatura do cônjuge.');
+        setTimeout(() => setCosignStatusMsg(null), 5000);
+        return;
+      }
+    }
+
     await saveHouseholdConfig({
       shieldFloorMonths: floorM,
       shieldTargetMonths: targetM,
@@ -963,6 +1020,39 @@ export const SettingsScreen: React.FC = () => {
 
   const handleApplyRebalance = () => {
     if (!rebalanceProposal || rebalanceProposal.status !== 'feasible') return;
+
+    if (requiresBilateralCoSign && proposeSharedRuleChange) {
+      void proposeSharedRuleChange({
+        targetRuleKey: 'budget_rebalance',
+        summary: `Reequilíbrio orçamentário (${rebalanceProposal.competence})`,
+        proposedValue: {
+          competence: rebalanceProposal.competence,
+          plannedNetIncome: rebalanceProposal.plannedNetIncome,
+          investmentsPercentage: rebalanceProposal.proposedPercentages.investimentos,
+          rebalanceProposal,
+          applyOptions: {
+            expectedSignature: previewSignature ?? undefined,
+            expectedPlanRevision: previewRevision,
+            overwriteExistingFutureApprovedPlans: overwriteApprovedFutureMonths,
+          },
+        },
+        previousValue: {
+          competence: rebalanceProposal.competence,
+          plannedNetIncome: liveCompetenceSnapshot.plannedNetIncome,
+          investmentsPercentage: liveCompetenceSnapshot.currentPercentages.investimentos,
+        },
+      }).then((cosignRes) => {
+        if (cosignRes.mode === 'queued_for_cosign') {
+          setRebalanceMessage('Proposta enviada para co-assinatura do cônjuge.');
+          setCosignStatusMsg('Proposta enviada para co-assinatura do cônjuge.');
+          setProposedRebalance(null);
+          setPreviewSignature(null);
+          setTimeout(() => setCosignStatusMsg(null), 5000);
+        }
+      });
+      return;
+    }
+
     const cmdResult = applyBudgetRebalanceProposal(rebalanceProposal, {
       expectedSignature: previewSignature ?? undefined,
       expectedPlanRevision: previewRevision,
@@ -1118,6 +1208,15 @@ export const SettingsScreen: React.FC = () => {
           <span>{cascadeSavedMsg}</span>
         </div>
       )}
+      {cosignStatusMsg && cosignStatusMsg !== cascadeSavedMsg && (
+        <div
+          role="status"
+          className="p-4 rounded-2xl bg-[#7182E3]/20 border border-[#7182E3]/40 text-[#F4F5F7] text-xs sm:text-sm font-bold flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-5 h-5 text-[#7182E3]" />
+          <span>{cosignStatusMsg}</span>
+        </div>
+      )}
       {clearSuccessMsg && (
         <div className="p-4 rounded-2xl bg-rose-500 text-[#1E2024] text-xs sm:text-sm font-bold flex items-center gap-2">
           <Check className="w-5 h-5" />
@@ -1231,6 +1330,10 @@ export const SettingsScreen: React.FC = () => {
             Usar valores atuais do perfil
           </button>
         </div>
+      )}
+
+      {(showBlock('casal') || incomingProposalsForMe.length > 0) && (
+        <BilateralRuleProposalsPanel />
       )}
 
       {/* ========================================================================= */}

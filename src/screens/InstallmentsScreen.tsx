@@ -119,6 +119,7 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
     threePotsSummary,
     rollingEssentialCost,
     coupleAccount,
+    careerCosts = [],
   } = useFinance();
 
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
@@ -376,6 +377,7 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
         v2Status: s.status,
       })),
       hospitals: householdConfig.hospitals,
+      careerCosts,
     });
     return forecast.slice(0, 8).map((month) => {
       const capPct =
@@ -781,7 +783,11 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
                 plan.totalInstallments - plan.currentInstallment + 1
               );
               const normalizedCardKey = normalizeCardBucketId(plan.cardId || legacy?.bankName);
-              const cardCfg = creditCards.find((c) => c.id === normalizedCardKey);
+              const cardCfg =
+                creditCards.find((c) => c.id === normalizedCardKey) ??
+                creditCards.find(
+                  (c) => c.name.trim().toLowerCase() === normalizedCardKey.toLowerCase()
+                );
               const cardLabel =
                 cardCfg?.name ||
                 (normalizedCardKey === 'default_card' ? 'Cartão Geral' : normalizedCardKey);

@@ -190,7 +190,7 @@ export const SmartSpendingScoreCard: React.FC<SmartSpendingScoreCardProps> = ({
 
           <div className="tabular-nums">
             <div className="text-[11px] font-semibold text-[#9CA3AF]">
-              Total Economizado no Ciclo
+              Total Economizado Acumulado
             </div>
             <div
               data-testid="economy-vault-total"
@@ -198,6 +198,14 @@ export const SmartSpendingScoreCard: React.FC<SmartSpendingScoreCardProps> = ({
             >
               {formatCurrency(economyVaultBreakdown.total)}
             </div>
+            {(economyVaultBreakdown.cycleTotal ?? 0) > 0 && (
+              <div
+                data-testid="economy-vault-cycle-gain"
+                className="text-[11px] font-semibold text-[#56F09A] mt-0.5"
+              >
+                Neste ciclo: +{formatCurrency(economyVaultBreakdown.cycleTotal ?? 0)}
+              </div>
+            )}
           </div>
 
           <div className="border-t border-[#383D47] pt-3 space-y-2 text-xs tabular-nums">

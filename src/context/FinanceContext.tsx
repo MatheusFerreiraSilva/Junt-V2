@@ -167,8 +167,13 @@ import {
   CreditDebitSummary,
   EconomyVaultBreakdown,
   ExpenseArchetype,
+  GovernedRuleKey,
+  MedicalCareerCostItem,
+  MedicalCareerCostSummary,
   PartnerSplitRatio,
   ProgrammedPurchaseEnvelope,
+  ProposeSharedRuleResult,
+  SharedRuleProposal,
 } from '../types/finance';
 import {
   addCyclesToCycleId,
@@ -188,6 +193,18 @@ import {
   settleBillReserveEntry as applySettleBillReserveEntry,
   summarizeBillReserveVault,
 } from '../domain/creditDebitEngine';
+import {
+  filterCareerCostsByScope,
+  normalizeCareerCostInput,
+  summarizeMedicalCareerCosts,
+} from '../domain/careerCostEngine';
+import {
+  canCancelRuleProposal,
+  canResolveRuleProposal,
+  evaluateBilateralRequirement,
+  extractHouseholdConfigPatchFromProposal,
+  extractInvestmentPolicyPatchFromProposal,
+} from '../domain/bilateralGovernanceEngine';
 import {
   DEFAULT_EXPECTED_ANNUAL_NET_YIELD_PCT,
   DEFAULT_PHASE_RATIOS,
@@ -257,6 +274,11 @@ import {
   settleBillReserveVaultEntryRemote,
   deleteBillReserveVaultEntryRemote,
   persistProgrammedPurchaseEnvelopeRemote,
+  persistCareerCostRemote,
+  deleteCareerCostRemote,
+  createRuleProposalRemote,
+  resolveRuleProposalRemote,
+  deleteRuleProposalRemote,
 } from '../lib/v23Firestore';
 import {
   DEFAULT_V23_PREFERENCES,
@@ -1274,6 +1296,37 @@ export interface FinanceContextType {
   ) => Promise<void>;
   completeProgrammedPurchasePix: (envelopeId: string) => Promise<void>;
   cancelProgrammedPurchase: (envelopeId: string) => Promise<void>;
+  // v2.5 (Etapa 18 — Protocolo D.2 Custos da Carreira 1/12 & D.5 Co-Assinatura Bilateral)
+  careerCosts: MedicalCareerCostItem[];
+  allCareerCosts: MedicalCareerCostItem[];
+  careerCostSummary: MedicalCareerCostSummary;
+  addCareerCost: (
+    cost: Omit<MedicalCareerCostItem, 'id' | 'monthlyEquivalent'> & {
+      id?: string;
+      monthlyEquivalent?: number;
+    }
+  ) => Promise<MedicalCareerCostItem>;
+  updateCareerCost: (
+    costId: string,
+    patch: Partial<Omit<MedicalCareerCostItem, 'id'>>
+  ) => Promise<void>;
+  deleteCareerCost: (costId: string) => Promise<void>;
+  toggleCareerCostActive: (costId: string) => Promise<void>;
+  requiresBilateralCoSign: boolean;
+  ruleProposals: SharedRuleProposal[];
+  pendingRuleProposals: SharedRuleProposal[];
+  incomingProposalsForMe: SharedRuleProposal[];
+  outgoingProposalsByMe: SharedRuleProposal[];
+  resolvedRuleProposals: SharedRuleProposal[];
+  proposeSharedRuleChange: (params: {
+    targetRuleKey: GovernedRuleKey | string;
+    summary: string;
+    proposedValue: Record<string, unknown>;
+    previousValue?: Record<string, unknown> | null;
+  }) => Promise<ProposeSharedRuleResult>;
+  approveRuleProposal: (proposalId: string) => Promise<void>;
+  rejectRuleProposal: (proposalId: string) => Promise<void>;
+  cancelRuleProposal: (proposalId: string) => Promise<void>;
 
   // Auth & Cloud Sync & Couple Fusion
   currentUser: User | null;
@@ -4134,9 +4187,26 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       occurrenceRecords: initialOccurrenceRecords,
     };
 
+    const currentInstallmentsList = stateRef.current.installments;
+    const recentDup = currentInstallmentsList.find(
+      i =>
+        i.title === newInstallment.title &&
+        i.totalAmount === newInstallment.totalAmount &&
+        i.installmentsCount === newInstallment.installmentsCount &&
+        i.startMonth === newInstallment.startMonth &&
+        Math.abs(parseInt(i.id.replace('inst-', ''), 10) - Date.now()) < 3000
+    );
+    if (recentDup) {
+      return recentDup;
+    }
+
+    stateRef.current = {
+      ...stateRef.current,
+      installments: [newInstallment, ...currentInstallmentsList],
+    };
+
     setState(prev => {
-      // Secondary idempotency guard against double clicks within 2 seconds
-      const recentDup = prev.installments.find(
+      const prevRecentDup = prev.installments.find(
         i =>
           i.title === newInstallment.title &&
           i.totalAmount === newInstallment.totalAmount &&
@@ -4144,13 +4214,50 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
           i.startMonth === newInstallment.startMonth &&
           Math.abs(parseInt(i.id.replace('inst-', ''), 10) - Date.now()) < 3000
       );
-      if (recentDup) return prev;
+      if (prevRecentDup) return prev;
 
-      return {
+      const nextState = {
         ...prev,
         installments: [newInstallment, ...prev.installments],
       };
+      stateRef.current = nextState;
+      return nextState;
     });
+
+    // Sincronizar imediatamente com v23InstallmentPlans (local + Firestore) com o mesmo id
+    const startCycleId = monthKeyToCycleId(startMonth);
+    const endCycleId = addCyclesToCycleId(startCycleId, count - 1);
+    const mirroredPlan: InstallmentPlan = {
+      id: newId,
+      title,
+      installmentAmount: newInstallment.installmentAmount,
+      currentInstallment: Math.min(count, paidCount + 1),
+      totalInstallments: count,
+      startCycleId,
+      endCycleId,
+      importHash: requestId,
+      ...(bankName ? { cardId: bankName } : {}),
+      purchaseDate,
+      ...(installment.archetype ? { archetype: installment.archetype } : {}),
+      ...(installment.splitRatio ? { splitRatio: installment.splitRatio } : {}),
+    };
+    setV23LocalStore((prev) => ({
+      ...prev,
+      installmentPlans: [
+        mirroredPlan,
+        ...(prev.installmentPlans || []).filter((p) => p.id !== newId),
+      ],
+    }));
+    if (isV23CloudActive && coupleAccount?.id) {
+      setV23RemoteInstallments((prev) => [
+        mirroredPlan,
+        ...prev.filter((p) => p.id !== newId),
+      ]);
+      const { id: _docId, ...payloadWithoutId } = mirroredPlan;
+      void persistInstallmentPlanRemote(db, coupleAccount.id, payloadWithoutId, newId).catch(
+        () => {}
+      );
+    }
 
     return newInstallment;
   };
@@ -4159,14 +4266,21 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     const currentInst = stateRef.current.installments.find((i) => i.id === id);
     const preResult = currentInst ? payOccurrence(currentInst, targetNumberOrId) : null;
 
+    if (preResult && !preResult.alreadyPaid) {
+      stateRef.current = {
+        ...stateRef.current,
+        installments: stateRef.current.installments.map((i) =>
+          i.id === id ? preResult.updatedItem : i
+        ),
+      };
+    }
+
     setState(prev => {
       const inst = prev.installments.find(i => i.id === id);
       if (!inst) return prev;
 
       const result = payOccurrence(inst, targetNumberOrId);
       if (result.alreadyPaid) {
-        // Idempotência estrita: se a ocorrência já foi paga, a repetição é no-op
-        // Nunca avança para pagar a próxima parcela por duplo-clique ou retry
         return prev;
       }
 
@@ -4174,7 +4288,6 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       const expenseDate = occurrence.paidAt || new Date().toISOString().slice(0, 10);
       const expenseId = `exp-inst-${inst.id}-${occurrence.installmentNumber}`;
 
-      // Verifica se a despesa já existe para esta parcela exata para não duplicar consumo
       const hasExpense = prev.expenses.some(
         e =>
           e.id === expenseId ||
@@ -4217,12 +4330,14 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         triggerCelebration();
       }
 
-      return {
+      const nextState = {
         ...prev,
         installments: updated,
         expenses: nextExpenses,
         notifications: newNotifications,
       };
+      stateRef.current = nextState;
+      return nextState;
     });
 
     if (preResult && !preResult.alreadyPaid) {
@@ -4238,6 +4353,15 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       ? reverseOccurrencePayment(currentInst, occurrenceNumberOrId)
       : null;
 
+    if (preReverse && !preReverse.alreadyReversed) {
+      stateRef.current = {
+        ...stateRef.current,
+        installments: stateRef.current.installments.map((i) =>
+          i.id === installmentId ? preReverse.updatedItem : i
+        ),
+      };
+    }
+
     setState(prev => {
       const targetInst = prev.installments.find(i => i.id === installmentId);
       if (!targetInst) return prev;
@@ -4251,7 +4375,6 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       let nextPiggyBanks = [...prev.piggyBanks];
       let nextExpenses = [...prev.expenses];
 
-      // Recompõe exatamente a fonte original se foi antecipação
       if (restoredFunding?.fromProtectionExcess && restoredFunding.fromProtectionExcess > 0) {
         nextProtAmount += restoredFunding.fromProtectionExcess;
         nextProtInvested += restoredFunding.fromProtectionExcess;
@@ -4266,11 +4389,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         });
       }
 
-      // Remove despesa vinculada de operação se houver
       if (reverseResult.restoredExpenseId) {
         nextExpenses = nextExpenses.filter(e => e.id !== reverseResult.restoredExpenseId);
       }
-      // Remove despesa da parcela das despesas comuns
       nextExpenses = nextExpenses.filter(
         e => !(e.installmentId === installmentId && e.installmentIndex === occNum)
       );
@@ -4288,7 +4409,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         isRead: false,
       };
 
-      return {
+      const nextState = {
         ...prev,
         installments: updatedInstallments,
         protectionCurrentAmount: nextProtAmount,
@@ -4297,6 +4418,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         expenses: nextExpenses,
         notifications: [notif, ...prev.notifications],
       };
+      stateRef.current = nextState;
+      return nextState;
     });
 
     if (preReverse && !preReverse.alreadyReversed) {
@@ -5354,6 +5477,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     taxGuidePayments?: TaxGuidePaymentRecord[];
     billReserveVault?: BillReserveVaultEntry[];
     programmedPurchases?: ProgrammedPurchaseEnvelope[];
+    careerCosts?: MedicalCareerCostItem[];
+    ruleProposals?: SharedRuleProposal[];
     myAllowanceWallets?: Record<string, AllowanceWallet>;
     myAllowanceExpenses?: AllowanceExpense[];
   }
@@ -5407,6 +5532,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [v23RemoteTaxGuidePayments, setV23RemoteTaxGuidePayments] = useState<TaxGuidePaymentRecord[]>([]);
   const [v23RemoteBillReserveVault, setV23RemoteBillReserveVault] = useState<BillReserveVaultEntry[]>([]);
   const [v23RemoteProgrammedPurchases, setV23RemoteProgrammedPurchases] = useState<ProgrammedPurchaseEnvelope[]>([]);
+  const [v23RemoteCareerCosts, setV23RemoteCareerCosts] = useState<MedicalCareerCostItem[]>([]);
+  const [v23RemoteRuleProposals, setV23RemoteRuleProposals] = useState<SharedRuleProposal[]>([]);
   const [v23RemoteWallets, setV23RemoteWallets] = useState<Record<string, AllowanceWallet>>({});
   const [v23RemoteMyExpenses, setV23RemoteMyExpenses] = useState<AllowanceExpense[]>([]);
 
@@ -5431,6 +5558,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       setV23RemoteTaxGuidePayments([]);
       setV23RemoteBillReserveVault([]);
       setV23RemoteProgrammedPurchases([]);
+      setV23RemoteCareerCosts([]);
+      setV23RemoteRuleProposals([]);
       setV23RemoteWallets({});
       setV23RemoteMyExpenses([]);
       return;
@@ -5478,6 +5607,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         onTaxGuidePayments: setV23RemoteTaxGuidePayments,
         onBillReserveVault: setV23RemoteBillReserveVault,
         onProgrammedPurchases: setV23RemoteProgrammedPurchases,
+        onCareerCosts: setV23RemoteCareerCosts,
+        onRuleProposals: setV23RemoteRuleProposals,
         onMyAllowanceWallets: setV23RemoteWallets,
         onMyAllowanceExpenses: setV23RemoteMyExpenses,
         onError: (err) => {
@@ -5806,7 +5937,13 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       const existingRemote = v23RemoteInstallments.find(matchesInst);
       const existingLocal = (v23LocalStore.installmentPlans || []).find(matchesInst);
       const existing = existingRemote || existingLocal;
-      if (!existing && !updatedInst.id.startsWith('plan_')) return;
+      if (
+        !existing &&
+        !updatedInst.id.startsWith('plan_') &&
+        !updatedInst.id.startsWith('inst-')
+      ) {
+        return;
+      }
 
       const updatedPlan: InstallmentPlan = {
         ...(existing || {}),
@@ -6011,6 +6148,40 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     );
   }, [isV23CloudActive, v23RemoteProgrammedPurchases, v23LocalStore.programmedPurchases]);
 
+  const v23CareerCosts = useMemo<MedicalCareerCostItem[]>(() => {
+    const byId = new Map<string, MedicalCareerCostItem>();
+    for (const item of v23LocalStore.careerCosts || []) {
+      if (item.id) byId.set(item.id, item);
+    }
+    if (isV23CloudActive) {
+      for (const item of v23RemoteCareerCosts) {
+        if (item.id) byId.set(item.id, item);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => a.title.localeCompare(b.title));
+  }, [isV23CloudActive, v23RemoteCareerCosts, v23LocalStore.careerCosts]);
+
+  const v23CareerCostsRef = useRef<MedicalCareerCostItem[]>(v23CareerCosts);
+  v23CareerCostsRef.current = v23CareerCosts;
+
+  const allRuleProposals = useMemo<SharedRuleProposal[]>(() => {
+    const byId = new Map<string, SharedRuleProposal>();
+    for (const item of v23LocalStore.ruleProposals || []) {
+      if (item.id) byId.set(item.id, item);
+    }
+    if (isV23CloudActive) {
+      for (const item of v23RemoteRuleProposals) {
+        if (item.id) byId.set(item.id, item);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+  }, [isV23CloudActive, v23RemoteRuleProposals, v23LocalStore.ruleProposals]);
+
+  const ruleProposalsRef = useRef<SharedRuleProposal[]>(allRuleProposals);
+  ruleProposalsRef.current = allRuleProposals;
+
   const billReserveVaultRef = useRef<BillReserveVaultEntry[]>(billReserveVault);
   billReserveVaultRef.current = billReserveVault;
 
@@ -6109,6 +6280,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         goalContributions: v23GoalContributions,
         billReserveVault,
         programmedPurchases,
+        careerCosts: v23CareerCosts,
         uid: currentUser?.uid || 'local-user',
         partnerUid: partnerUidForLedger,
       }),
@@ -6132,6 +6304,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       v23GoalContributions,
       billReserveVault,
       programmedPurchases,
+      v23CareerCosts,
       currentUser?.uid,
       partnerUidForLedger,
     ]
@@ -6165,6 +6338,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       goalContributions: v23GoalContributions,
       billReserveVault,
       programmedPurchases,
+      careerCosts: v23CareerCosts,
       uid: currentUser?.uid || 'local-user',
       partnerUid: partnerUidForLedger,
       historicalCycles,
@@ -6190,6 +6364,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     v23GoalContributions,
     billReserveVault,
     programmedPurchases,
+    v23CareerCosts,
     currentUser?.uid,
     partnerUidForLedger,
   ]);
@@ -7201,27 +7376,39 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         : DEFAULT_NET_MONTHLY_CDI;
 
     // Fonte 1: Descontos à vista via Pote 2A (Compras Programadas concluídas no Pix) + compras 1x com cashPriceForArbitrage
-    const pote2aShare = scope === 'individual' ? 0.5 : 1;
+    const activeMonthKey = cycleIdToMonthKey(activeCycleId);
     let pote2aCashDiscounts = 0;
     let avoidedInterestTotal = 0;
+    let cyclePote2aCashDiscounts = 0;
+    let cycleAvoidedInterestTotal = 0;
     for (const env of programmedPurchases) {
       if (!env || env.status !== 'purchased' || env.targetAmount <= 0) continue;
+      const envShare = resolveWeightFromSplitOrRole(env.splitRatio, undefined, env.ownerUid);
+      if (envShare <= 0) continue;
+      const isCurrentCycleEnv =
+        monthKeyToCycleId((env.targetDate || env.createdAt || '').slice(0, 7)) === activeCycleId;
+
       const pct = Math.min(90, Math.max(0, env.cashDiscountPct ?? 0)) / 100;
       if (pct > 0) {
         const fullNominal = env.targetAmount / (1 - pct);
-        pote2aCashDiscounts = roundMoney(
-          pote2aCashDiscounts + Math.max(0, fullNominal - env.targetAmount) * pote2aShare
-        );
+        const discountValue = Math.max(0, fullNominal - env.targetAmount) * envShare;
+        pote2aCashDiscounts = roundMoney(pote2aCashDiscounts + discountValue);
+        if (isCurrentCycleEnv) {
+          cyclePote2aCashDiscounts = roundMoney(cyclePote2aCashDiscounts + discountValue);
+        }
       }
       const savedMonths = Math.max(1, env.targetMonths || 3);
       const compoundYieldAvoided =
-        env.targetAmount * 0.5 * (Math.pow(1 + netMonthlyCdi, savedMonths) - 1);
-      avoidedInterestTotal = roundMoney(
-        avoidedInterestTotal + Math.max(0, compoundYieldAvoided) * pote2aShare
-      );
+        Math.max(0, env.targetAmount * 0.5 * (Math.pow(1 + netMonthlyCdi, savedMonths) - 1)) *
+        envShare;
+      avoidedInterestTotal = roundMoney(avoidedInterestTotal + compoundYieldAvoided);
+      if (isCurrentCycleEnv) {
+        cycleAvoidedInterestTotal = roundMoney(cycleAvoidedInterestTotal + compoundYieldAvoided);
+      }
     }
 
     let oneTimeCashDiscounts = 0;
+    let cycleOneTimeCashDiscounts = 0;
     for (const tx of v23Transactions) {
       if (
         !tx ||
@@ -7231,34 +7418,47 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       ) {
         continue;
       }
-      const weight = resolveWeightFromSplitOrRole(null, undefined, tx.paidByUid);
+      const weight = resolveWeightFromSplitOrRole(tx.splitRatio, undefined, tx.paidByUid);
       if (weight <= 0) continue;
-      oneTimeCashDiscounts = roundMoney(
-        oneTimeCashDiscounts + (tx.amount - tx.cashPriceForArbitrage) * weight
-      );
+      const gain = (tx.amount - tx.cashPriceForArbitrage) * weight;
+      oneTimeCashDiscounts = roundMoney(oneTimeCashDiscounts + gain);
+      if (tx.cycleId === activeCycleId) {
+        cycleOneTimeCashDiscounts = roundMoney(cycleOneTimeCashDiscounts + gain);
+      }
     }
 
     // Fonte 2: Descontos reais obtidos em antecipações de parcelas ('antecipado')
     let prepaymentSavingsTotal = 0;
+    let cyclePrepaymentSavingsTotal = 0;
     for (const inst of state.installments || []) {
       if (!inst || !inst.occurrenceRecords) continue;
       const weight = resolveWeightFromSplitOrRole(inst.splitRatio, inst.paidBy, undefined);
       if (weight <= 0) continue;
       for (const occ of Object.values(inst.occurrenceRecords)) {
         if (occ && occ.status === 'antecipado' && (occ.discountCents ?? 0) > 0) {
-          prepaymentSavingsTotal = roundMoney(
-            prepaymentSavingsTotal + ((occ.discountCents ?? 0) / 100) * weight
-          );
+          const disc = ((occ.discountCents ?? 0) / 100) * weight;
+          prepaymentSavingsTotal = roundMoney(prepaymentSavingsTotal + disc);
+          const occMonth = (occ.paidAt || occ.competence || '').slice(0, 7);
+          if (occMonth === activeMonthKey) {
+            cyclePrepaymentSavingsTotal = roundMoney(cyclePrepaymentSavingsTotal + disc);
+          }
         }
       }
     }
 
     const cashArbitrageSavingsTotal = roundMoney(pote2aCashDiscounts + oneTimeCashDiscounts);
+    const cycleTotal = roundMoney(
+      cyclePote2aCashDiscounts +
+        cycleOneTimeCashDiscounts +
+        cyclePrepaymentSavingsTotal +
+        cycleAvoidedInterestTotal
+    );
     const economyVaultBreakdown: EconomyVaultBreakdown = {
       cashDiscounts: cashArbitrageSavingsTotal,
       prepaymentDiscounts: prepaymentSavingsTotal,
       avoidedInterest: avoidedInterestTotal,
       total: roundMoney(cashArbitrageSavingsTotal + prepaymentSavingsTotal + avoidedInterestTotal),
+      cycleTotal,
     };
 
     const smartSpendingScore = computeSmartSpendingScore({
@@ -7567,6 +7767,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         category: (input.category || 'outro').trim() || 'outro',
         status: currentAmount >= targetAmount - 0.005 ? 'ready' : 'saving',
         ...(input.goalId !== undefined ? { goalId: input.goalId } : {}),
+        ownerUid: input.ownerUid ?? (currentUser?.uid || undefined),
+        ...(input.splitRatio ? { splitRatio: input.splitRatio } : {}),
         createdAt: new Date().toISOString(),
       };
 
@@ -12476,6 +12678,521 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     return result;
   };
 
+  // =========================================================================
+  // ETAPA 18 — PROTOCOLO D.2 (CARREIRA 1/12) & D.5 (CO-ASSINATURA BILATERAL)
+  // =========================================================================
+
+  const partnerUidMapForD2 = useMemo(
+    () => ({
+      partner1Uid: coupleAccount?.partner1Uid || householdConfig.memberUids[0] || currentUser?.uid,
+      partner2Uid: coupleAccount?.partner2Uid || householdConfig.memberUids[1] || partnerUidForLedger,
+    }),
+    [
+      coupleAccount?.partner1Uid,
+      coupleAccount?.partner2Uid,
+      householdConfig.memberUids,
+      currentUser?.uid,
+      partnerUidForLedger,
+    ]
+  );
+
+  const careerCosts = useMemo<MedicalCareerCostItem[]>(
+    () =>
+      filterCareerCostsByScope({
+        costs: v23CareerCosts,
+        scope: viewLens === 'individual' ? 'me' : 'all',
+        currentUid: currentUser?.uid,
+        activePartnerRole: myPartnerRoleForLens,
+        partnerUidMap: partnerUidMapForD2,
+      }),
+    [v23CareerCosts, viewLens, currentUser?.uid, myPartnerRoleForLens, partnerUidMapForD2]
+  );
+
+  const careerCostSummary = useMemo<MedicalCareerCostSummary>(() => {
+    const activeMonthKey = cycleIdToMonthKey(activeCycleId);
+    const v23TxInCycle = v23Transactions.filter((tx) => tx.cycleId === activeCycleId);
+    const legacyInCycle = (state.expenses || []).filter(
+      (exp) =>
+        exp &&
+        !exp.isSplitParent &&
+        !exp.isExcludedFromMonthlyBudget &&
+        exp.fundingSource !== 'personal_allowance' &&
+        (exp.date || '').slice(0, 7) === activeMonthKey
+    );
+    const layer2 = activeWorkspaceEval.waterfall.cascadeLayers.layers.other_fixed;
+    const layer2OtherExpensesTotal = roundMoney(
+      Math.max(0, layer2.actualAmount - activeWorkspaceEval.waterfall.careerCostsMonthlyProvision)
+    );
+    return summarizeMedicalCareerCosts({
+      costs: careerCosts,
+      currentCycleId: activeCycleId,
+      layer2CapAmount: layer2.capAmount,
+      layer2OtherExpensesTotal,
+      transactionsInCycle: v23TxInCycle,
+      legacyExpensesInCycle: legacyInCycle,
+      partnerUidMap: partnerUidMapForD2,
+    });
+  }, [
+    careerCosts,
+    activeCycleId,
+    v23Transactions,
+    state.expenses,
+    activeWorkspaceEval.waterfall.cascadeLayers.layers.other_fixed,
+    activeWorkspaceEval.waterfall.careerCostsMonthlyProvision,
+    partnerUidMapForD2,
+  ]);
+
+  const resolveValidCareerOwnerUid = useCallback(
+    (rawOwner?: string): string => {
+      const trimmed = (rawOwner || '').trim();
+      const validMembers = (householdConfig.memberUids || []).filter(Boolean);
+      if (trimmed && validMembers.includes(trimmed)) {
+        return trimmed;
+      }
+      if (trimmed === 'partner1') {
+        return partnerUidMapForD2.partner1Uid || validMembers[0] || currentUser?.uid || 'local-user';
+      }
+      if (trimmed === 'partner2') {
+        return (
+          partnerUidMapForD2.partner2Uid ||
+          validMembers[1] ||
+          validMembers[0] ||
+          currentUser?.uid ||
+          'local-user'
+        );
+      }
+      if (currentUser?.uid && (validMembers.length === 0 || validMembers.includes(currentUser.uid))) {
+        return currentUser.uid;
+      }
+      return validMembers[0] || currentUser?.uid || 'local-user';
+    },
+    [householdConfig.memberUids, partnerUidMapForD2, currentUser?.uid]
+  );
+
+  const addCareerCost = useCallback(
+    async (
+      input: Omit<MedicalCareerCostItem, 'id' | 'monthlyEquivalent'> & {
+        id?: string;
+        monthlyEquivalent?: number;
+      }
+    ): Promise<MedicalCareerCostItem> => {
+      const id =
+        input.id || `career_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const normalized = normalizeCareerCostInput({
+        ...input,
+        id,
+        ownerUid: resolveValidCareerOwnerUid(input.ownerUid),
+      });
+
+      const nextList = [
+        normalized,
+        ...v23CareerCostsRef.current.filter((item) => item.id !== id),
+      ];
+      v23CareerCostsRef.current = nextList;
+      setV23LocalStore((prev) => ({
+        ...prev,
+        careerCosts: [
+          normalized,
+          ...(prev.careerCosts || []).filter((item) => item.id !== id),
+        ],
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteCareerCosts((prev) => [
+          normalized,
+          ...prev.filter((item) => item.id !== id),
+        ]);
+        const { id: _docId, ...payload } = normalized;
+        await persistCareerCostRemote(db, coupleAccount.id, payload, id);
+      }
+      return normalized;
+    },
+    [resolveValidCareerOwnerUid, isV23CloudActive, coupleAccount?.id]
+  );
+
+  const updateCareerCost = useCallback(
+    async (
+      costId: string,
+      patch: Partial<Omit<MedicalCareerCostItem, 'id'>>
+    ): Promise<void> => {
+      const target = v23CareerCostsRef.current.find((item) => item.id === costId);
+      if (!target) {
+        throw new Error('Custo da carreira médica não encontrado.');
+      }
+      const normalized = normalizeCareerCostInput({
+        ...target,
+        ...patch,
+        id: costId,
+        ownerUid: resolveValidCareerOwnerUid(patch.ownerUid ?? target.ownerUid),
+      });
+
+      v23CareerCostsRef.current = v23CareerCostsRef.current.map((item) =>
+        item.id === costId ? normalized : item
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        careerCosts: (prev.careerCosts || []).map((item) =>
+          item.id === costId ? normalized : item
+        ),
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteCareerCosts((prev) =>
+          prev.map((item) => (item.id === costId ? normalized : item))
+        );
+        const { id: _docId, ...payload } = normalized;
+        await persistCareerCostRemote(db, coupleAccount.id, payload, costId);
+      }
+    },
+    [resolveValidCareerOwnerUid, isV23CloudActive, coupleAccount?.id]
+  );
+
+  const deleteCareerCost = useCallback(
+    async (costId: string): Promise<void> => {
+      v23CareerCostsRef.current = v23CareerCostsRef.current.filter(
+        (item) => item.id !== costId
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        careerCosts: (prev.careerCosts || []).filter((item) => item.id !== costId),
+      }));
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteCareerCosts((prev) => prev.filter((item) => item.id !== costId));
+        await deleteCareerCostRemote(db, coupleAccount.id, costId);
+      }
+    },
+    [isV23CloudActive, coupleAccount?.id]
+  );
+
+  const toggleCareerCostActive = useCallback(
+    async (costId: string): Promise<void> => {
+      const target = v23CareerCostsRef.current.find((item) => item.id === costId);
+      if (!target) return;
+      await updateCareerCost(costId, { active: !target.active });
+    },
+    [updateCareerCost]
+  );
+
+  const bilateralRequirement = useMemo(
+    () =>
+      evaluateBilateralRequirement({
+        householdConfig,
+        coupleAccount,
+        currentUid: currentUser?.uid,
+      }),
+    [householdConfig, coupleAccount, currentUser?.uid]
+  );
+  const requiresBilateralCoSign = bilateralRequirement.requiresCoSign;
+
+  const pendingRuleProposals = useMemo(
+    () => allRuleProposals.filter((p) => p.status === 'pending'),
+    [allRuleProposals]
+  );
+  const incomingProposalsForMe = useMemo(
+    () => pendingRuleProposals.filter((p) => canResolveRuleProposal(p, currentUser?.uid)),
+    [pendingRuleProposals, currentUser?.uid]
+  );
+  const outgoingProposalsByMe = useMemo(
+    () => pendingRuleProposals.filter((p) => canCancelRuleProposal(p, currentUser?.uid)),
+    [pendingRuleProposals, currentUser?.uid]
+  );
+  const resolvedRuleProposals = useMemo(
+    () => allRuleProposals.filter((p) => p.status !== 'pending'),
+    [allRuleProposals]
+  );
+
+  const applySharedRulePatchDirectly = useCallback(
+    async (
+      targetRuleKey: string,
+      proposedValue: Record<string, unknown>
+    ): Promise<void> => {
+      const cfgPatch = extractHouseholdConfigPatchFromProposal({
+        proposedByUid: currentUser?.uid || 'local-user',
+        targetRuleKey,
+        summary: '',
+        proposedValue,
+        status: 'approved',
+        createdAt: '',
+      });
+      if (cfgPatch) {
+        const prefsPatch =
+          proposedValue.v23PreferencesPatch && typeof proposedValue.v23PreferencesPatch === 'object'
+            ? (proposedValue.v23PreferencesPatch as Partial<V23Preferences>)
+            : undefined;
+        await saveHouseholdConfig(cfgPatch, prefsPatch);
+        return;
+      }
+
+      const policyPatch = extractInvestmentPolicyPatchFromProposal({
+        proposedByUid: currentUser?.uid || 'local-user',
+        targetRuleKey,
+        summary: '',
+        proposedValue,
+        status: 'approved',
+        createdAt: '',
+      });
+      if (policyPatch) {
+        await updateInvestmentPolicy(policyPatch);
+        return;
+      }
+
+      if (targetRuleKey === 'budget_rebalance') {
+        const rebalanceProposal = proposedValue.rebalanceProposal as RebalanceResult | undefined;
+        const applyOptions = (proposedValue.applyOptions || {}) as {
+          expectedSignature?: string;
+          expectedPlanRevision?: number;
+          overwriteExistingFutureApprovedPlans?: boolean;
+          futureMonthsHorizon?: number;
+        };
+        if (rebalanceProposal) {
+          const snap = computeCompetenceBudgetSnapshot(
+            stateRef.current,
+            rebalanceProposal.competence
+          );
+          applyBudgetRebalanceProposal(rebalanceProposal, {
+            expectedSignature: snap.signature,
+            expectedPlanRevision: snap.planRevision,
+            overwriteExistingFutureApprovedPlans:
+              applyOptions.overwriteExistingFutureApprovedPlans,
+            futureMonthsHorizon: applyOptions.futureMonthsHorizon,
+          });
+        }
+        return;
+      }
+
+      if (targetRuleKey === 'career_cost_rule') {
+        const payload = proposedValue as Partial<MedicalCareerCostItem> & { id?: string };
+        if (payload.id) {
+          await updateCareerCost(payload.id, payload);
+        } else if (payload.title && typeof payload.amount === 'number') {
+          await addCareerCost({
+            ownerUid: payload.ownerUid || currentUser?.uid || 'local-user',
+            title: payload.title,
+            category: payload.category || 'outro',
+            cadence: payload.cadence || 'annual',
+            amount: payload.amount,
+            dueMonth: payload.dueMonth ?? null,
+            renewalDate: payload.renewalDate ?? null,
+            isDeductible: Boolean(payload.isDeductible),
+            notes: payload.notes ?? null,
+            active: payload.active !== false,
+          });
+        }
+      }
+    },
+    [
+      currentUser?.uid,
+      saveHouseholdConfig,
+      updateInvestmentPolicy,
+      applyBudgetRebalanceProposal,
+      updateCareerCost,
+      addCareerCost,
+    ]
+  );
+
+  const proposeSharedRuleChange = useCallback(
+    async (params: {
+      targetRuleKey: GovernedRuleKey | string;
+      summary: string;
+      proposedValue: Record<string, unknown>;
+      previousValue?: Record<string, unknown> | null;
+    }): Promise<ProposeSharedRuleResult> => {
+      if (!requiresBilateralCoSign) {
+        await applySharedRulePatchDirectly(params.targetRuleKey, params.proposedValue);
+        return { mode: 'applied_directly' };
+      }
+
+      const actorUid = currentUser?.uid || 'local-user';
+      const id = `prop_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const createdAt = new Date().toISOString();
+      const createdProposal: SharedRuleProposal = {
+        id,
+        proposedByUid: actorUid,
+        targetRuleKey: params.targetRuleKey.slice(0, 128),
+        summary: (params.summary || 'Ajuste de regra compartilhada').trim().slice(0, 300),
+        proposedValue: params.proposedValue,
+        ...(params.previousValue !== undefined ? { previousValue: params.previousValue } : {}),
+        status: 'pending',
+        resolvedByUid: null,
+        resolvedAt: null,
+        createdAt,
+      };
+
+      ruleProposalsRef.current = [
+        createdProposal,
+        ...ruleProposalsRef.current.filter((p) => p.id !== id),
+      ];
+      setV23LocalStore((prev) => ({
+        ...prev,
+        ruleProposals: [
+          createdProposal,
+          ...(prev.ruleProposals || []).filter((p) => p.id !== id),
+        ],
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteRuleProposals((prev) => [
+          createdProposal,
+          ...prev.filter((p) => p.id !== id),
+        ]);
+        await createRuleProposalRemote(
+          db,
+          coupleAccount.id,
+          {
+            proposedByUid: createdProposal.proposedByUid,
+            targetRuleKey: createdProposal.targetRuleKey,
+            summary: createdProposal.summary,
+            proposedValue: createdProposal.proposedValue,
+            ...(createdProposal.previousValue !== undefined
+              ? { previousValue: createdProposal.previousValue }
+              : {}),
+            createdAt,
+          },
+          id
+        );
+      }
+
+      setState((prev) => ({
+        ...prev,
+        notifications: [
+          {
+            id: `notif-cosign-out-${Date.now()}`,
+            title: 'Proposta enviada para co-assinatura',
+            message: `${createdProposal.summary} — aguardando assinatura do outro cônjuge para entrar em vigor.`,
+            timestamp: 'Agora mesmo',
+            type: 'info',
+            isRead: false,
+          },
+          ...prev.notifications,
+        ],
+      }));
+
+      return { mode: 'queued_for_cosign', proposal: createdProposal };
+    },
+    [
+      requiresBilateralCoSign,
+      applySharedRulePatchDirectly,
+      currentUser?.uid,
+      isV23CloudActive,
+      coupleAccount?.id,
+    ]
+  );
+
+  const approveRuleProposal = useCallback(
+    async (proposalId: string): Promise<void> => {
+      const target = ruleProposalsRef.current.find((p) => p.id === proposalId);
+      if (!target) {
+        throw new Error('Proposta de regra não encontrada.');
+      }
+      const actorUid = currentUser?.uid;
+      if (!canResolveRuleProposal(target, actorUid) || !actorUid) {
+        throw new Error(
+          'Governança bilateral: somente o outro cônjuge pode co-assinar esta proposta.'
+        );
+      }
+
+      const resolvedAt = new Date().toISOString();
+      const updatedProposal: SharedRuleProposal = {
+        ...target,
+        status: 'approved',
+        resolvedByUid: actorUid,
+        resolvedAt,
+      };
+
+      ruleProposalsRef.current = ruleProposalsRef.current.map((p) =>
+        p.id === proposalId ? updatedProposal : p
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        ruleProposals: (prev.ruleProposals || []).map((p) =>
+          p.id === proposalId ? updatedProposal : p
+        ),
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteRuleProposals((prev) =>
+          prev.map((p) => (p.id === proposalId ? updatedProposal : p))
+        );
+        await resolveRuleProposalRemote(db, coupleAccount.id, {
+          proposalId,
+          status: 'approved',
+          resolvedByUid: actorUid,
+          resolvedAt,
+        });
+      }
+
+      await applySharedRulePatchDirectly(target.targetRuleKey, target.proposedValue);
+      triggerCelebration();
+    },
+    [currentUser?.uid, isV23CloudActive, coupleAccount?.id, applySharedRulePatchDirectly]
+  );
+
+  const rejectRuleProposal = useCallback(
+    async (proposalId: string): Promise<void> => {
+      const target = ruleProposalsRef.current.find((p) => p.id === proposalId);
+      if (!target) {
+        throw new Error('Proposta de regra não encontrada.');
+      }
+      const actorUid = currentUser?.uid;
+      if (!canResolveRuleProposal(target, actorUid) || !actorUid) {
+        throw new Error(
+          'Governança bilateral: somente o outro cônjuge pode recusar esta proposta.'
+        );
+      }
+
+      const resolvedAt = new Date().toISOString();
+      const updatedProposal: SharedRuleProposal = {
+        ...target,
+        status: 'rejected',
+        resolvedByUid: actorUid,
+        resolvedAt,
+      };
+
+      ruleProposalsRef.current = ruleProposalsRef.current.map((p) =>
+        p.id === proposalId ? updatedProposal : p
+      );
+      setV23LocalStore((prev) => ({
+        ...prev,
+        ruleProposals: (prev.ruleProposals || []).map((p) =>
+          p.id === proposalId ? updatedProposal : p
+        ),
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteRuleProposals((prev) =>
+          prev.map((p) => (p.id === proposalId ? updatedProposal : p))
+        );
+        await resolveRuleProposalRemote(db, coupleAccount.id, {
+          proposalId,
+          status: 'rejected',
+          resolvedByUid: actorUid,
+          resolvedAt,
+        });
+      }
+    },
+    [currentUser?.uid, isV23CloudActive, coupleAccount?.id]
+  );
+
+  const cancelRuleProposal = useCallback(
+    async (proposalId: string): Promise<void> => {
+      const target = ruleProposalsRef.current.find((p) => p.id === proposalId);
+      if (!target) return;
+      if (!canCancelRuleProposal(target, currentUser?.uid)) {
+        throw new Error('Somente quem enviou a proposta pendente pode cancelá-la.');
+      }
+
+      ruleProposalsRef.current = ruleProposalsRef.current.filter((p) => p.id !== proposalId);
+      setV23LocalStore((prev) => ({
+        ...prev,
+        ruleProposals: (prev.ruleProposals || []).filter((p) => p.id !== proposalId),
+      }));
+
+      if (isV23CloudActive && coupleAccount?.id) {
+        setV23RemoteRuleProposals((prev) => prev.filter((p) => p.id !== proposalId));
+        await deleteRuleProposalRemote(db, coupleAccount.id, proposalId);
+      }
+    },
+    [currentUser?.uid, isV23CloudActive, coupleAccount?.id]
+  );
+
   const resolvedVisualPrefs = useMemo(
     () =>
       normalizeV23VisualPreferences({
@@ -12679,6 +13396,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       taxGuidePayments: [],
       billReserveVault: [],
       programmedPurchases: [],
+      careerCosts: [],
+      ruleProposals: [],
       myAllowanceWallets: {},
       myAllowanceExpenses: [],
     };
@@ -12688,6 +13407,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     billReserveVaultRef.current = [];
     programmedPurchasesRef.current = [];
+    v23CareerCostsRef.current = [];
+    ruleProposalsRef.current = [];
     v23GoalsRef.current = [];
     v23PillarGoalsRef.current = [];
     v23GoalContributionsRef.current = [];
@@ -12708,6 +13429,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     setV23RemoteTaxGuidePayments([]);
     setV23RemoteBillReserveVault([]);
     setV23RemoteProgrammedPurchases([]);
+    setV23RemoteCareerCosts([]);
+    setV23RemoteRuleProposals([]);
     setV23RemoteWallets({});
     setV23RemoteMyExpenses([]);
     setV23RemoteHousehold((cur) =>
@@ -13006,6 +13729,15 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         })
       : null;
 
+    if (preAdvanceResult && preAdvanceResult.advancedOccurrences.length > 0) {
+      stateRef.current = {
+        ...stateRef.current,
+        installments: stateRef.current.installments.map((i) =>
+          i.id === payload.installmentId ? preAdvanceResult.updatedItem : i
+        ),
+      };
+    }
+
     setState(prev => {
       const targetInst = prev.installments.find(i => i.id === payload.installmentId);
       if (!targetInst) return prev;
@@ -13092,7 +13824,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         isRead: false,
       };
 
-      return {
+      const nextState = {
         ...prev,
         installments: updatedInstallments,
         protectionCurrentAmount: nextProtAmount,
@@ -13102,6 +13834,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         expenses: newExpenses,
         notifications: [notif, ...prev.notifications],
       };
+      stateRef.current = nextState;
+      return nextState;
     });
 
     if (preAdvanceResult && preAdvanceResult.advancedOccurrences.length > 0) {
@@ -13725,6 +14459,23 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         fundProgrammedPurchase,
         completeProgrammedPurchasePix,
         cancelProgrammedPurchase,
+        careerCosts,
+        allCareerCosts: v23CareerCosts,
+        careerCostSummary,
+        addCareerCost,
+        updateCareerCost,
+        deleteCareerCost,
+        toggleCareerCostActive,
+        requiresBilateralCoSign,
+        ruleProposals: allRuleProposals,
+        pendingRuleProposals,
+        incomingProposalsForMe,
+        outgoingProposalsByMe,
+        resolvedRuleProposals,
+        proposeSharedRuleChange,
+        approveRuleProposal,
+        rejectRuleProposal,
+        cancelRuleProposal,
       }}
     >
       {isHydratingCloud ? (

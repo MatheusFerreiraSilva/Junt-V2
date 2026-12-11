@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { PartnerMonogram } from './PartnerMonogram';
+import { MedicalCareerCostsCard } from './settings/MedicalCareerCostsCard';
 import {
   FiscalProfile,
   MedicalCareerProfile,
@@ -636,6 +637,8 @@ export function MedicalCareerSettings() {
         <PartnerCareerCard partner="partner1" />
         <PartnerCareerCard partner="partner2" />
       </div>
+
+      <MedicalCareerCostsCard />
     </section>
   );
 }

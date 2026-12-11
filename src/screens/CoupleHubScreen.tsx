@@ -17,6 +17,7 @@ import { formatCurrency, formatMonthYear } from '../utils/formatters';
 import { MonthSelector } from '../components/MonthSelector';
 import { JuntoLogo } from '../components/JuntoLogo';
 import { PartnerMonogram } from '../components/PartnerMonogram';
+import { BilateralRuleProposalsPanel } from '../components/governance/BilateralRuleProposalsPanel';
 
 type MesadaTab = 'shared' | 'solo';
 
@@ -233,6 +234,8 @@ export const CoupleHubScreen: React.FC = () => {
       )}
 
       {/* PRIVATE HEADER CARD */}
+      <BilateralRuleProposalsPanel compact />
+
       <section className="animate-bento-in rounded-3xl bg-[#26292E] border border-[#383D47] p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
           <div>

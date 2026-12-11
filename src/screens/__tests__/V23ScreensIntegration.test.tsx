@@ -224,7 +224,7 @@ describe('v2.3 Screens Integration (Cascata 60/30/10, Mesada Híbrida & Trava de
           projectedInstallmentRatio: projectedRatio,
           allowanceReductionPerPartner: monthly / 2,
           payoffCycleId: '2027-04',
-          reason: 'Bloqueado: ultrapassa o teto de 20% da renda 3M.',
+          reason: 'Bloqueado: ultrapassa o teto de 20% da Renda Base Conservadora.',
         };
       }
       if (projectedRatio > 0.15) {
@@ -234,7 +234,7 @@ describe('v2.3 Screens Integration (Cascata 60/30/10, Mesada Híbrida & Trava de
           projectedInstallmentRatio: projectedRatio,
           allowanceReductionPerPartner: monthly / 2,
           payoffCycleId: '2027-04',
-          reason: 'Cautela: entra na zona entre 15% e 20% da renda 3M.',
+          reason: 'Cautela: entra na zona entre 15% e 20% da Renda Base Conservadora.',
         };
       }
       return {
@@ -243,7 +243,7 @@ describe('v2.3 Screens Integration (Cascata 60/30/10, Mesada Híbrida & Trava de
         projectedInstallmentRatio: projectedRatio,
         allowanceReductionPerPartner: monthly / 2,
         payoffCycleId: '2027-04',
-        reason: 'Liberado: dentro do alvo saudável até 15% da renda 3M.',
+        reason: 'Liberado: dentro do alvo saudável até 15% da Renda Base Conservadora.',
       };
     });
   });

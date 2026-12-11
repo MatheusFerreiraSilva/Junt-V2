@@ -11,6 +11,7 @@ import {
   type RouteInvestmentsResult,
   type ShieldMetricsResult,
 } from '../domain/shieldEngine';
+import { summarizeMedicalCareerCosts } from '../domain/careerCostEngine';
 import { formatMonthYear } from './formatters';
 import type {
   AllowanceExpense,
@@ -27,6 +28,7 @@ import type {
   IncomeItem,
   InstallmentPlan,
   InstallmentPurchase,
+  MedicalCareerCostItem,
   MedicalShiftRecord,
   ProgrammedPurchaseEnvelope,
   SavingsPiggyBank,
@@ -283,6 +285,7 @@ export function computeCycleInputsFromWorkspace(params: {
   goalContributions?: GoalContribution[];
   billReserveVault?: BillReserveVaultEntry[];
   programmedPurchases?: ProgrammedPurchaseEnvelope[];
+  careerCosts?: MedicalCareerCostItem[];
   uid: string;
   partnerUid: string;
   historicalCycles: Array<{ cycleId: string; newNetIncome: number; cycle?: BudgetCycle }>;
@@ -508,6 +511,22 @@ export function computeCycleInputsFromWorkspace(params: {
     .sort((a, b) => a.cycleId.localeCompare(b.cycleId))
     .map((c) => c.newNetIncome);
 
+  const legacyExpensesInCycle = params.legacyExpenses.filter(
+    (exp) =>
+      exp &&
+      !exp.isSplitParent &&
+      !exp.isExcludedFromMonthlyBudget &&
+      exp.fundingSource !== 'personal_allowance' &&
+      (exp.date || '').slice(0, 7) === monthKey
+  );
+
+  const careerCostSummaryForCycle = summarizeMedicalCareerCosts({
+    costs: params.careerCosts ?? [],
+    currentCycleId: params.cycleId,
+    transactionsInCycle: v23TxInCycle,
+    legacyExpensesInCycle,
+  });
+
   const waterfall = evaluateWaterfall({
     householdConfig: config,
     liquidity: {
@@ -546,6 +565,7 @@ export function computeCycleInputsFromWorkspace(params: {
     billReserveVault: activeReservedVaultForCycle,
     programmedPurchases: params.programmedPurchases ?? [],
     programmedPurchaseCycleFreeCashAllocated,
+    careerCostsMonthlyProvision: careerCostSummaryForCycle.unsettledMonthlyProvisionTotal,
     surplusRouting: params.storedCycle?.surplusRouting ?? 'carry_over',
   });
 
@@ -629,6 +649,7 @@ export function buildDualLedgerHistory6M(params: {
   goalContributions?: GoalContribution[];
   billReserveVault?: BillReserveVaultEntry[];
   programmedPurchases?: ProgrammedPurchaseEnvelope[];
+  careerCosts?: MedicalCareerCostItem[];
   uid: string;
   partnerUid: string;
 }): V23DualLedgerHistoryPoint[] {
@@ -657,6 +678,7 @@ export function buildDualLedgerHistory6M(params: {
       goalContributions: params.goalContributions,
       billReserveVault: params.billReserveVault,
       programmedPurchases: params.programmedPurchases,
+      careerCosts: params.careerCosts,
       uid: params.uid,
       partnerUid: params.partnerUid,
       historicalCycles,

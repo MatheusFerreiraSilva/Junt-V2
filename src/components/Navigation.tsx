@@ -76,6 +76,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     currentUser,
     coupleAccount,
     householdConfig,
+    incomingProposalsForMe = [],
   } = useFinance();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -96,7 +97,15 @@ export const Navigation: React.FC<NavigationProps> = ({
     : state.profile.partner1Name || currentUser?.displayName || 'Você';
   const ownFirstName = ownProfileName.trim().split(' ')[0] || 'Você';
 
-  const navItems: { id: ScreenId; label: string; icon: React.ReactNode; warning?: boolean }[] = [
+  const pendingCoSignCount = incomingProposalsForMe.length;
+
+  const navItems: {
+    id: ScreenId;
+    label: string;
+    icon: React.ReactNode;
+    warning?: boolean;
+    badgeCount?: number;
+  }[] = [
     { id: 'home', label: 'Início', icon: <Home className="w-4 h-4 shrink-0" /> },
     { id: 'couple_hub', label: 'Mesada', icon: <Users className="w-4 h-4 shrink-0" /> },
     { id: 'calendar', label: 'Calendário', icon: <Calendar className="w-4 h-4 shrink-0" /> },
@@ -117,7 +126,12 @@ export const Navigation: React.FC<NavigationProps> = ({
     { id: 'shifts', label: 'Plantões', icon: <Stethoscope className="w-4 h-4 shrink-0" /> },
     { id: 'trends', label: 'Tendências', icon: <BarChart2 className="w-4 h-4 shrink-0" /> },
     { id: 'projections', label: 'Projeções', icon: <TrendingUp className="w-4 h-4 shrink-0" /> },
-    { id: 'settings', label: 'Ajustes', icon: <Settings className="w-4 h-4 shrink-0" /> },
+    {
+      id: 'settings',
+      label: 'Ajustes',
+      icon: <Settings className="w-4 h-4 shrink-0" />,
+      badgeCount: pendingCoSignCount,
+    },
   ];
 
   const handleMobileNav = (id: ScreenId) => {
@@ -236,9 +250,16 @@ export const Navigation: React.FC<NavigationProps> = ({
                   <span className="whitespace-nowrap">{item.label}</span>
                 </div>
 
-                {item.warning && (
+                {item.badgeCount && item.badgeCount > 0 ? (
+                  <span
+                    className="min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-extrabold tabular-nums flex items-center justify-center bg-[#7182E3] text-[#1E2024]"
+                    title={`${item.badgeCount} proposta(s) aguardando co-assinatura`}
+                  >
+                    {item.badgeCount}
+                  </span>
+                ) : item.warning ? (
                   <span className="text-[10px] font-bold text-rose-400">Alerta</span>
-                )}
+                ) : null}
               </button>
             );
           })}
@@ -509,7 +530,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           <button
             type="button"
             onClick={() => setIsMobileMenuOpen(true)}
-            className="flex flex-col items-center justify-center py-1 select-none min-h-[44px] cursor-pointer transition-colors"
+            className="relative flex flex-col items-center justify-center py-1 select-none min-h-[44px] cursor-pointer transition-colors"
             style={{
               color:
                 currentScreen === 'goals' ||
@@ -525,6 +546,9 @@ export const Navigation: React.FC<NavigationProps> = ({
           >
             <Menu className="w-4 h-4 stroke-[2.25]" />
             <span className="text-[10px] font-semibold tracking-tight mt-0.5 truncate">Mais</span>
+            {pendingCoSignCount > 0 && (
+              <span className="absolute top-1.5 right-3 w-2 h-2 rounded-full bg-[#7182E3]" />
+            )}
           </button>
         </div>
       </nav>
@@ -739,11 +763,15 @@ export const Navigation: React.FC<NavigationProps> = ({
               <button
                 type="button"
                 onClick={() => handleMobileNav('settings')}
-                className="p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-col items-center text-center gap-1 cursor-pointer"
+                className="relative p-3.5 rounded-2xl bg-[#1E2024] border border-[#383D47] flex flex-col items-center text-center gap-1 cursor-pointer"
               >
                 <Settings className="w-5 h-5 text-[#9CA3AF]" />
-                <span className="font-bold text-xs text-[#F4F5F7]">Ajustes</span>
-                <span className="text-[10px] text-[#9CA3AF]">Cores e perfis</span>
+                <span className="font-bold text-xs text-[#F4F5F7]">
+                  Ajustes{pendingCoSignCount > 0 ? ` (${pendingCoSignCount})` : ''}
+                </span>
+                <span className="text-[10px] text-[#9CA3AF]">
+                  {pendingCoSignCount > 0 ? 'Co-assinatura pendente' : 'Cores e perfis'}
+                </span>
               </button>
 
               <button

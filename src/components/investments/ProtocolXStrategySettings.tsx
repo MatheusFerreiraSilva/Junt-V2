@@ -83,6 +83,8 @@ export const ProtocolXStrategySettings: React.FC = () => {
     state,
     investmentPolicy,
     updateInvestmentPolicy,
+    requiresBilateralCoSign = false,
+    proposeSharedRuleChange,
     v23PillarGoals,
     shieldHealth,
     shieldRecoveryMode,
@@ -355,21 +357,45 @@ export const ProtocolXStrategySettings: React.FC = () => {
       phaseC: parsedC.triple,
     };
 
+    const nextPolicyPayload = {
+      mode: focusEnabled && focusGoalId ? ('temporary_focus' as const) : ('auto_shield_phases' as const),
+      temporaryFocusGoalId: focusEnabled && focusGoalId ? focusGoalId : null,
+      temporaryFocusRatio: focusEnabled && focusGoalId ? parsedFocusRatio : null,
+      temporaryFocusReason: focusEnabled && focusReason.trim() ? focusReason.trim() : null,
+      autoDisableFocusOnCompletion: autoDisableFocus,
+      dreamDistributionMode: dreamMode,
+      yieldRoutingStrategy: yieldStrategy,
+      phaseRatios,
+      expectedAnnualNetYieldPct: draftPolicy.expectedAnnualNetYieldPct,
+      wealthCpfSplitTarget: draftPolicy.wealthCpfSplitTarget,
+    };
+
     setIsSaving(true);
     try {
-      await updateInvestmentPolicy({
-        mode: focusEnabled && focusGoalId ? 'temporary_focus' : 'auto_shield_phases',
-        temporaryFocusGoalId: focusEnabled && focusGoalId ? focusGoalId : null,
-        temporaryFocusRatio: focusEnabled && focusGoalId ? parsedFocusRatio : null,
-        temporaryFocusReason: focusEnabled && focusReason.trim() ? focusReason.trim() : null,
-        autoDisableFocusOnCompletion: autoDisableFocus,
-        dreamDistributionMode: dreamMode,
-        yieldRoutingStrategy: yieldStrategy,
-        phaseRatios,
-        expectedAnnualNetYieldPct: draftPolicy.expectedAnnualNetYieldPct,
-        wealthCpfSplitTarget: draftPolicy.wealthCpfSplitTarget,
-      });
-      setSuccessMsg('Estratégia Protocolo X salva e sincronizada em todas as abas.');
+      if (requiresBilateralCoSign && proposeSharedRuleChange) {
+        const res = await proposeSharedRuleChange({
+          targetRuleKey: 'investment_policy',
+          summary: 'Atualização da estratégia Protocolo X (3 Potes)',
+          proposedValue: nextPolicyPayload,
+          previousValue: {
+            mode: investmentPolicy.mode,
+            dreamDistributionMode: investmentPolicy.dreamDistributionMode,
+            yieldRoutingStrategy: investmentPolicy.yieldRoutingStrategy,
+            phaseRatios: resolvedFromPolicy,
+            wealthCpfSplitTarget: investmentPolicy.wealthCpfSplitTarget,
+            temporaryFocusGoalId: investmentPolicy.temporaryFocusGoalId ?? null,
+            temporaryFocusRatio: investmentPolicy.temporaryFocusRatio ?? null,
+          },
+        });
+        setSuccessMsg(
+          res.mode === 'queued_for_cosign'
+            ? 'Proposta enviada para co-assinatura do cônjuge.'
+            : 'Estratégia Protocolo X salva e sincronizada em todas as abas.'
+        );
+      } else {
+        await updateInvestmentPolicy(nextPolicyPayload);
+        setSuccessMsg('Estratégia Protocolo X salva e sincronizada em todas as abas.');
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao salvar estratégia.');
     } finally {

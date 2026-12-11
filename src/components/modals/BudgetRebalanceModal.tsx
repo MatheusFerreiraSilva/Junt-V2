@@ -40,6 +40,8 @@ export const BudgetRebalanceModal: React.FC<BudgetRebalanceModalProps> = ({
     totalIncome,
     activeLifeTier,
     applyBudgetRebalanceProposal,
+    requiresBilateralCoSign = false,
+    proposeSharedRuleChange,
   } = useFinance();
 
   const [competence, setCompetence] = useState<string>(
@@ -70,6 +72,8 @@ export const BudgetRebalanceModal: React.FC<BudgetRebalanceModalProps> = ({
   const [previewSignature, setPreviewSignature] = useState<string | null>(null);
   const [previewRevision, setPreviewRevision] = useState<number>(0);
   const [approvalWarning, setApprovalWarning] = useState<string | null>(null);
+  const [cosignFeedback, setCosignFeedback] = useState<string | null>(null);
+  const [isSubmittingCosign, setIsSubmittingCosign] = useState(false);
 
   // Synchronize editable state when modal opens or selected competence changes
   useEffect(() => {
@@ -80,6 +84,7 @@ export const BudgetRebalanceModal: React.FC<BudgetRebalanceModalProps> = ({
     setPreviewSignature(null);
     setPreviewRevision(liveSnapshot.planRevision);
     setApprovalWarning(null);
+    setCosignFeedback(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, competence]);
 
@@ -166,6 +171,47 @@ export const BudgetRebalanceModal: React.FC<BudgetRebalanceModalProps> = ({
 
   const handleApprovePlan = () => {
     if (!proposal || proposal.status !== 'feasible') return;
+
+    if (requiresBilateralCoSign && proposeSharedRuleChange) {
+      setIsSubmittingCosign(true);
+      setApprovalWarning(null);
+      void proposeSharedRuleChange({
+        targetRuleKey: 'budget_rebalance',
+        summary: `Reequilíbrio orçamentário (${proposal.competence})`,
+        proposedValue: {
+          competence: proposal.competence,
+          plannedNetIncome: proposal.plannedNetIncome,
+          investmentsPercentage: proposal.proposedPercentages.investimentos,
+          rebalanceProposal: proposal,
+          applyOptions: {
+            expectedSignature: previewSignature ?? undefined,
+            expectedPlanRevision: previewRevision,
+            overwriteExistingFutureApprovedPlans: overwriteApprovedFutureMonths,
+          },
+        },
+        previousValue: {
+          competence: proposal.competence,
+          plannedNetIncome: liveSnapshot.plannedNetIncome,
+          investmentsPercentage: liveSnapshot.currentPercentages.investimentos,
+        },
+      })
+        .then((res) => {
+          if (res.mode === 'queued_for_cosign') {
+            setCosignFeedback('Proposta enviada para co-assinatura do cônjuge.');
+          } else {
+            onClose();
+          }
+        })
+        .catch((err) => {
+          setApprovalWarning(
+            err instanceof Error ? err.message : 'Não foi possível enviar a proposta para co-assinatura.'
+          );
+        })
+        .finally(() => {
+          setIsSubmittingCosign(false);
+        });
+      return;
+    }
 
     const result = applyBudgetRebalanceProposal(proposal, {
       expectedSignature: previewSignature ?? undefined,
@@ -590,6 +636,16 @@ export const BudgetRebalanceModal: React.FC<BudgetRebalanceModalProps> = ({
           </div>
         )}
 
+        {cosignFeedback && (
+          <div
+            role="status"
+            className="p-3.5 rounded-2xl bg-[#56F09A]/15 border border-[#56F09A]/40 text-[#56F09A] text-xs font-bold flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{cosignFeedback}</span>
+          </div>
+        )}
+
         {/* Modal Bottom Actions */}
         <div className="flex items-center justify-end gap-3 border-t border-[#383D47] pt-4">
           <button
@@ -597,21 +653,27 @@ export const BudgetRebalanceModal: React.FC<BudgetRebalanceModalProps> = ({
             onClick={onClose}
             className="px-4 py-2.5 rounded-2xl text-xs font-bold text-[#9CA3AF] hover:text-[#F4F5F7] hover:bg-[#2F333A] transition-colors cursor-pointer"
           >
-            Cancelar
+            {cosignFeedback ? 'Fechar' : 'Cancelar'}
           </button>
 
           <button
             type="button"
-            disabled={!proposal || proposal.status !== 'feasible' || isPreviewStale}
+            disabled={!proposal || proposal.status !== 'feasible' || isPreviewStale || isSubmittingCosign || Boolean(cosignFeedback)}
             onClick={handleApprovePlan}
             className={`px-5 py-2.5 rounded-2xl text-xs font-semibold shadow-md flex items-center gap-1.5 transition-all ${
-              proposal && proposal.status === 'feasible' && !isPreviewStale
+              proposal && proposal.status === 'feasible' && !isPreviewStale && !isSubmittingCosign && !cosignFeedback
                 ? 'bg-[var(--accent-primary)] text-[#1E2024] hover:brightness-105 cursor-pointer'
                 : 'bg-[#2F333A] text-[#6B7280] border border-[#383D47] cursor-not-allowed'
             }`}
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>Aprovar e Salvar Plano do Casal</span>
+            <span>
+              {requiresBilateralCoSign
+                ? isSubmittingCosign
+                  ? 'Enviando...'
+                  : 'Enviar para Co-assinatura do Cônjuge'
+                : 'Aprovar e Salvar Plano do Casal'}
+            </span>
           </button>
         </div>
       </div>

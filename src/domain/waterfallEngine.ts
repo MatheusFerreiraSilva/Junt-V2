@@ -1020,12 +1020,10 @@ export interface WaterfallEvaluationInput {
   programmedPurchaseLockedBalance?: number;
   /** Protocolo Y v4: Envelopes de Compra Programada */
   programmedPurchases?: ProgrammedPurchaseEnvelope[];
-  /**
-   * Protocolo Y v4 (Etapa 15.5): Apenas aportes executados NESTE ciclo com origem 'free_cash'
-   * reduzem o freeCashInAccountNow do ciclo atual. Transferências internas do Pote 2 ('pot2_free')
-   * e saldos acumulados de meses anteriores não deduzem o caixa livre do ciclo atual.
-   */
+  /** Protocolo Y v4 (Etapa 15.5): Apenas aportes executados NESTE ciclo com origem 'free_cash' */
   programmedPurchaseCycleFreeCashAllocated?: number;
+  /** Protocolo D.2 (Etapa 18): Provisionamento mensal 1/12 não quitado no ciclo de custos da carreira médica na Camada 2 */
+  careerCostsMonthlyProvision?: number;
 }
 
 export interface WaterfallEvaluationResult {
@@ -1049,6 +1047,7 @@ export interface WaterfallEvaluationResult {
   billReserveVaultBalance: number;
   programmedPurchaseLockedBalance: number;
   programmedPurchaseCycleFreeCashAllocated: number;
+  careerCostsMonthlyProvision: number;
   totalAllocatedOrSpent: number;
   freeCashInAccountNow: number;
   cashOvercommittedAmount: number;
@@ -1091,10 +1090,14 @@ export function evaluateWaterfall(
     installmentCapTarget: config.installmentCapTarget,
   });
 
+  const careerCostsMonthlyProvision = roundMoney(
+    Math.max(0, input.careerCostsMonthlyProvision ?? 0)
+  );
+
   const structure = evaluateStructureGuard({
     newNetIncome: liquidity.newNetIncome,
     housingTotal: input.housingTotal,
-    essentialFixedTotal: input.essentialFixedTotal,
+    essentialFixedTotal: roundMoney(input.essentialFixedTotal + careerCostsMonthlyProvision),
     cancelableFixedTotal: input.cancelableFixedTotal,
     installmentsTotal: input.installmentsTotal,
     groceriesAmount: input.groceriesAmount,
@@ -1337,6 +1340,7 @@ export function evaluateWaterfall(
     billReserveVaultBalance,
     programmedPurchaseLockedBalance,
     programmedPurchaseCycleFreeCashAllocated,
+    careerCostsMonthlyProvision,
     totalAllocatedOrSpent,
     freeCashInAccountNow,
     cashOvercommittedAmount,

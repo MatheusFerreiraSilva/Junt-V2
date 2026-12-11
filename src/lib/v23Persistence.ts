@@ -1170,6 +1170,15 @@ export function normalizeProgrammedPurchaseEnvelopeV25(
               : null,
         }
       : {}),
+    ...(typeof r.ownerUid === 'string' && r.ownerUid.trim()
+      ? { ownerUid: r.ownerUid.trim().slice(0, 128) }
+      : {}),
+    ...(r.splitRatio === '50_50' ||
+    r.splitRatio === 'proportional' ||
+    r.splitRatio === 'partner1_only' ||
+    r.splitRatio === 'partner2_only'
+      ? { splitRatio: r.splitRatio }
+      : {}),
     createdAt:
       typeof r.createdAt === 'string' && r.createdAt.trim()
         ? r.createdAt.trim().slice(0, 64)

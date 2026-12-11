@@ -39,6 +39,8 @@ export const FixedBillsPanelModal: React.FC<FixedBillsPanelModalProps> = ({
     currentUser,
     coupleAccount,
     householdConfig,
+    careerCostSummary,
+    waterfallResult,
     payFixedBill,
     unpayFixedBill,
     triggerCelebration,
@@ -300,6 +302,46 @@ export const FixedBillsPanelModal: React.FC<FixedBillsPanelModalProps> = ({
                       <li key={c.billId}>{c.reason}</li>
                     ))}
                   </ul>
+                </div>
+              </div>
+            )}
+
+            {/* Provisão Carreira Médica 1/12 (Camada 2 — Protocolo D.2) */}
+            {(careerCostSummary.activeItemsCount > 0 ||
+              waterfallResult.careerCostsMonthlyProvision > 0) && (
+              <div
+                data-testid="fixed-bills-career-1-12"
+                className="p-3.5 rounded-xl bg-[#26292E] border border-[#383D47] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-bold text-[#F4F5F7]">
+                    Provisão Carreira Médica (1/12 na Camada 2)
+                  </div>
+                  <div className="text-[11px] text-[#9CA3AF] tabular-nums">
+                    {careerCostSummary.activeItemsCount} item(ns) ativo(s) · Total 1/12:{' '}
+                    <strong className="text-[#F4F5F7]">
+                      {formatCurrency(careerCostSummary.monthlyProvisionTotal)}/mês
+                    </strong>
+                    {careerCostSummary.settledAnnualInCycleTotal > 0 && (
+                      <>
+                        {' '}
+                        · Quitados no ciclo:{' '}
+                        <span className="text-[#56F09A]">
+                          -{formatCurrency(careerCostSummary.settledAnnualInCycleTotal)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="text-left sm:text-right tabular-nums shrink-0">
+                  <div className="font-extrabold text-[#56F09A]">
+                    +{formatCurrency(waterfallResult.careerCostsMonthlyProvision)}/mês reservado
+                  </div>
+                  <div className="text-[11px] text-[#9CA3AF]">
+                    Camada 2: {formatCurrency(waterfallResult.cascadeLayers.layers.other_fixed.actualAmount)} /{' '}
+                    {formatCurrency(waterfallResult.cascadeLayers.layers.other_fixed.capAmount)} (
+                    {careerCostSummary.layer2UsagePctOfCap.toFixed(0)}%)
+                  </div>
                 </div>
               </div>
             )}

@@ -102,6 +102,7 @@ export const MedicalShiftsScreen: React.FC = () => {
     deleteMedicalShift,
     undoShiftReconciliation,
     monthlyFixedExpensesAvg,
+    careerCostSummary,
   } = useFinance();
 
   const myUid = currentUser?.uid || 'local-user';
@@ -744,6 +745,49 @@ export const MedicalShiftsScreen: React.FC = () => {
         activeCycleId={activeCycleId}
         onSettleTaxGuide={settleTaxGuide}
       />
+
+      {/* Protocolo D.2: Provisão Mensal 1/12 da Carreira Médica */}
+      <div
+        data-testid="shifts-career-cost-strip"
+        className="rounded-[24px] bg-[#26292E] border border-[#383D47] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+      >
+        <div className="space-y-0.5">
+          <div className="text-xs font-bold text-[#F4F5F7] flex items-center gap-2">
+            <Stethoscope className="w-4 h-4 text-[#7182E3]" />
+            <span>Custos da Carreira Médica (Provisão 1/12 · Camada 2)</span>
+          </div>
+          <p className="text-[11px] text-[#9CA3AF] tabular-nums">
+            {careerCostSummary.activeItemsCount > 0
+              ? `${careerCostSummary.activeItemsCount} custo(s) ativo(s) · Dedutíveis no IR/PJ: ${formatCurrency(careerCostSummary.deductibleAnnualTotal)}/ano`
+              : 'Cadastre CRM, Seguro RC e contabilidade em Ajustes → Bloco 4 para provisionar 1/12 na Camada 2.'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums shrink-0">
+          <div className="px-3 py-2 rounded-xl bg-[#1E2024] border border-[#383D47]">
+            <span className="text-[10px] text-[#9CA3AF] block">Reserva 1/12</span>
+            <strong className="text-[#56F09A]">
+              {formatCurrency(careerCostSummary.unsettledMonthlyProvisionTotal)}/mês
+            </strong>
+          </div>
+          <div className="px-3 py-2 rounded-xl bg-[#1E2024] border border-[#383D47]">
+            <span className="text-[10px] text-[#9CA3AF] block">Anuais</span>
+            <strong className="text-[#F4F5F7]">
+              {formatCurrency(careerCostSummary.annualItemsTotal)}
+            </strong>
+          </div>
+          <div className="px-3 py-2 rounded-xl bg-[#1E2024] border border-[#383D47]">
+            <span className="text-[10px] text-[#9CA3AF] block">Uso Camada 2</span>
+            <strong
+              className={
+                careerCostSummary.layer2UsagePctOfCap > 100 ? 'text-rose-400' : 'text-[#7182E3]'
+              }
+            >
+              {careerCostSummary.layer2UsagePctOfCap.toFixed(0)}%
+            </strong>
+          </div>
+        </div>
+      </div>
 
       {/* Layer 3: Net Hourly Yield Thermometer & Cash Flow Timeline */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

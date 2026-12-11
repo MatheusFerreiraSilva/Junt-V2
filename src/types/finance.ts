@@ -2344,6 +2344,9 @@ export interface ProgrammedPurchaseEnvelope {
   category: CategoryKey | string;
   status: ProgrammedPurchaseStatus;
   goalId?: string | null;
+  /** Campos locais opcionais de atribuição de dono/rateio (nunca serializados no Firestore) */
+  ownerUid?: string | null;
+  splitRatio?: PartnerSplitRatio | null;
   createdAt: string;
 }
 
@@ -2564,6 +2567,7 @@ export interface EconomyVaultBreakdown {
   prepaymentDiscounts: number;
   avoidedInterest: number;
   total: number;
+  cycleTotal?: number;
 }
 
 export interface CreditDebitSummary {
@@ -2581,6 +2585,60 @@ export interface CreditDebitSummary {
     byCardActive: Record<string, number>;
   };
   programmedPurchaseLockedBalance: number;
+}
+
+// =============================================================================
+// ETAPA 18 — PROTOCOLO D.2 (CARREIRA 1/12) & D.5 (CO-ASSINATURA BILATERAL)
+// =============================================================================
+
+export interface MedicalCareerCostCategoryBreakdown {
+  category: CareerCostCategory;
+  label: string;
+  monthlyProvision: number;
+  annualTotal: number;
+  count: number;
+}
+
+export interface MedicalCareerCostSummary {
+  monthlyProvisionTotal: number;
+  unsettledMonthlyProvisionTotal: number;
+  settledAnnualInCycleTotal: number;
+  activeItemsCount: number;
+  annualItemsTotal: number;
+  monthlyRecurringTotal: number;
+  deductibleAnnualTotal: number;
+  upcomingRenewalsNext60Days: MedicalCareerCostItem[];
+  layer2CapAmount: number;
+  layer2OtherExpensesTotal: number;
+  layer2ProjectedTotal: number;
+  layer2UsagePctOfCap: number;
+  byCategory: MedicalCareerCostCategoryBreakdown[];
+  byPartner: {
+    partner1Monthly: number;
+    partner2Monthly: number;
+    sharedMonthly: number;
+  };
+}
+
+export type GovernedRuleKey =
+  | 'cascade_caps'
+  | 'shield_months'
+  | 'installment_caps'
+  | 'allowance_policy'
+  | 'investment_policy'
+  | 'budget_rebalance'
+  | 'career_cost_rule';
+
+export interface RuleProposalDiffRow {
+  field: string;
+  beforeLabel: string;
+  afterLabel: string;
+}
+
+export interface ProposeSharedRuleResult {
+  mode: 'queued_for_cosign' | 'applied_directly';
+  proposal?: SharedRuleProposal;
+  reason?: string;
 }
 
 

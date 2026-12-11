@@ -11,7 +11,7 @@ const actions = vi.hoisted(() => ({
     projectedInstallmentRatio: 0.08,
     allowanceReductionPerPartner: 16.67,
     payoffCycleId: '2026-12',
-    reason: 'Dentro da faixa saudável (<= 15% da renda 3M).',
+    reason: 'Dentro da faixa saudável (<= 15% da Renda Base Conservadora).',
   }),
 }));
 
@@ -128,7 +128,7 @@ describe('ExpenseModal v2.3 (1-screen cascade entry)', () => {
       projectedInstallmentRatio: 0.25,
       allowanceReductionPerPartner: 600,
       payoffCycleId: '2027-02',
-      reason: 'Excede o teto de 20% da média de renda 3M.',
+      reason: 'Excede o teto de 20% da Renda Base Conservadora.',
     });
 
     render(<ExpenseModal isOpen onClose={() => {}} />);
