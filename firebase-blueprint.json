@@ -476,6 +476,7 @@
         "renewalDate": { "type": "string", "maxLength": 64 },
         "isDeductible": { "type": "boolean" },
         "notes": { "type": "string", "maxLength": 300 },
+        "sharedWithCouple": { "type": "boolean" },
         "active": { "type": "boolean" }
       },
       "required": ["ownerUid", "title", "category", "cadence", "amount", "monthlyEquivalent", "active"]

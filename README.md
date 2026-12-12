@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/favicon.svg" alt="" width="88" height="88" />
+  <img src="public/brand/junto-mark.png" alt="Juntô" width="88" height="88" />
   <h1>Juntô</h1>
   <p><strong>Finanças a dois, do gasto de hoje aos planos de amanhã.</strong></p>
   <p>Organizem as contas da casa, acompanhem o mês e planejem metas compartilhadas.<br />Registrem os lançamentos à mão ou revisem um extrato CSV.</p>

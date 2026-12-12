@@ -238,6 +238,8 @@ import {
   type UnifiedPotMarkToMarketResult,
 } from '../domain/shieldEngine';
 import { calculateShiftNetBreakdown } from '../domain/taxShiftEngine';
+import { evaluateLayer4SafeToSpend } from '../domain/safeToSpendEngine';
+import type { Layer4SafeToSpendResult, WaterfallAutoReallocationSummary } from '../types/finance';
 import {
   testFirestoreConnection,
   ensureHouseholdForCouple,
@@ -1327,6 +1329,10 @@ export interface FinanceContextType {
   approveRuleProposal: (proposalId: string) => Promise<void>;
   rejectRuleProposal: (proposalId: string) => Promise<void>;
   cancelRuleProposal: (proposalId: string) => Promise<void>;
+
+  // Etapa 19 (D.3): Ritmo Safe-to-Spend & Auto-Balanceamento da Camada 4
+  layer4SafeToSpend: Layer4SafeToSpendResult;
+  applyLayer4AutoRebalance: () => Promise<WaterfallAutoReallocationSummary | null>;
 
   // Auth & Cloud Sync & Couple Fusion
   currentUser: User | null;
@@ -2854,10 +2860,6 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       overAmount: categoriesSpending[key].spent - categoriesSpending[key].budget,
     };
   }, [blownCategories, categoriesSpending]);
-
-  const unreadNotificationsCount = useMemo(() => {
-    return state.notifications.filter(n => !n.isRead).length;
-  }, [state.notifications]);
 
   // Motor de Inteligência de Abastecimento e Pacing Semanal de Comida
   const foodPacingMetrics = useMemo(() => {
@@ -7438,7 +7440,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         if (occ && occ.status === 'antecipado' && (occ.discountCents ?? 0) > 0) {
           const disc = ((occ.discountCents ?? 0) / 100) * weight;
           prepaymentSavingsTotal = roundMoney(prepaymentSavingsTotal + disc);
-          const occMonth = (occ.paidAt || occ.competence || '').slice(0, 7);
+          const occMonth = (occ.paidAt || occ.competenceMonth || '').slice(0, 7);
           if (occMonth === activeMonthKey) {
             cyclePrepaymentSavingsTotal = roundMoney(cyclePrepaymentSavingsTotal + disc);
           }
@@ -12890,6 +12892,9 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     () => pendingRuleProposals.filter((p) => canResolveRuleProposal(p, currentUser?.uid)),
     [pendingRuleProposals, currentUser?.uid]
   );
+  const unreadNotificationsCount = useMemo(() => {
+    return state.notifications.filter((n) => !n.isRead).length + incomingProposalsForMe.length;
+  }, [state.notifications, incomingProposalsForMe.length]);
   const outgoingProposalsByMe = useMemo(
     () => pendingRuleProposals.filter((p) => canCancelRuleProposal(p, currentUser?.uid)),
     [pendingRuleProposals, currentUser?.uid]
@@ -12913,9 +12918,15 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         createdAt: '',
       });
       if (cfgPatch) {
+        if (
+          proposedValue.coupleProfilePatch &&
+          typeof proposedValue.coupleProfilePatch === 'object'
+        ) {
+          patchCoupleProfile(proposedValue.coupleProfilePatch as Record<string, unknown>);
+        }
         const prefsPatch =
           proposedValue.v23PreferencesPatch && typeof proposedValue.v23PreferencesPatch === 'object'
-            ? (proposedValue.v23PreferencesPatch as Partial<V23Preferences>)
+            ? (proposedValue.v23PreferencesPatch as Partial<V23WorkspacePreferences>)
             : undefined;
         await saveHouseholdConfig(cfgPatch, prefsPatch);
         return;
@@ -12965,6 +12976,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         } else if (payload.title && typeof payload.amount === 'number') {
           await addCareerCost({
             ownerUid: payload.ownerUid || currentUser?.uid || 'local-user',
+            sharedWithCouple: Boolean(payload.sharedWithCouple),
             title: payload.title,
             category: payload.category || 'outro',
             cadence: payload.cadence || 'annual',
@@ -12980,6 +12992,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     },
     [
       currentUser?.uid,
+      patchCoupleProfile,
       saveHouseholdConfig,
       updateInvestmentPolicy,
       applyBudgetRebalanceProposal,
@@ -13170,6 +13183,167 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     },
     [currentUser?.uid, isV23CloudActive, coupleAccount?.id]
   );
+
+  const layer4SafeToSpend = useMemo<Layer4SafeToSpendResult>(() => {
+    const activeMonthKey = cycleIdToMonthKey(activeCycleId);
+    const storedCycle = budgetCyclesMap[activeCycleId];
+    const hasStoredLayer4Budgets = Boolean(
+      storedCycle &&
+        ((storedCycle.groceriesBudget ?? 0) > 0 ||
+          (storedCycle.routineBudget ?? 0) > 0 ||
+          (storedCycle.unexpectedBufferLimit ?? 0) > 0)
+    );
+    const groceriesBudgetInput = hasStoredLayer4Budgets
+      ? Math.max(0, storedCycle?.groceriesBudget ?? 0)
+      : Math.max(0, v23Preferences.defaultGroceriesBudget ?? 0);
+    const routineBudgetInput = hasStoredLayer4Budgets
+      ? Math.max(0, storedCycle?.routineBudget ?? 0)
+      : Math.max(0, v23Preferences.defaultRoutineBudget ?? 0);
+    const bufferBudgetInput = hasStoredLayer4Budgets
+      ? Math.max(0, storedCycle?.unexpectedBufferLimit ?? 0)
+      : Math.max(0, v23Preferences.defaultBufferLimit ?? 0);
+
+    const activeReservedVaultForCycle = (billReserveVault || []).filter((entry) => {
+      if (!entry || entry.status !== 'reserved') return false;
+      if (!Number.isFinite(entry.amount) || entry.amount <= 0) return false;
+      const purchaseMonth = (entry.purchaseDate || '').slice(0, 7);
+      if (!purchaseMonth) return true;
+      return purchaseMonth <= activeMonthKey;
+    });
+
+    const v23TxInCycle = v23Transactions.filter((tx) => tx.cycleId === activeCycleId);
+    const legacyExpensesInCycle = (state.expenses || []).filter(
+      (exp) =>
+        exp &&
+        !exp.isSplitParent &&
+        !exp.isExcludedFromMonthlyBudget &&
+        exp.fundingSource !== 'personal_allowance' &&
+        (exp.date || '').slice(0, 7) === activeMonthKey
+    );
+
+    const coupleConservativeBase = creditDebitSummary.conservativeBase.conservativeBaseMonthly;
+    let individualShareRatio = 1;
+    if (viewLens === 'individual') {
+      const coupleFull = computeConservativeBaseIncome({
+        scope: 'couple',
+        incomes: state.incomes || [],
+        shifts: v23MedicalShifts,
+        referenceMonthKey: activeMonthKey,
+        partnerUidMap: {
+          partner1Uid: coupleAccount?.partner1Uid || householdConfig.memberUids[0],
+          partner2Uid: coupleAccount?.partner2Uid || householdConfig.memberUids[1],
+        },
+        fallbackFixedMonthlyIncome: declaredMonthlyIncomeFallback,
+        defaultShiftTaxRate: householdConfig.defaultShiftTaxRate,
+      }).conservativeBaseMonthly;
+      individualShareRatio =
+        coupleFull > 0
+          ? Math.max(0, Math.min(1, coupleConservativeBase / coupleFull))
+          : 0.5;
+    }
+
+    return evaluateLayer4SafeToSpend({
+      cycleId: activeCycleId,
+      cycleStartDay: householdConfig.cycleStartDay,
+      currentDateISO: new Date().toISOString().slice(0, 10),
+      layer4CapAmount: activeWorkspaceEval.waterfall.cascadeLayers.layers.routine.capAmount,
+      groceriesBudget: groceriesBudgetInput,
+      routineBudget: routineBudgetInput,
+      bufferBudget: bufferBudgetInput,
+      groceriesSpent: activeWorkspaceEval.bucketBreakdown.groceries,
+      routineSpent: activeWorkspaceEval.bucketBreakdown.routine,
+      bufferSpent: activeWorkspaceEval.bucketBreakdown.buffer,
+      activeReservedVaultEntries: activeReservedVaultForCycle,
+      transactionsInCycle: v23TxInCycle,
+      legacyExpensesInCycle,
+      viewLens: viewLens === 'individual' ? 'individual' : 'couple',
+      individualShareRatio,
+    });
+  }, [
+    activeCycleId,
+    budgetCyclesMap,
+    v23Preferences.defaultGroceriesBudget,
+    v23Preferences.defaultRoutineBudget,
+    v23Preferences.defaultBufferLimit,
+    billReserveVault,
+    v23Transactions,
+    state.expenses,
+    state.incomes,
+    v23MedicalShifts,
+    coupleAccount?.partner1Uid,
+    coupleAccount?.partner2Uid,
+    householdConfig.memberUids,
+    householdConfig.cycleStartDay,
+    householdConfig.defaultShiftTaxRate,
+    householdConfig.hospitals,
+    declaredMonthlyIncomeFallback,
+    creditDebitSummary.conservativeBase.conservativeBaseMonthly,
+    viewLens,
+    activeWorkspaceEval.waterfall.cascadeLayers.layers.routine.capAmount,
+    activeWorkspaceEval.bucketBreakdown.groceries,
+    activeWorkspaceEval.bucketBreakdown.routine,
+    activeWorkspaceEval.bucketBreakdown.buffer,
+  ]);
+
+  const applyLayer4AutoRebalance = useCallback(async (): Promise<WaterfallAutoReallocationSummary | null> => {
+    const plan = layer4SafeToSpend.reallocation;
+    if (!plan.canApplyRebalance) {
+      return null;
+    }
+
+    // Always apply budget adjustments in full couple scale if currently viewing individual lens
+    const scaleBack =
+      layer4SafeToSpend.scope === 'individual' &&
+      layer4SafeToSpend.layer4CapAmount > 0 &&
+      activeWorkspaceEval.waterfall.cascadeLayers.layers.routine.capAmount > 0
+        ? activeWorkspaceEval.waterfall.cascadeLayers.layers.routine.capAmount /
+          layer4SafeToSpend.layer4CapAmount
+        : 1;
+
+    const nextGroceriesBudget = roundMoney(plan.suggestedBudgets.groceriesBudget * scaleBack);
+    const nextRoutineBudget = roundMoney(plan.suggestedBudgets.routineBudget * scaleBack);
+    const nextBufferLimit = roundMoney(plan.suggestedBudgets.unexpectedBufferLimit * scaleBack);
+
+    const nowISO = new Date().toISOString();
+    const auditEntries = (plan.transfers ?? []).map((tr) => ({
+      fromUid: `layer4:${tr.fromBucket}`,
+      toUid: `layer4:${tr.toBucket}`,
+      amount: roundMoney(tr.amount * scaleBack),
+      createdAt: nowISO,
+    }));
+
+    const baseCycle = budgetCyclesMap[activeCycleId] || activeWorkspaceEval.cycleRecord;
+    const nextCycle: BudgetCycle = {
+      ...baseCycle,
+      groceriesBudget: nextGroceriesBudget,
+      routineBudget: nextRoutineBudget,
+      unexpectedBufferLimit: nextBufferLimit,
+      boostTransfers: [...(baseCycle.boostTransfers || []), ...auditEntries].slice(-100),
+    };
+
+    setV23LocalStore((prev) => ({
+      ...prev,
+      budgetCycles: {
+        ...(prev.budgetCycles || {}),
+        [activeCycleId]: nextCycle,
+      },
+    }));
+
+    if (isV23CloudActive && coupleAccount?.id) {
+      await upsertBudgetCycleRemote(db, coupleAccount.id, activeCycleId, nextCycle);
+    }
+
+    triggerCelebration();
+    return plan;
+  }, [
+    layer4SafeToSpend,
+    activeWorkspaceEval.waterfall.cascadeLayers.layers.routine.capAmount,
+    activeWorkspaceEval.cycleRecord,
+    budgetCyclesMap,
+    activeCycleId,
+    isV23CloudActive,
+    coupleAccount?.id,
+  ]);
 
   const cancelRuleProposal = useCallback(
     async (proposalId: string): Promise<void> => {
@@ -14476,6 +14650,8 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         approveRuleProposal,
         rejectRuleProposal,
         cancelRuleProposal,
+        layer4SafeToSpend,
+        applyLayer4AutoRebalance,
       }}
     >
       {isHydratingCloud ? (

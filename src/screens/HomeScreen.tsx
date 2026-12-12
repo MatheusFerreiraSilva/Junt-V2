@@ -21,6 +21,7 @@ import { MonthSelector } from '../components/MonthSelector';
 import { ScreenId } from '../components/Navigation';
 import { CoupleMonogramPair, PartnerMonogram } from '../components/PartnerMonogram';
 import { BillReserveVaultCard } from '../components/cards/BillReserveVaultCard';
+import { SafeToSpendCard } from '../components/cards/SafeToSpendCard';
 import { useFinance } from '../context/FinanceContext';
 import { calculateSmartMonthlyRouting } from '../domain/shieldEngine';
 import { roundMoney, type MandatoryGoalsStatus } from '../domain/waterfallEngine';
@@ -83,6 +84,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     billReserveVaultBalance = 0,
     settleBillReserveEntry,
     settleBillReserveGroup,
+    layer4SafeToSpend,
   } = useFinance();
 
   const [structureExpanded, setStructureExpanded] = useState(true);
@@ -272,46 +274,67 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     {
       key: 'groceries',
       label: 'Compra do Mês',
-      amount: structure.groceriesAmount,
-      sub:
-        activeBudgetCycle.groceriesBudget > 0
-          ? `Orçamento ref.: ${formatCurrency(activeBudgetCycle.groceriesBudget)}`
-          : 'Supermercado, feira e abastecimento',
-      ratio:
-        structure.capAmount > 0
-          ? Math.min(100, Math.round((structure.groceriesAmount / structure.capAmount) * 100))
-          : 0,
-      status: 'ok' as const,
+      amount: layer4SafeToSpend?.envelopes.groceries.spentToDate ?? structure.groceriesAmount,
+      sub: layer4SafeToSpend
+        ? `Orçamento ref.: ${formatCurrency(layer4SafeToSpend.envelopes.groceries.allocatedBudget)} · ${formatCurrency(layer4SafeToSpend.envelopes.groceries.dailySafeBudget)}/dia`
+        : activeBudgetCycle.groceriesBudget > 0
+        ? `Orçamento ref.: ${formatCurrency(activeBudgetCycle.groceriesBudget)}`
+        : 'Supermercado, feira e abastecimento',
+      ratio: layer4SafeToSpend
+        ? Math.min(100, Math.round(layer4SafeToSpend.envelopes.groceries.utilizationPct ?? 0))
+        : structure.capAmount > 0
+        ? Math.min(100, Math.round((structure.groceriesAmount / structure.capAmount) * 100))
+        : 0,
+      status:
+        layer4SafeToSpend?.envelopes.groceries.status === 'over_pace'
+          ? ('exceeded' as const)
+          : layer4SafeToSpend?.envelopes.groceries.status === 'caution'
+          ? ('warning' as const)
+          : ('ok' as const),
       note: null,
     },
     {
       key: 'routine',
       label: 'Rotina',
-      amount: structure.routineAmount,
-      sub:
-        activeBudgetCycle.routineBudget > 0
-          ? `Orçamento ref.: ${formatCurrency(activeBudgetCycle.routineBudget)}`
-          : 'Mobilidade, farmácia e dia a dia',
-      ratio:
-        structure.capAmount > 0
-          ? Math.min(100, Math.round((structure.routineAmount / structure.capAmount) * 100))
-          : 0,
-      status: 'ok' as const,
+      amount: layer4SafeToSpend?.envelopes.routine.spentToDate ?? structure.routineAmount,
+      sub: layer4SafeToSpend
+        ? `Orçamento ref.: ${formatCurrency(layer4SafeToSpend.envelopes.routine.allocatedBudget)} · ${formatCurrency(layer4SafeToSpend.envelopes.routine.dailySafeBudget)}/dia`
+        : activeBudgetCycle.routineBudget > 0
+        ? `Orçamento ref.: ${formatCurrency(activeBudgetCycle.routineBudget)}`
+        : 'Mobilidade, farmácia e dia a dia',
+      ratio: layer4SafeToSpend
+        ? Math.min(100, Math.round(layer4SafeToSpend.envelopes.routine.utilizationPct ?? 0))
+        : structure.capAmount > 0
+        ? Math.min(100, Math.round((structure.routineAmount / structure.capAmount) * 100))
+        : 0,
+      status:
+        layer4SafeToSpend?.envelopes.routine.status === 'over_pace'
+          ? ('exceeded' as const)
+          : layer4SafeToSpend?.envelopes.routine.status === 'caution'
+          ? ('warning' as const)
+          : ('ok' as const),
       note: null,
     },
     {
       key: 'buffer',
       label: 'Buffer de Imprevistos',
-      amount: structure.bufferAmount,
-      sub:
-        activeBudgetCycle.unexpectedBufferLimit > 0
-          ? `Colchão rápido · limite ${formatCurrency(activeBudgetCycle.unexpectedBufferLimit)}`
-          : 'Colchão rápido antes de acionar o Escudo',
-      ratio:
-        structure.capAmount > 0
-          ? Math.min(100, Math.round((structure.bufferAmount / structure.capAmount) * 100))
-          : 0,
-      status: 'ok' as const,
+      amount: layer4SafeToSpend?.envelopes.buffer.spentToDate ?? structure.bufferAmount,
+      sub: layer4SafeToSpend
+        ? `Colchão rápido · limite ${formatCurrency(layer4SafeToSpend.envelopes.buffer.allocatedBudget)}`
+        : activeBudgetCycle.unexpectedBufferLimit > 0
+        ? `Colchão rápido · limite ${formatCurrency(activeBudgetCycle.unexpectedBufferLimit)}`
+        : 'Colchão rápido antes de acionar o Escudo',
+      ratio: layer4SafeToSpend
+        ? Math.min(100, Math.round(layer4SafeToSpend.envelopes.buffer.utilizationPct ?? 0))
+        : structure.capAmount > 0
+        ? Math.min(100, Math.round((structure.bufferAmount / structure.capAmount) * 100))
+        : 0,
+      status:
+        layer4SafeToSpend?.envelopes.buffer.status === 'over_pace'
+          ? ('exceeded' as const)
+          : layer4SafeToSpend?.envelopes.buffer.status === 'caution'
+          ? ('warning' as const)
+          : ('ok' as const),
       note: null,
     },
   ];
@@ -1618,6 +1641,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
       </section>
+
+      {/* VELOCÍMETRO SAFE-TO-SPEND (PROTOCOLO D.3 — CAMADA 4) */}
+      <SafeToSpendCard />
 
       {/* DETALHAMENTO DOS SUB-ENVELOPES DA ESTRUTURA */}
       <section

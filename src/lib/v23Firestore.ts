@@ -1583,6 +1583,7 @@ export async function persistCareerCostRemote(
       renewalDate: normalized.renewalDate ?? null,
       isDeductible: Boolean(normalized.isDeductible),
       notes: normalized.notes ?? null,
+      sharedWithCouple: Boolean(normalized.sharedWithCouple),
       active: normalized.active,
     });
   } catch (error) {

@@ -924,13 +924,6 @@ export const SettingsScreen: React.FC = () => {
     if (dirtyProfile.current.has('expectedYieldAnnual')) {
       patch.expectedYieldAnnual = parsedYield.value;
     }
-    const res = patchCoupleProfile(patch);
-    if (!res.valid) {
-      setPatrimonialSectionError(res.errors.join(' '));
-      return;
-    }
-    dirtyProfile.current.delete('emergencyReserveMonthsTarget');
-    dirtyProfile.current.delete('expectedYieldAnnual');
 
     const floorM = Math.max(1, Math.min(24, parseInt(shieldFloorMonthsInput, 10) || 4));
     const targetM = Math.max(floorM, Math.min(36, parseInt(shieldTargetMonthsInput, 10) || 10));
@@ -957,6 +950,7 @@ export const SettingsScreen: React.FC = () => {
           shieldTargetMonths: targetM,
           monthlyNetYieldRate: netYieldRate,
           goalAllocationRules: nextAllocationRules,
+          ...(Object.keys(patch).length > 0 ? { coupleProfilePatch: patch } : {}),
         },
         previousValue: {
           shieldFloorMonths: householdConfig.shieldFloorMonths,
@@ -965,11 +959,21 @@ export const SettingsScreen: React.FC = () => {
         },
       });
       if (cosignRes.mode === 'queued_for_cosign') {
+        dirtyProfile.current.delete('emergencyReserveMonthsTarget');
+        dirtyProfile.current.delete('expectedYieldAnnual');
         setCosignStatusMsg('Proposta enviada para co-assinatura do cônjuge.');
         setTimeout(() => setCosignStatusMsg(null), 5000);
         return;
       }
     }
+
+    const res = patchCoupleProfile(patch);
+    if (!res.valid) {
+      setPatrimonialSectionError(res.errors.join(' '));
+      return;
+    }
+    dirtyProfile.current.delete('emergencyReserveMonthsTarget');
+    dirtyProfile.current.delete('expectedYieldAnnual');
 
     await saveHouseholdConfig({
       shieldFloorMonths: floorM,

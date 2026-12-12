@@ -1,5 +1,5 @@
 import type {
-  CoupleAccount,
+  CoupleAccountData,
   GovernedRuleKey,
   HouseholdConfig,
   InvestmentAllocationPolicy,
@@ -61,7 +61,7 @@ export const GOVERNED_RULES_CATALOG: Record<GovernedRuleKey, GovernedRuleDescrip
 
 export function evaluateBilateralRequirement(params: {
   householdConfig?: Partial<HouseholdConfig> | null;
-  coupleAccount?: Partial<CoupleAccount> | null;
+  coupleAccount?: Partial<CoupleAccountData> | null;
   currentUid?: string | null;
 }): {
   requiresCoSign: boolean;
@@ -146,6 +146,13 @@ const RULE_FIELD_LABELS: Record<string, string> = {
   investmentsPercentage: 'Investimentos do Orçamento',
   cycleStartDay: 'Dia de Início do Ciclo',
   monthlyNetYieldRate: 'Rendimento Líquido Mensal Esperado',
+  title: 'Descrição do Custo',
+  category: 'Categoria Médica',
+  cadence: 'Cadência',
+  amount: 'Valor',
+  sharedWithCouple: 'Compartilhado (Casal)',
+  isDeductible: 'Dedutível IR / Livro-Caixa',
+  renewalDate: 'Vencimento / Renovação',
 };
 
 const RATE_FIELDS = new Set([
@@ -199,6 +206,10 @@ function formatRuleFieldValue(key: string, value: unknown): string {
     if (value === 'accelerate_dreams') return 'Acelerador de Sonhos';
     if (value === 'shield_first') return 'Escudo Primeiro';
     if (value === 'proportional') return 'Proporcional';
+    if (value === 'monthly') return 'Mensal';
+    if (value === 'annual') return 'Anual (1/12)';
+    if (value === 'one_time') return 'Pontual';
+    if (value === 'conselho_crm') return 'CRM & Anuidade do Conselho';
     return value;
   }
   if (typeof value === 'object') {

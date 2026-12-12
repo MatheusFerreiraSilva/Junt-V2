@@ -37,6 +37,7 @@ import type {
   TicketToTermTier,
   TwelveMonthCashForecastMonth,
 } from '../types/finance';
+import { summarizeMedicalCareerCosts } from './careerCostEngine';
 import { addCyclesToCycleId, roundMoney } from './waterfallEngine';
 
 // =============================================================================
@@ -1768,6 +1769,8 @@ export function buildTwelveMonthCashForecast(params: {
   receivableShifts?: Array<Partial<MedicalShiftRecord> & Partial<MedicalShift>>;
   hospitals?: HospitalConfig[];
   careerCosts?: MedicalCareerCostItem[];
+  transactionsInStartCycle?: HouseholdTransaction[];
+  legacyExpensesInStartCycle?: ExpenseItem[];
 }): TwelveMonthCashForecastMonth[] {
   const startCycleId = monthKeyToCycleId(params.startCycleId);
   const hospitalMap = new Map<string, HospitalConfig>();
@@ -1776,11 +1779,27 @@ export function buildTwelveMonthCashForecast(params: {
     if (h?.name) hospitalMap.set(h.name.toLowerCase(), h);
   }
 
-  const careerCostMonthlyExtra = roundMoney(
-    (params.careerCosts ?? [])
-      .filter((c) => c && c.active !== false)
-      .reduce((sum, c) => sum + Math.max(0, roundMoney(c.monthlyEquivalent || 0)), 0)
+  const activeCareerCosts = (params.careerCosts ?? []).filter(
+    (c) => c && c.active !== false
   );
+  const careerCostMonthlyExtra = roundMoney(
+    activeCareerCosts.reduce(
+      (sum, c) => sum + Math.max(0, roundMoney(c.monthlyEquivalent || 0)),
+      0
+    )
+  );
+  const hasStartCycleHistory =
+    (params.transactionsInStartCycle?.length ?? 0) > 0 ||
+    (params.legacyExpensesInStartCycle?.length ?? 0) > 0;
+  const unsettledCareerCostMonthlyStart =
+    activeCareerCosts.length > 0 && hasStartCycleHistory
+      ? summarizeMedicalCareerCosts({
+          costs: activeCareerCosts,
+          currentCycleId: startCycleId,
+          transactionsInCycle: params.transactionsInStartCycle,
+          legacyExpensesInCycle: params.legacyExpensesInStartCycle,
+        }).unsettledMonthlyProvisionTotal
+      : careerCostMonthlyExtra;
 
   const months: TwelveMonthCashForecastMonth[] = [];
   let cumulativeFreeCash = roundMoney(params.initialFreeCash ?? 0);
@@ -1867,8 +1886,10 @@ export function buildTwelveMonthCashForecast(params: {
     const totalProjectedInflow = roundMoney(
       params.conservativeBaseMonthly + shiftReceivablesAdjusted
     );
+    const careerProvisionForMonth =
+      offset === 0 ? unsettledCareerCostMonthlyStart : careerCostMonthlyExtra;
     const fixedCommitments = roundMoney(
-      Math.max(0, params.fixedMonthlyCommitments) + careerCostMonthlyExtra
+      Math.max(0, params.fixedMonthlyCommitments) + careerProvisionForMonth
     );
     const variableAverage = roundMoney(Math.max(0, params.variableMonthlyAverage));
     const totalProjectedOutflow = roundMoney(

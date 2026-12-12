@@ -32,6 +32,8 @@ export const MedicalCareerCostsCard: React.FC = () => {
     addCareerCost,
     deleteCareerCost,
     toggleCareerCostActive,
+    requiresBilateralCoSign,
+    proposeSharedRuleChange,
   } = useFinance();
 
   const p1Uid =
@@ -46,7 +48,7 @@ export const MedicalCareerCostsCard: React.FC = () => {
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<CareerCostCategory>('crm_anuidade');
+  const [category, setCategory] = useState<CareerCostCategory>('conselho_crm');
   const [cadence, setCadence] = useState<CareerCostCadence>('annual');
   const [amountInput, setAmountInput] = useState('');
   const [ownerUid, setOwnerUid] = useState<string>(currentUser?.uid || p1Uid);
@@ -70,10 +72,19 @@ export const MedicalCareerCostsCard: React.FC = () => {
     if (p2Uid && p2Uid !== p1Uid) {
       opts.push({ uid: p2Uid, label: p2Name });
     }
+    opts.push({ uid: '__shared_couple__', label: 'Compartilhado (Casal)' });
     return opts;
   }, [p1Uid, p2Uid, p1Name, p2Name]);
 
   const resolveOwnerLabel = (item: MedicalCareerCostItem): string => {
+    if (
+      item.sharedWithCouple ||
+      item.ownerUid === 'shared' ||
+      item.ownerUid === 'both' ||
+      !item.ownerUid
+    ) {
+      return 'Compartilhado (Casal)';
+    }
     if (item.ownerUid === p2Uid && p2Uid !== p1Uid) return p2Name;
     return p1Name;
   };
@@ -95,14 +106,51 @@ export const MedicalCareerCostsCard: React.FC = () => {
 
     setBusy(true);
     try {
+      const isSharedCouple = ownerUid === '__shared_couple__';
+      const resolvedOwnerUid = isSharedCouple
+        ? currentUser?.uid || p1Uid
+        : ownerUid || p1Uid;
+      const dueMonthValue = renewalDate.trim() ? renewalDate.slice(5, 7) : null;
+
+      if (isSharedCouple && requiresBilateralCoSign && proposeSharedRuleChange) {
+        const res = await proposeSharedRuleChange({
+          targetRuleKey: 'career_cost_rule',
+          summary: `Custo compartilhado da carreira: ${title.trim()}`,
+          proposedValue: {
+            ownerUid: resolvedOwnerUid,
+            sharedWithCouple: true,
+            title: title.trim(),
+            category,
+            cadence,
+            amount: parsedAmount,
+            dueMonth: dueMonthValue,
+            renewalDate: renewalDate.trim() || null,
+            isDeductible,
+            notes: notes.trim() || null,
+            active: true,
+          },
+          previousValue: null,
+        });
+        if (res.mode === 'queued_for_cosign') {
+          setTitle('');
+          setAmountInput('');
+          setRenewalDate('');
+          setNotes('');
+          setIsFormOpen(false);
+          setFeedback('Proposta enviada para co-assinatura do cônjuge.');
+          return;
+        }
+      }
+
       await addCareerCost({
-        ownerUid: ownerUid || p1Uid,
+        ownerUid: resolvedOwnerUid,
+        sharedWithCouple: isSharedCouple,
         title: title.trim(),
         category,
         cadence,
         amount: parsedAmount,
         renewalDate: renewalDate.trim() || null,
-        dueMonth: renewalDate.trim() ? renewalDate.slice(5, 7) : null,
+        dueMonth: dueMonthValue,
         isDeductible,
         notes: notes.trim() || null,
         active: true,

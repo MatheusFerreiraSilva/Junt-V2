@@ -1173,11 +1173,17 @@ export function normalizeProgrammedPurchaseEnvelopeV25(
     ...(typeof r.ownerUid === 'string' && r.ownerUid.trim()
       ? { ownerUid: r.ownerUid.trim().slice(0, 128) }
       : {}),
-    ...(r.splitRatio === '50_50' ||
-    r.splitRatio === 'proportional' ||
-    r.splitRatio === 'partner1_only' ||
-    r.splitRatio === 'partner2_only'
-      ? { splitRatio: r.splitRatio }
+    ...(r.splitRatio &&
+    typeof r.splitRatio === 'object' &&
+    !Array.isArray(r.splitRatio) &&
+    typeof (r.splitRatio as Record<string, unknown>).partner1Pct === 'number' &&
+    typeof (r.splitRatio as Record<string, unknown>).partner2Pct === 'number'
+      ? {
+          splitRatio: {
+            partner1Pct: Number((r.splitRatio as Record<string, unknown>).partner1Pct),
+            partner2Pct: Number((r.splitRatio as Record<string, unknown>).partner2Pct),
+          },
+        }
       : {}),
     createdAt:
       typeof r.createdAt === 'string' && r.createdAt.trim()
@@ -1189,8 +1195,9 @@ export function normalizeProgrammedPurchaseEnvelopeV25(
 export function normalizeCareerCostItem(raw: unknown, id?: string): MedicalCareerCostItem {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const resolvedId = id ?? (typeof r.id === 'string' ? r.id : undefined);
-  const category = VALID_CAREER_COST_CATEGORIES.has(r.category as CareerCostCategory)
-    ? (r.category as CareerCostCategory)
+  const rawCategory = r.category === 'crm_anuidade' ? 'conselho_crm' : r.category;
+  const category = VALID_CAREER_COST_CATEGORIES.has(rawCategory as CareerCostCategory)
+    ? (rawCategory as CareerCostCategory)
     : 'outro';
   const cadence = VALID_CAREER_COST_CADENCES.has(r.cadence as CareerCostCadence)
     ? (r.cadence as CareerCostCadence)
@@ -1221,6 +1228,7 @@ export function normalizeCareerCostItem(raw: unknown, id?: string): MedicalCaree
     ...(r.notes !== undefined
       ? { notes: typeof r.notes === 'string' ? r.notes.slice(0, 300) : null }
       : {}),
+    ...(typeof r.sharedWithCouple === 'boolean' ? { sharedWithCouple: r.sharedWithCouple } : {}),
     active: typeof r.active === 'boolean' ? r.active : true,
   };
 }

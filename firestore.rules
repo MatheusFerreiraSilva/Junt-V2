@@ -360,7 +360,7 @@ service cloud.firestore {
         && data.keys().hasAll(['ownerUid', 'title', 'category', 'cadence', 'amount', 'monthlyEquivalent', 'active'])
         && data.keys().hasOnly([
           'ownerUid', 'title', 'category', 'cadence', 'amount', 'monthlyEquivalent',
-          'dueMonth', 'renewalDate', 'isDeductible', 'notes', 'active'
+          'dueMonth', 'renewalDate', 'isDeductible', 'notes', 'sharedWithCouple', 'active'
         ])
         && isValidId(data.ownerUid)
         && data.ownerUid in get(/databases/$(database)/documents/households/$(hid)).data.memberUids
@@ -373,6 +373,7 @@ service cloud.firestore {
         && (!('renewalDate' in data) || data.renewalDate == null || (data.renewalDate is string && data.renewalDate.size() <= 64))
         && (!('isDeductible' in data) || data.isDeductible is bool)
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300))
+        && (!('sharedWithCouple' in data) || data.sharedWithCouple is bool)
         && data.active is bool;
     }
 

@@ -4,6 +4,7 @@ export * from './taxShiftEngine';
 export * from './creditDebitEngine';
 export * from './careerCostEngine';
 export * from './bilateralGovernanceEngine';
+export * from './safeToSpendEngine';
 
 export type {
   BillReserveVaultEntry,
@@ -15,10 +16,12 @@ export type {
   ConservativeBaseIncomeResult,
   CreditDebitScope,
   CreditDebitSummary,
+  CycleDayProgress,
   DatedEventGuardResult,
   DreamDistributionMode,
   DreamLiquidityLayer,
   DreamTimelineEtaItem,
+  EnvelopePaceStatus,
   ExpenseArchetype,
   ExpenseArchetypeSpec,
   Goal,
@@ -42,6 +45,8 @@ export type {
   InvestmentTimelineETA,
   InvoiceCardTripartiteBreakdown,
   InvoiceTripartiteSummary,
+  Layer4RebalanceTransfer,
+  Layer4SafeToSpendResult,
   PartnerSplitRatio,
   PhaseRatiosConfig,
   PillarRatioTriple,
@@ -60,6 +65,7 @@ export type {
   TimelineEtaMilestone,
   TwelveMonthCashForecastMonth,
   UnifiedInvestmentPotSummary,
+  WaterfallAutoReallocationSummary,
   WealthAssetClassTarget,
   WealthCpfRebalanceCompass,
   WindfallRoutingOption,

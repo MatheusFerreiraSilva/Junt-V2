@@ -361,6 +361,19 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
 
   // 8-month Release Step Timeline (buildTwelveMonthCashForecast) over Conservative Base Income
   const releaseTimeline = useMemo(() => {
+    const activeMonthKey = cycleIdToMonthKey(activeCycleId);
+    const transactionsInStartCycle = v23Transactions.filter(
+      (tx) => tx.cycleId === activeCycleId
+    );
+    const legacyExpensesInStartCycle = (state.expenses || []).filter(
+      (exp) =>
+        exp &&
+        !exp.isSplitParent &&
+        !exp.isExcludedFromMonthlyBudget &&
+        exp.fundingSource !== 'personal_allowance' &&
+        (exp.date || '').slice(0, 7) === activeMonthKey
+    );
+
     const forecast = buildTwelveMonthCashForecast({
       startCycleId: activeCycleId,
       conservativeBaseMonthly: activeConservativeBase.conservativeBaseMonthly,
@@ -378,6 +391,8 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
       })),
       hospitals: householdConfig.hospitals,
       careerCosts,
+      transactionsInStartCycle,
+      legacyExpensesInStartCycle,
     });
     return forecast.slice(0, 8).map((month) => {
       const capPct =
@@ -400,6 +415,9 @@ export const InstallmentsScreen: React.FC<InstallmentsScreenProps> = ({
     scopedPlans,
     v23MedicalShifts,
     householdConfig.hospitals,
+    careerCosts,
+    v23Transactions,
+    state.expenses,
   ]);
 
   const nextReleaseMilestone = useMemo(

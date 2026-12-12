@@ -7,6 +7,8 @@ import {
   normalizeCareerCostInput,
   summarizeMedicalCareerCosts,
 } from '../careerCostEngine';
+import { buildTwelveMonthCashForecast } from '../creditDebitEngine';
+import { normalizeCareerCostItem } from '../../lib/v23Persistence';
 import {
   buildRuleProposalDiffRows,
   canCancelRuleProposal,
@@ -42,6 +44,7 @@ const BASE_CONFIG: HouseholdConfig = {
   defaultShiftTaxRate: 0.11,
   memberUids: ['uid-a', 'uid-b'],
   memberTaxIds: [],
+  goalAllocationRules: [],
   hospitals: [],
 };
 
@@ -54,26 +57,48 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
     const normalized = normalizeCareerCostInput({
       ownerUid: 'uid-a',
       title: 'Anuidade CRM',
-      category: 'crm_anuidade',
+      category: 'conselho_crm',
       cadence: 'annual',
       amount: 960,
       isDeductible: true,
       active: true,
     });
     expect(normalized.monthlyEquivalent).toBe(80);
+    expect(normalized.category).toBe('conselho_crm');
+
+    // Legacy crm_anuidade fallback
+    const legacyNormalized = normalizeCareerCostInput({
+      ownerUid: 'uid-a',
+      title: 'Anuidade CRM Legada',
+      category: 'crm_anuidade' as unknown as MedicalCareerCostItem['category'],
+      cadence: 'annual',
+      amount: 900,
+      active: true,
+    });
+    expect(legacyNormalized.category).toBe('conselho_crm');
+
+    const persistedLegacy = normalizeCareerCostItem({
+      ownerUid: 'uid-a',
+      title: 'CRM Firestore Legado',
+      category: 'crm_anuidade',
+      cadence: 'annual',
+      amount: 1200,
+      active: true,
+    });
+    expect(persistedLegacy.category).toBe('conselho_crm');
 
     const presets = buildDefaultMedicalCareerCostPresets('uid-a');
     expect(presets.length).toBeGreaterThanOrEqual(5);
     expect(presets.every((p) => p.ownerUid === 'uid-a')).toBe(true);
   });
 
-  it('prevents double-counting when an annual career cost is already settled in the active cycle', () => {
+  it('prevents double-counting when an annual career cost is already settled in the active cycle and in 12M forecast offset 0', () => {
     const items: MedicalCareerCostItem[] = [
       {
         id: 'cc-crm',
         ownerUid: 'uid-a',
         title: 'Anuidade CRM (CFM)',
-        category: 'crm_anuidade',
+        category: 'conselho_crm',
         cadence: 'annual',
         amount: 960,
         monthlyEquivalent: 80,
@@ -119,15 +144,12 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
           {
             id: 'tx-crm',
             cycleId: '2026_11',
-            destination: 'other_fixed',
+            bucket: 'fixed_essential',
             title: 'Anuidade CRM (CFM)',
             amount: 960,
-            category: 'profissional',
             date: '2026-11-08',
-            isEssential: true,
-            status: 'confirmed',
-            splitRatio: { partner1Pct: 1, partner2Pct: 0 },
-            createdAt: '2026-11-08T10:00:00Z',
+            paidByUid: 'uid-a',
+            splitRatio: { partner1Pct: 100, partner2Pct: 0 },
           },
         ],
       })
@@ -143,15 +165,12 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
         {
           id: 'tx-crm',
           cycleId: '2026_11',
-          destination: 'other_fixed',
+          bucket: 'fixed_essential',
           title: 'Anuidade CRM (CFM)',
           amount: 960,
-          category: 'profissional',
           date: '2026-11-08',
-          isEssential: true,
-          status: 'confirmed',
-          splitRatio: { partner1Pct: 1, partner2Pct: 0 },
-          createdAt: '2026-11-08T10:00:00Z',
+          paidByUid: 'uid-a',
+          splitRatio: { partner1Pct: 100, partner2Pct: 0 },
         },
       ],
       partnerUidMap: { partner1Uid: 'uid-a', partner2Uid: 'uid-b' },
@@ -159,15 +178,39 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
 
     expect(settledSummary.settledAnnualInCycleTotal).toBe(80);
     expect(settledSummary.unsettledMonthlyProvisionTotal).toBe(450);
+
+    const forecast = buildTwelveMonthCashForecast({
+      startCycleId: '2026_11',
+      conservativeBaseMonthly: 20000,
+      fixedMonthlyCommitments: 1000,
+      variableMonthlyAverage: 2000,
+      activePlans: [],
+      careerCosts: items,
+      transactionsInStartCycle: [
+        {
+          id: 'tx-crm',
+          cycleId: '2026_11',
+          bucket: 'fixed_essential',
+          title: 'Anuidade CRM (CFM)',
+          amount: 960,
+          date: '2026-11-08',
+          paidByUid: 'uid-a',
+        },
+      ],
+    });
+    // Month 0 excludes the already-settled R$ 80 provision (keeps only R$ 450 recurring)
+    expect(forecast[0].fixedCommitments).toBe(1450);
+    // Month 1+ reserves the full R$ 530 (80 + 450)
+    expect(forecast[1].fixedCommitments).toBe(1530);
   });
 
-  it('filters career costs by individual scope while preserving shared costs', () => {
+  it('filters career costs by individual scope while preserving shared and sharedWithCouple costs', () => {
     const items: MedicalCareerCostItem[] = [
       {
         id: '1',
         ownerUid: 'uid-a',
         title: 'CRM Ana',
-        category: 'crm_anuidade',
+        category: 'conselho_crm',
         cadence: 'annual',
         amount: 900,
         monthlyEquivalent: 75,
@@ -178,7 +221,7 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
         id: '2',
         ownerUid: 'uid-b',
         title: 'CRM Bruno',
-        category: 'crm_anuidade',
+        category: 'conselho_crm',
         cadence: 'annual',
         amount: 900,
         monthlyEquivalent: 75,
@@ -187,7 +230,8 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
       },
       {
         id: '3',
-        ownerUid: 'shared',
+        ownerUid: 'uid-b',
+        sharedWithCouple: true,
         title: 'Contabilidade do Casal',
         category: 'contabilidade_pj',
         cadence: 'monthly',
@@ -206,6 +250,12 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
       partnerUidMap: { partner1Uid: 'uid-a', partner2Uid: 'uid-b' },
     });
     expect(meList.map((i) => i.id)).toEqual(['1', '3']);
+
+    const summary = summarizeMedicalCareerCosts({
+      costs: items,
+      partnerUidMap: { partner1Uid: 'uid-a', partner2Uid: 'uid-b' },
+    });
+    expect(summary.byPartner.sharedMonthly).toBe(500);
   });
 
   it('includes careerCostsMonthlyProvision in Layer 2 (other_fixed) and reduces freeCashInAccountNow', () => {
@@ -259,6 +309,8 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
         defaultRoutineBudget: 1000,
         defaultBufferLimit: 500,
         wave2Day: 15,
+        favoriteHospitals: [],
+        allowanceWaveOverrideByCycle: {},
       },
       transactions: [],
       legacyExpenses: [],
@@ -271,8 +323,8 @@ describe('Etapa 18 — Protocolo D.2 (careerCostEngine + waterfallEngine)', () =
           amount: 20000,
           date: '2026-11-05',
           recipient: 'both',
-          type: 'salary',
-          status: 'confirmed',
+          type: 'salario',
+          status: 'received',
         },
       ],
       declaredMonthlyIncomeFallback: 20000,

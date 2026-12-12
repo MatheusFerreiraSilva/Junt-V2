@@ -1,7 +1,7 @@
 import type {
   CareerCostCadence,
   CareerCostCategory,
-  Expense,
+  ExpenseItem,
   HouseholdTransaction,
   MedicalCareerCostCategoryBreakdown,
   MedicalCareerCostItem,
@@ -14,7 +14,7 @@ function roundMoney(value: number): number {
 }
 
 export const CAREER_COST_CATEGORY_LABELS: Record<CareerCostCategory, string> = {
-  crm_anuidade: 'CRM & Anuidade do Conselho',
+  conselho_crm: 'CRM & Anuidade do Conselho',
   seguro_rc: 'Seguro de Responsabilidade Civil Médica',
   contabilidade_pj: 'Contabilidade & CNPJ Médico',
   sociedade_medica: 'Sociedade / Associação Médica',
@@ -52,9 +52,9 @@ export interface MedicalCareerCostPreset {
 
 export const MEDICAL_CAREER_COST_PRESETS: MedicalCareerCostPreset[] = [
   {
-    key: 'crm_anuidade',
+    key: 'conselho_crm',
     title: 'Anuidade CRM (CFM)',
-    category: 'crm_anuidade',
+    category: 'conselho_crm',
     cadence: 'annual',
     suggestedAmount: 902,
     isDeductible: true,
@@ -128,6 +128,25 @@ export function buildDefaultMedicalCareerCostPresets(
   }));
 }
 
+const VALID_CAREER_COST_CATEGORIES_ENGINE = new Set<CareerCostCategory>([
+  'conselho_crm',
+  'seguro_rc',
+  'contabilidade_pj',
+  'sociedade_medica',
+  'educacao_congresso',
+  'residencia_prova',
+  'equipamento',
+  'outro',
+]);
+
+export function normalizeCareerCostCategory(raw: unknown): CareerCostCategory {
+  if (raw === 'crm_anuidade') return 'conselho_crm';
+  if (typeof raw === 'string' && VALID_CAREER_COST_CATEGORIES_ENGINE.has(raw as CareerCostCategory)) {
+    return raw as CareerCostCategory;
+  }
+  return 'outro';
+}
+
 export function normalizeCareerCostInput(
   input: Omit<MedicalCareerCostItem, 'monthlyEquivalent'> & {
     monthlyEquivalent?: number;
@@ -146,7 +165,7 @@ export function normalizeCareerCostInput(
     ...(input.id ? { id: input.id } : {}),
     ownerUid: (input.ownerUid || '').trim(),
     title: (input.title || 'Custo da Carreira Médica').trim().slice(0, 160),
-    category: input.category,
+    category: normalizeCareerCostCategory(input.category),
     cadence: input.cadence,
     amount,
     monthlyEquivalent,
@@ -154,6 +173,7 @@ export function normalizeCareerCostInput(
     renewalDate: input.renewalDate ?? null,
     isDeductible: Boolean(input.isDeductible),
     notes: input.notes ?? null,
+    ...(input.sharedWithCouple !== undefined ? { sharedWithCouple: Boolean(input.sharedWithCouple) } : {}),
     active: input.active !== false,
   };
 }
@@ -176,8 +196,10 @@ function getCycleYearMonth(cycleId: string | undefined): string {
  */
 export function resolveCareerCostPartnerRole(
   ownerUid: string | undefined | null,
-  partnerUidMap?: { partner1Uid?: string | null; partner2Uid?: string | null }
+  partnerUidMap?: { partner1Uid?: string | null; partner2Uid?: string | null },
+  sharedWithCouple?: boolean
 ): 'partner1' | 'partner2' | 'shared' {
+  if (sharedWithCouple) return 'shared';
   const normalized = (ownerUid || '').trim();
   if (!normalized || normalized === 'shared' || normalized === 'both') return 'shared';
   if (normalized === 'partner1') return 'partner1';
@@ -199,7 +221,7 @@ export function isAnnualCareerCostSettledInCycle(params: {
   item: MedicalCareerCostItem;
   currentCycleId?: string;
   transactionsInCycle?: HouseholdTransaction[];
-  legacyExpensesInCycle?: Expense[];
+  legacyExpensesInCycle?: ExpenseItem[];
 }): boolean {
   const { item, currentCycleId, transactionsInCycle = [], legacyExpensesInCycle = [] } = params;
   if (item.cadence !== 'annual') return false;
@@ -220,7 +242,7 @@ export function isAnnualCareerCostSettledInCycle(params: {
       txTitle.includes(targetTitle) ||
       targetTitle.includes(txTitle);
     const matchesAmount = Math.abs((tx.amount || 0) - item.amount) <= Math.max(5, item.amount * 0.15);
-    return matchesName && (matchesAmount || tx.category === 'profissional');
+    return matchesName && (matchesAmount || tx.bucket === 'fixed_essential' || tx.bucket === 'fixed_cancelable');
   });
 
   if (txMatched) return true;
@@ -251,10 +273,11 @@ export function filterCareerCostsByScope(params: {
   const { costs, scope, currentUid, activePartnerRole, partnerUidMap } = params;
   if (scope === 'all') return costs;
   return costs.filter((item) => {
+    if (item.sharedWithCouple) return true;
     const owner = (item.ownerUid || '').trim();
     if (!owner || owner === 'shared' || owner === 'both') return true;
     if (currentUid && owner === currentUid) return true;
-    const role = resolveCareerCostPartnerRole(owner, partnerUidMap);
+    const role = resolveCareerCostPartnerRole(owner, partnerUidMap, item.sharedWithCouple);
     if (activePartnerRole && role === activePartnerRole) return true;
     return false;
   });
@@ -275,7 +298,7 @@ export function summarizeMedicalCareerCosts(params: {
   layer2CapAmount?: number;
   layer2OtherExpensesTotal?: number;
   transactionsInCycle?: HouseholdTransaction[];
-  legacyExpensesInCycle?: Expense[];
+  legacyExpensesInCycle?: ExpenseItem[];
   partnerUidMap?: { partner1Uid?: string | null; partner2Uid?: string | null };
 }): MedicalCareerCostSummary {
   const {
@@ -348,7 +371,11 @@ export function summarizeMedicalCareerCosts(params: {
       deductibleAnnualTotal = roundMoney(deductibleAnnualTotal + annualized);
     }
 
-    const role = resolveCareerCostPartnerRole(item.ownerUid, partnerUidMap);
+    const role = resolveCareerCostPartnerRole(
+      item.ownerUid,
+      partnerUidMap,
+      item.sharedWithCouple
+    );
     if (role === 'partner1') {
       partner1Monthly = roundMoney(partner1Monthly + monthly);
     } else if (role === 'partner2') {
@@ -357,12 +384,13 @@ export function summarizeMedicalCareerCosts(params: {
       sharedMonthly = roundMoney(sharedMonthly + monthly);
     }
 
-    const prevCat = byCategoryMap.get(item.category) ?? {
+    const normalizedCat = normalizeCareerCostCategory(item.category);
+    const prevCat = byCategoryMap.get(normalizedCat) ?? {
       monthlyProvision: 0,
       annualTotal: 0,
       count: 0,
     };
-    byCategoryMap.set(item.category, {
+    byCategoryMap.set(normalizedCat, {
       monthlyProvision: roundMoney(prevCat.monthlyProvision + monthly),
       annualTotal: roundMoney(prevCat.annualTotal + annualized),
       count: prevCat.count + 1,

@@ -130,28 +130,88 @@ export interface MedicalCareerCostItem {
   renewalDate?: string | null;
   isDeductible?: boolean;
   notes?: string | null;
+  sharedWithCouple?: boolean;
   active: boolean;
 }
 
-// D.4 — Ritmo Diário "Safe-to-Spend" & Realocação Automática
+// D.3 / D.4 — Ritmo Diário "Safe-to-Spend" & Auto-Balanceamento da Camada 4
+export interface CycleDayProgress {
+  cycleId: string;
+  cycleStartDay: number;
+  cycleStartDate: string;
+  cycleEndDateExclusive: string;
+  currentDateISO: string;
+  totalDaysInCycle: number;
+  elapsedDays: number;
+  daysRemaining: number;
+  elapsedRatio: number;
+  cycleState: 'future' | 'active' | 'past';
+}
+
 export interface EnvelopePaceStatus {
   bucket: TransactionBucket;
+  label?: string;
   allocatedBudget: number;
   spentToDate: number;
+  directSpent?: number;
+  credit1xReserved?: number;
   remainingBudget: number;
   daysRemaining: number;
   dailySafeBudget: number;
+  idealSpentToDate: number;
+  paceDelta: number;
+  utilizationPct?: number;
   status: 'on_track' | 'caution' | 'over_pace';
+}
+
+export interface Layer4RebalanceTransfer {
+  fromBucket: 'buffer' | 'groceries' | 'routine';
+  toBucket: 'groceries' | 'routine';
+  amount: number;
 }
 
 export interface WaterfallAutoReallocationSummary {
   cycleId: string;
   fromBuckets: Array<{ bucket: TransactionBucket; amount: number }>;
+  transfers?: Layer4RebalanceTransfer[];
   coveredOverspendBucket?: TransactionBucket;
+  hasOverspend: boolean;
+  totalOverspend: number;
   totalReallocated: number;
   coveredByBuffer: number;
+  coveredBySibling: number;
   coveredBySurplus: number;
   remainingUncovered: number;
+  impactOnClosingSurplus: number;
+  canApplyRebalance: boolean;
+  suggestedBudgets: {
+    groceriesBudget: number;
+    routineBudget: number;
+    unexpectedBufferLimit: number;
+  };
+}
+
+export interface Layer4SafeToSpendResult {
+  cycleId: string;
+  scope: 'couple' | 'individual';
+  dayProgress: CycleDayProgress;
+  layer4CapAmount: number;
+  rawConfiguredTotal: number;
+  isCappedByLayer4: boolean;
+  totalAllocatedBudget: number;
+  totalSpentToDate: number;
+  credit1xReservedTotal: number;
+  totalRemainingBudget: number;
+  totalDailySafeSpend: number;
+  totalIdealSpentToDate: number;
+  totalPaceDelta: number;
+  overallStatus: 'on_track' | 'caution' | 'over_pace';
+  envelopes: {
+    groceries: EnvelopePaceStatus;
+    routine: EnvelopePaceStatus;
+    buffer: EnvelopePaceStatus;
+  };
+  reallocation: WaterfallAutoReallocationSummary;
 }
 
 // D.5 — Perfis de Carreira & Co-Assinatura

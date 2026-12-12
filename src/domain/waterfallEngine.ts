@@ -960,6 +960,12 @@ export function calculateClosingLedgers(
     if (!transfer || !Number.isFinite(transfer.amount) || transfer.amount <= 0) {
       continue;
     }
+    if (
+      transfer.fromUid.startsWith('layer4:') ||
+      transfer.toUid.startsWith('layer4:')
+    ) {
+      continue;
+    }
     const amt = roundMoney(transfer.amount);
     if (transfer.fromUid === uidA) boostsNetA -= amt;
     if (transfer.toUid === uidA) boostsNetA += amt;

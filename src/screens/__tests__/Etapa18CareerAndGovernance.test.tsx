@@ -196,6 +196,7 @@ describe('Etapa 18 — Saneamento Pós-Etapa 17 + Protocolos D.2 & D.5 (Integra�
         dueDay: 10,
         startMonth: '2026-11',
         purchaseDate: '2026-11-05',
+        paidBy: 'both',
         bankName: 'Nubank Ultravioleta',
       });
       createdId = created.id;
@@ -377,6 +378,7 @@ describe('Etapa 18 — Saneamento Pós-Etapa 17 + Protocolos D.2 & D.5 (Integra�
 
     await waitFor(() => {
       expect(ctxB.incomingProposalsForMe.length).toBe(1);
+      expect(ctxB.unreadNotificationsCount).toBeGreaterThanOrEqual(1);
       expect(screen.getByText(/Aguardando sua assinatura/i)).toBeInTheDocument();
     });
 
@@ -385,6 +387,46 @@ describe('Etapa 18 — Saneamento Pós-Etapa 17 + Protocolos D.2 & D.5 (Integra�
     await waitFor(() => {
       expect(ctxB.incomingProposalsForMe.length).toBe(0);
       expect(ctxB.resolvedRuleProposals[0]?.status).toBe('approved');
+    });
+  });
+
+  it('Saneamento D.2 + D.5: adding Compartilhado (Casal) career cost in paired mode queues co-sign proposal and applies with valid member ownerUid', async () => {
+    seedWorkspace({
+      memberUids: ['guest-default-user', 'partner-b'],
+      partner1Uid: 'guest-default-user',
+      partner2Uid: 'partner-b',
+    });
+
+    let latestCtx!: FinanceSnapshot;
+    render(
+      <FinanceProvider>
+        <Harness onUpdate={(ctx) => (latestCtx = ctx)}>
+          <MedicalCareerCostsCard />
+        </Harness>
+      </FinanceProvider>
+    );
+
+    await waitFor(() => expect(latestCtx.requiresBilateralCoSign).toBe(true));
+
+    fireEvent.click(screen.getByRole('button', { name: /Adicionar Custo Profissional/i }));
+    fireEvent.change(screen.getByLabelText(/Descrição do Custo/i), {
+      target: { value: 'Contabilidade PJ Casal' },
+    });
+    fireEvent.change(screen.getByLabelText(/Valor Anual \(R\$\)/i), {
+      target: { value: '3600' },
+    });
+    fireEvent.change(screen.getByLabelText(/Titular Médico/i), {
+      target: { value: '__shared_couple__' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Salvar Custo na Camada 2/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Proposta enviada para co-assinatura do cônjuge/i)
+      ).toBeInTheDocument();
+      expect(latestCtx.pendingRuleProposals[0]?.targetRuleKey).toBe('career_cost_rule');
+      expect(latestCtx.pendingRuleProposals[0]?.proposedValue.sharedWithCouple).toBe(true);
+      expect(latestCtx.pendingRuleProposals[0]?.proposedValue.ownerUid).toBe('guest-default-user');
     });
   });
 });
